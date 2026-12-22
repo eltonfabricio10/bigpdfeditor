@@ -78,6 +78,12 @@ impl Idioma {
             assinatura_guardada: t("Saved signature"),
             inserir_imagem: t("Insert image"),
             apagar_imagem_dica: t("Delete selected image"),
+            menu: t("Menu"),
+            fechar_documento: t("Close document"),
+            fechar_sem_salvar: t("Close without saving"),
+            apagar_imagem: t("Delete image"),
+            sobre: t("About BigPDFEditor"),
+            sobre_texto: t("Fill in forms and rewrite paragraphs in a PDF, saving a copy. The original is never overwritten."),
             tela_vazia_titulo: t("No PDF open"),
             tela_vazia_texto: t("Open a PDF to fill in or edit. You can drag the file here."),
             abrir_pdf: t("Open PDF"),
@@ -133,9 +139,11 @@ impl Idioma {
             imagem_assinatura: t("Signature image"),
             formato_data: t("Date format"),
             pasta_copias: t("Folder for copies"),
-            barra_formatacao: t("Formatting bar"),
-            barra_so_texto: t("Only appears on text"),
-            barra_fixa: t("Fixed at the top"),
+            preencher: t("Fill in"),
+            editar_texto: t("Edit text"),
+            imagem: t("Image"),
+            documento: t("Document"),
+            substituir_imagem: t("Replace image"),
             nota_config: t("The signature can be a photo on a white background."),
             salvar_configuracoes: t("Save settings"),
             configuracoes_salvas: t("Settings saved."),
@@ -438,11 +446,13 @@ fn t(msgid: &'static str) -> &'static str {
 /// Com contexto (`msgctxt`): "Font" é fonte da barra e fonte
 /// padrão nas Configurações — mesma palavra, entradas separadas.
 fn tc(contexto: &str, msgid: &'static str) -> &'static str {
-    traduzir(&format!("{contexto}\u{4}{msgid}"))
-        .split_once('\u{4}')
-        .map(|(_, resto)| resto)
-        .map(|resto| Box::leak(resto.to_string().into_boxed_str()) as &'static str)
-        .unwrap_or(msgid)
+    // Tradução encontrada vem sem o contexto; sem tradução, o
+    // gettext devolve "contexto\u{4}msgid" e aí vale o msgid.
+    let traduzido = traduzir(&format!("{contexto}\u{4}{msgid}"));
+    match traduzido.split_once('\u{4}') {
+        Some((_, resto)) => Box::leak(resto.to_string().into_boxed_str()),
+        None => traduzido,
+    }
 }
 
 /// Textos da interface num idioma, vindos do gettext. Campo
@@ -463,6 +473,12 @@ pub struct Textos {
     pub assinatura_guardada: &'static str,
     pub inserir_imagem: &'static str,
     pub apagar_imagem_dica: &'static str,
+    pub menu: &'static str,
+    pub fechar_documento: &'static str,
+    pub fechar_sem_salvar: &'static str,
+    pub apagar_imagem: &'static str,
+    pub sobre: &'static str,
+    pub sobre_texto: &'static str,
     pub tela_vazia_titulo: &'static str,
     pub tela_vazia_texto: &'static str,
     pub abrir_pdf: &'static str,
@@ -518,9 +534,11 @@ pub struct Textos {
     pub imagem_assinatura: &'static str,
     pub formato_data: &'static str,
     pub pasta_copias: &'static str,
-    pub barra_formatacao: &'static str,
-    pub barra_so_texto: &'static str,
-    pub barra_fixa: &'static str,
+    pub preencher: &'static str,
+    pub editar_texto: &'static str,
+    pub imagem: &'static str,
+    pub documento: &'static str,
+    pub substituir_imagem: &'static str,
     pub nota_config: &'static str,
     pub salvar_configuracoes: &'static str,
     pub configuracoes_salvas: &'static str,
@@ -586,6 +604,12 @@ impl Textos {
             ("assinatura_guardada", self.assinatura_guardada),
             ("inserir_imagem", self.inserir_imagem),
             ("apagar_imagem_dica", self.apagar_imagem_dica),
+            ("menu", self.menu),
+            ("fechar_documento", self.fechar_documento),
+            ("fechar_sem_salvar", self.fechar_sem_salvar),
+            ("apagar_imagem", self.apagar_imagem),
+            ("sobre", self.sobre),
+            ("sobre_texto", self.sobre_texto),
             ("tela_vazia_titulo", self.tela_vazia_titulo),
             ("tela_vazia_texto", self.tela_vazia_texto),
             ("abrir_pdf", self.abrir_pdf),
@@ -641,9 +665,11 @@ impl Textos {
             ("imagem_assinatura", self.imagem_assinatura),
             ("formato_data", self.formato_data),
             ("pasta_copias", self.pasta_copias),
-            ("barra_formatacao", self.barra_formatacao),
-            ("barra_so_texto", self.barra_so_texto),
-            ("barra_fixa", self.barra_fixa),
+            ("preencher", self.preencher),
+            ("editar_texto", self.editar_texto),
+            ("imagem", self.imagem),
+            ("documento", self.documento),
+            ("substituir_imagem", self.substituir_imagem),
             ("nota_config", self.nota_config),
             ("salvar_configuracoes", self.salvar_configuracoes),
             ("configuracoes_salvas", self.configuracoes_salvas),

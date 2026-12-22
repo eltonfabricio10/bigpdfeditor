@@ -292,17 +292,8 @@ msgstr "日付の形式"
 msgid "Folder for copies"
 msgstr "コピーのフォルダー"
 
-#. campo: barra_formatacao
-msgid "Formatting bar"
-msgstr "書式バー"
 
-#. campo: barra_so_texto
-msgid "Only appears on text"
-msgstr "テキストのそばにだけ表示"
 
-#. campo: barra_fixa
-msgid "Fixed at the top"
-msgstr "上部に固定"
 
 #. campo: nota_config
 msgid "The signature can be a photo on a white background."
@@ -484,3 +475,47 @@ msgstr "注意：一部の文字が欠落記号になりました。"
 msgid "Warning: the font could not be used in the copy."
 msgstr "注意：コピーでフォントを使えませんでした。"
 
+
+#. campo: menu
+msgid "Menu"
+msgstr "メニュー"
+
+#. campo: fechar_documento
+msgid "Close document"
+msgstr "ドキュメントを閉じる"
+
+#. campo: fechar_sem_salvar
+msgid "Close without saving"
+msgstr "保存せずに閉じる"
+
+#. campo: apagar_imagem
+msgid "Delete image"
+msgstr "画像を削除"
+
+#. campo: sobre
+msgid "About BigPDFEditor"
+msgstr "BigPDFEditor について"
+
+#. campo: sobre_texto
+msgid "Fill in forms and rewrite paragraphs in a PDF, saving a copy. The original is never overwritten."
+msgstr "PDF のフォーム入力や段落の書き換えをして、コピーを保存します。元のファイルは上書きされません。"
+
+#. campo: preencher
+msgid "Fill in"
+msgstr "入力"
+
+#. campo: editar_texto
+msgid "Edit text"
+msgstr "テキストを編集"
+
+#. campo: imagem
+msgid "Image"
+msgstr "画像"
+
+#. campo: documento
+msgid "Document"
+msgstr "ドキュメント"
+
+#. campo: substituir_imagem
+msgid "Replace image"
+msgstr "画像を置き換える"

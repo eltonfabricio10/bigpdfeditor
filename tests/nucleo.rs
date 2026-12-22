@@ -1,4 +1,4 @@
-use bigpdfeditor::config::{Config, JeitoBarra};
+use bigpdfeditor::config::Config;
 use bigpdfeditor::deteccao;
 use bigpdfeditor::historico::Historico;
 use bigpdfeditor::modelo::*;
@@ -70,12 +70,14 @@ fn config_ida_e_volta() {
     let config = Config {
         nome: "Fulano de Tal".into(),
         telefone: "(11) 90000-0000".into(),
-        jeito_barra: JeitoBarra::FixaNoTopo,
         ..Config::default()
     };
     let lida = Config::de_texto(&config.para_texto());
     assert_eq!(lida.nome, "Fulano de Tal");
-    assert_eq!(lida.jeito_barra, JeitoBarra::FixaNoTopo);
+    // Config antiga com jeito da barra não quebra: a chave é
+    // ignorada e o resto continua valendo.
+    let antiga = Config::de_texto("nome=Fulano\nbarra=fixa\n");
+    assert_eq!(antiga.nome, "Fulano");
     assert_eq!(lida.sugestao("Nome"), Some("Fulano de Tal"));
     assert_eq!(lida.sugestao("Telefone"), Some("(11) 90000-0000"));
     assert_eq!(lida.sugestao("Observações"), None);

@@ -4,7 +4,6 @@ use super::janela::{
     atualizar, detectar_pagina, flush_editor, retraduzir, status, Compartilhado, Selecao, Tela,
 };
 use bigpdfeditor::cifrado::{ErroCifrado, EscolhaProtecao, ProtecaoAplicada};
-use bigpdfeditor::config::JeitoBarra;
 use bigpdfeditor::idioma::{preencher, TODOS};
 use bigpdfeditor::modelo::*;
 use bigpdfeditor::pdf_copia::{ErroSalvar, OpcoesSalvar};
@@ -42,10 +41,7 @@ pub(super) fn inserir_data(app: &Compartilhado, widgets: &Tela) {
             .iter()
             .position(|c| c.pagina == a.pagina && rotulo_data(&c.rotulo)),
     };
-    let provisorio = indice.is_some() && a.campo_provisorio == indice;
-    if !provisorio {
-        a.registrar();
-    }
+    a.registrar();
     match indice {
         Some(i) => {
             a.estado.campos[i].texto = hoje;
@@ -65,7 +61,6 @@ pub(super) fn inserir_data(app: &Compartilhado, widgets: &Tela) {
             a.selecao = Selecao::Campo(a.estado.campos.len() - 1);
         }
     }
-    a.confirmar_provisorio();
     drop(a);
     atualizar(app, widgets);
     super::janela::focar_selecao(app, widgets);
@@ -790,23 +785,6 @@ pub(super) fn abrir_configuracoes(app: &Compartilhado, widgets: &Tela) {
     grade.attach(&escolha_idioma, 1, linha.get(), 1, 1);
     linha.set(linha.get() + 1);
 
-    let etiqueta_barra = gtk4::Label::new(Some(textos.barra_formatacao));
-    etiqueta_barra.set_xalign(0.0);
-    etiqueta_barra.set_wrap(true);
-    grade.attach(&etiqueta_barra, 0, linha.get(), 1, 1);
-    let barra_texto = gtk4::CheckButton::with_label(textos.barra_so_texto);
-    let barra_fixa = gtk4::CheckButton::with_label(textos.barra_fixa);
-    barra_fixa.set_group(Some(&barra_texto));
-    match config.jeito_barra {
-        JeitoBarra::SoNoTexto => barra_texto.set_active(true),
-        JeitoBarra::FixaNoTopo => barra_fixa.set_active(true),
-    }
-    let caixa_barra = gtk4::Box::new(gtk4::Orientation::Vertical, 4);
-    caixa_barra.append(&barra_texto);
-    caixa_barra.append(&barra_fixa);
-    grade.attach(&caixa_barra, 1, linha.get(), 1, 1);
-    linha.set(linha.get() + 1);
-
     let salvar = gtk4::Button::with_label(textos.salvar_configuracoes);
     salvar.add_css_class("suggested-action");
     grade.attach(&salvar, 0, linha.get(), 2, 1);
@@ -844,11 +822,6 @@ pub(super) fn abrir_configuracoes(app: &Compartilhado, widgets: &Tela) {
             r: rgba.red() as f64,
             g: rgba.green() as f64,
             b: rgba.blue() as f64,
-        };
-        a.config.jeito_barra = if barra_fixa.is_active() {
-            JeitoBarra::FixaNoTopo
-        } else {
-            JeitoBarra::SoNoTexto
         };
         a.config.idioma = match escolha_idioma.selected() {
             0 => None,

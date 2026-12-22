@@ -292,17 +292,8 @@ msgstr ""
 msgid "Folder for copies"
 msgstr ""
 
-#. campo: barra_formatacao
-msgid "Formatting bar"
-msgstr ""
 
-#. campo: barra_so_texto
-msgid "Only appears on text"
-msgstr ""
 
-#. campo: barra_fixa
-msgid "Fixed at the top"
-msgstr ""
 
 #. campo: nota_config
 msgid "The signature can be a photo on a white background."
@@ -484,3 +475,47 @@ msgstr ""
 msgid "Warning: the font could not be used in the copy."
 msgstr ""
 
+
+#. campo: menu
+msgid "Menu"
+msgstr ""
+
+#. campo: fechar_documento
+msgid "Close document"
+msgstr ""
+
+#. campo: fechar_sem_salvar
+msgid "Close without saving"
+msgstr ""
+
+#. campo: apagar_imagem
+msgid "Delete image"
+msgstr ""
+
+#. campo: sobre
+msgid "About BigPDFEditor"
+msgstr ""
+
+#. campo: sobre_texto
+msgid "Fill in forms and rewrite paragraphs in a PDF, saving a copy. The original is never overwritten."
+msgstr ""
+
+#. campo: preencher
+msgid "Fill in"
+msgstr ""
+
+#. campo: editar_texto
+msgid "Edit text"
+msgstr ""
+
+#. campo: imagem
+msgid "Image"
+msgstr ""
+
+#. campo: documento
+msgid "Document"
+msgstr ""
+
+#. campo: substituir_imagem
+msgid "Replace image"
+msgstr ""

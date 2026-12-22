@@ -292,17 +292,8 @@ msgstr "תבנית התאריך"
 msgid "Folder for copies"
 msgstr "תיקיית העותקים"
 
-#. campo: barra_formatacao
-msgid "Formatting bar"
-msgstr "סרגל העיצוב"
 
-#. campo: barra_so_texto
-msgid "Only appears on text"
-msgstr "מופיע רק ליד הטקסט"
 
-#. campo: barra_fixa
-msgid "Fixed at the top"
-msgstr "קבוע למעלה"
 
 #. campo: nota_config
 msgid "The signature can be a photo on a white background."
@@ -484,3 +475,47 @@ msgstr "שימו לב: תו כלשהו יצא כסמל חסר."
 msgid "Warning: the font could not be used in the copy."
 msgstr "שימו לב: לא ניתן היה להשתמש בגופן בעותק."
 
+
+#. campo: menu
+msgid "Menu"
+msgstr "תפריט"
+
+#. campo: fechar_documento
+msgid "Close document"
+msgstr "סגירת המסמך"
+
+#. campo: fechar_sem_salvar
+msgid "Close without saving"
+msgstr "סגירה בלי לשמור"
+
+#. campo: apagar_imagem
+msgid "Delete image"
+msgstr "מחיקת תמונה"
+
+#. campo: sobre
+msgid "About BigPDFEditor"
+msgstr "אודות BigPDFEditor"
+
+#. campo: sobre_texto
+msgid "Fill in forms and rewrite paragraphs in a PDF, saving a copy. The original is never overwritten."
+msgstr "מילוי טפסים ושכתוב פסקאות ב-PDF, עם שמירת עותק. הקובץ המקורי לעולם אינו נדרס."
+
+#. campo: preencher
+msgid "Fill in"
+msgstr "מילוי"
+
+#. campo: editar_texto
+msgid "Edit text"
+msgstr "עריכת טקסט"
+
+#. campo: imagem
+msgid "Image"
+msgstr "תמונה"
+
+#. campo: documento
+msgid "Document"
+msgstr "מסמך"
+
+#. campo: substituir_imagem
+msgid "Replace image"
+msgstr "החלפת תמונה"

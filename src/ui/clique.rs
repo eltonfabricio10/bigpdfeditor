@@ -1,5 +1,6 @@
 //! Clique e arrasto na folha: selecionar campo/bloco/imagem,
-//! criar campo onde não detectou, Tab entre campos, arrastar imagem.
+//! Tab entre campos, arrastar imagem. Área em branco não cria
+//! nada: editor só abre onde já tem campo, texto ou imagem.
 
 use super::janela::{atualizar, focar_selecao, status, App, Arrasto, Compartilhado, Selecao, Tela};
 use super::tela::{deslocamento_em, deslocamentos_blocos, renderizar_pagina, y_original};
@@ -18,11 +19,46 @@ fn para_pdf(a: &App, x_tela: f64, y_tela: f64) -> (usize, f64, f64) {
     (pagina, (x_tela - ox) / a.zoom, (y_tela - oy) / a.zoom)
 }
 
-/// Mesa única: o clique decide pelo que está embaixo.
-/// Prioridade no clique ambíguo: imagem colocada (está por
-/// cima) > caixinha > campo > imagem original > parágrafo >
-/// área vazia (cria campo provisório). Campo ganha do texto
-/// porque preencher é o uso pesado.
+/// O que o clique acertou. Preencher e reescrever não se
+/// misturam: campo abre preencher, parágrafo abre reescrever,
+/// branco não abre nada.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum AlvoClique {
+    ImagemColocada(usize),
+    Caixinha(usize),
+    Campo(usize),
+    ImagemOriginal(usize),
+    Paragrafo(usize),
+    Nada,
+}
+
+/// Decisão pura do alvo, na prioridade da mesa única: imagem
+/// colocada (está por cima) > caixinha > campo > imagem
+/// original > parágrafo > nada. Campo ganha do texto no clique
+/// ambíguo porque preencher é o uso pesado; branco é `Nada`,
+/// nunca um campo novo.
+fn alvo_clique(
+    imagem_colocada: Option<usize>,
+    caixinha: Option<usize>,
+    campo: Option<usize>,
+    imagem_original: Option<usize>,
+    paragrafo: Option<usize>,
+) -> AlvoClique {
+    if let Some(i) = imagem_colocada {
+        AlvoClique::ImagemColocada(i)
+    } else if let Some(i) = caixinha {
+        AlvoClique::Caixinha(i)
+    } else if let Some(i) = campo {
+        AlvoClique::Campo(i)
+    } else if let Some(i) = imagem_original {
+        AlvoClique::ImagemOriginal(i)
+    } else if let Some(i) = paragrafo {
+        AlvoClique::Paragrafo(i)
+    } else {
+        AlvoClique::Nada
+    }
+}
+
 pub(super) fn clicar_folha(app: &Compartilhado, widgets: &Tela, x_tela: f64, y_tela: f64) {
     let mut a = app.borrow_mut();
     if a.documento.is_none() {
@@ -49,30 +85,100 @@ pub(super) fn clicar_folha(app: &Compartilhado, widgets: &Tela, x_tela: f64, y_t
         }};
     }
 
-    // Imagem colocada tem prioridade (está por cima).
-    for (i, imagem) in a.estado.imagens.iter().enumerate().rev() {
-        let area = imagem
-            .area
-            .deslocado(0.0, deslocamento_em(&a, pagina, imagem.area.y));
-        if imagem.pagina == pagina && !imagem.apagada && area.contem(x, y) {
+    // Quem está embaixo do clique, por tipo. As áreas já contam
+    // o deslocamento da prévia (parágrafo editado empurrando).
+    let imagem_colocada = a
+        .estado
+        .imagens
+        .iter()
+        .enumerate()
+        .rev()
+        .find(|(_, imagem)| {
+            imagem.pagina == pagina
+                && !imagem.apagada
+                && imagem
+                    .area
+                    .deslocado(0.0, deslocamento_em(&a, pagina, imagem.area.y))
+                    .contem(x, y)
+        })
+        .map(|(i, _)| i);
+    let caixinha = a
+        .estado
+        .caixinhas
+        .iter()
+        .enumerate()
+        .find(|(_, caixa)| {
+            let area = caixa
+                .area
+                .deslocado(0.0, deslocamento_em(&a, pagina, caixa.area.y));
+            let expandida = Retangulo::new(
+                area.x - 4.0,
+                area.y - 4.0,
+                area.largura + 8.0,
+                area.altura + 8.0,
+            );
+            caixa.pagina == pagina && expandida.contem(x, y)
+        })
+        .map(|(i, _)| i);
+    let campo = a
+        .estado
+        .campos
+        .iter()
+        .enumerate()
+        .find(|(_, campo)| {
+            campo.pagina == pagina
+                && campo
+                    .area
+                    .deslocado(0.0, deslocamento_em(&a, pagina, campo.area.y))
+                    .contem(x, y)
+        })
+        .map(|(i, _)| i);
+    let imagem_original = a
+        .imagens_originais
+        .iter()
+        .enumerate()
+        .find(|(_, original)| {
+            original.pagina == pagina
+                && original
+                    .area
+                    .deslocado(0.0, deslocamento_em(&a, pagina, original.area.y))
+                    .contem(x, y)
+        })
+        .map(|(i, _)| i);
+    let deslocamentos = deslocamentos_blocos(&a);
+    let paragrafo = a
+        .estado
+        .blocos
+        .iter()
+        .enumerate()
+        .find(|(i, bloco)| {
+            if bloco.pagina != pagina {
+                return false;
+            }
+            let desloc = deslocamentos.get(i).copied().unwrap_or(0.0);
+            let altura = if bloco.foi_editado() {
+                reflow::altura(&bloco.texto, bloco.area.largura, &bloco.formato)
+            } else {
+                bloco.area.altura
+            };
+            Retangulo::new(
+                bloco.area.x - 2.0,
+                bloco.area.y + desloc - 2.0,
+                bloco.area.largura + 4.0,
+                altura + 4.0,
+            )
+            .contem(x, y)
+        })
+        .map(|(i, _)| i);
+
+    match alvo_clique(imagem_colocada, caixinha, campo, imagem_original, paragrafo) {
+        AlvoClique::ImagemColocada(i) => {
             a.selecao = Selecao::Imagem(i);
             drop(a);
             atualizar(app, widgets);
-            return;
         }
-    }
-    // Caixinha: X num clique.
-    for (i, caixa) in a.estado.caixinhas.iter().enumerate() {
-        let area = caixa
-            .area
-            .deslocado(0.0, deslocamento_em(&a, pagina, caixa.area.y));
-        let expandida = Retangulo::new(
-            area.x - 4.0,
-            area.y - 4.0,
-            area.largura + 8.0,
-            area.altura + 8.0,
-        );
-        if caixa.pagina == pagina && expandida.contem(x, y) {
+        AlvoClique::Caixinha(i) => {
+            // Caixinha: X num clique.
             if !pode_preencher {
                 sem_permissao!();
             }
@@ -81,15 +187,8 @@ pub(super) fn clicar_folha(app: &Compartilhado, widgets: &Tela, x_tela: f64, y_t
             a.selecao = Selecao::Nenhuma;
             drop(a);
             atualizar(app, widgets);
-            return;
         }
-    }
-    // Campo detectado: preencher.
-    for (i, campo) in a.estado.campos.iter().enumerate() {
-        let area = campo
-            .area
-            .deslocado(0.0, deslocamento_em(&a, pagina, campo.area.y));
-        if campo.pagina == pagina && area.contem(x, y) {
+        AlvoClique::Campo(i) => {
             if !pode_preencher {
                 sem_permissao!();
             }
@@ -97,43 +196,16 @@ pub(super) fn clicar_folha(app: &Compartilhado, widgets: &Tela, x_tela: f64, y_t
             drop(a);
             atualizar(app, widgets);
             focar_selecao(app, widgets);
-            return;
         }
-    }
-    // Imagem original: selecionar pra mover/apagar/substituir.
-    for (i, original) in a.imagens_originais.iter().enumerate() {
-        let area = original
-            .area
-            .deslocado(0.0, deslocamento_em(&a, pagina, original.area.y));
-        if original.pagina == pagina && area.contem(x, y) {
+        AlvoClique::ImagemOriginal(i) => {
             if !pode_modificar {
                 sem_permissao!();
             }
             a.selecao = Selecao::ImagemOriginal(i);
             drop(a);
             atualizar(app, widgets);
-            return;
         }
-    }
-    // Parágrafo: reescrever como bloco.
-    let deslocamentos = deslocamentos_blocos(&a);
-    for (i, bloco) in a.estado.blocos.iter().enumerate() {
-        if bloco.pagina != pagina {
-            continue;
-        }
-        let desloc = deslocamentos.get(&i).copied().unwrap_or(0.0);
-        let altura = if bloco.foi_editado() {
-            reflow::altura(&bloco.texto, bloco.area.largura, &bloco.formato)
-        } else {
-            bloco.area.altura
-        };
-        let area = Retangulo::new(
-            bloco.area.x - 2.0,
-            bloco.area.y + desloc - 2.0,
-            bloco.area.largura + 4.0,
-            altura + 4.0,
-        );
-        if area.contem(x, y) {
+        AlvoClique::Paragrafo(i) => {
             if !pode_modificar {
                 sem_permissao!();
             }
@@ -141,46 +213,17 @@ pub(super) fn clicar_folha(app: &Compartilhado, widgets: &Tela, x_tela: f64, y_t
             drop(a);
             atualizar(app, widgets);
             focar_selecao(app, widgets);
-            return;
+        }
+        AlvoClique::Nada => {
+            // Área em branco (folha, margem ou respiro entre
+            // páginas): não cria campo, não abre editor nem
+            // barra, não marca alterado. Só fecha a seleção,
+            // como clicar fora.
+            a.selecao = Selecao::Nenhuma;
+            drop(a);
+            atualizar(app, widgets);
         }
     }
-    // Área vazia: cria campo provisório ali. Clicar sem
-    // escrever não cria edição nem deixa mancha — sair vazio
-    // apaga. O clique é na folha deslocada pela prévia; o
-    // campo nasce nas coordenadas originais que, com o
-    // deslocamento, caem exatamente onde clicou.
-    let (largura_pag, altura_pag) = a.tamanho_pagina();
-    if x > 20.0 && x < largura_pag - 20.0 && y > 20.0 && y < altura_pag - 10.0 {
-        if !pode_preencher {
-            sem_permissao!();
-        }
-        a.selecao = Selecao::Nenhuma;
-        a.descartar_provisorio_vazio();
-        let formato = a.config.formato_padrao;
-        let rotulo = a.textos().campo.to_string();
-        let y_campo = y_original(&a, pagina, y - 7.0);
-        a.estado.campos.push(Campo {
-            pagina,
-            rotulo,
-            area: Retangulo::new(
-                x,
-                y_campo.min(altura_pag - 20.0),
-                (largura_pag - 36.0 - x).clamp(30.0, largura_pag),
-                18.0,
-            ),
-            texto: String::new(),
-            formato,
-        });
-        a.campo_provisorio = Some(a.estado.campos.len() - 1);
-        a.selecao = Selecao::Campo(a.estado.campos.len() - 1);
-        drop(a);
-        atualizar(app, widgets);
-        focar_selecao(app, widgets);
-        return;
-    }
-    a.selecao = Selecao::Nenhuma;
-    drop(a);
-    atualizar(app, widgets);
 }
 
 pub(super) fn proximo_campo(app: &Compartilhado, widgets: &Tela, voltar: bool) {
@@ -429,4 +472,39 @@ fn recortar_imagem_original(
         substituir: false,
         apagada: false,
     })
+}
+
+#[cfg(test)]
+mod testes_clique {
+    use super::{alvo_clique, AlvoClique};
+
+    #[test]
+    fn branco_nao_abre_nada() {
+        // Clique em área em branco: nenhum alvo, nenhum editor.
+        assert_eq!(alvo_clique(None, None, None, None, None), AlvoClique::Nada);
+    }
+
+    #[test]
+    fn preencher_e_reescrever_nao_misturam() {
+        // Só campo: preencher. Só parágrafo: reescrever.
+        assert_eq!(
+            alvo_clique(None, None, Some(2), None, None),
+            AlvoClique::Campo(2)
+        );
+        assert_eq!(
+            alvo_clique(None, None, None, None, Some(3)),
+            AlvoClique::Paragrafo(3)
+        );
+        // Sobreposição de verdade no desenho: campo ganha (uso
+        // pesado), e abre um só — nunca os dois.
+        assert_eq!(
+            alvo_clique(None, None, Some(2), None, Some(3)),
+            AlvoClique::Campo(2)
+        );
+        // Caixinha ganha do campo/parágrafo embaixo dela.
+        assert_eq!(
+            alvo_clique(None, Some(1), Some(2), None, Some(3)),
+            AlvoClique::Caixinha(1)
+        );
+    }
 }

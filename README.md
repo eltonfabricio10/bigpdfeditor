@@ -36,18 +36,28 @@ modo. O clique decide pelo que está embaixo dele.
   pra cima ao encolher); o que estoura continua em página nova e
   palavra gigante quebra sem vazar. Enter só quebra a linha, sem
   respiro extra. Clicar pra editar não muda tamanho, tipo nem cor
-  da letra — só muda se você mudar na barra.
+  da letra — só muda se você mudar no painel.
 - **Clicou na imagem — mexe.** Mover, redimensionar, apagar e
   substituir a imagem que já está no PDF, e inserir imagem nova.
-- **Clicou em área vazia — cria um campo ali.** Se sair sem
-  escrever, o campo some sem deixar mancha.
+- **Clicou em área em branco — não acontece nada.** Editor só
+  abre onde já tem campo, texto ou imagem.
+- **Preencher e reescrever não se misturam:** campo de
+  preenchimento tem fundo azul; parágrafo editável tem contorno
+  laranja tracejado, sem fundo. Clicou num, abre aquele — nunca
+  o outro por cima.
+- **Menu simples** na barra de cima, com nome em cada recurso:
+  abrir, salvar cópia, fechar documento, apagar imagem,
+  configurações e sobre.
 - **Rolagem contínua:** as páginas ficam empilhadas e rolar
   atravessa de uma pra outra, sem botão de trocar página.
-- **Barra de formatação nos dois jeitos:** só aparece ao clicar
-  no texto (padrão) ou fixa no topo, escolhível em Configurações.
-  Fonte, tamanho, cor e negrito ao preencher; no parágrafo,
-  também itálico, sublinhado e alinhamento. Sem documento aberto,
-  barra nenhuma aparece na tela vazia.
+- **Painel lateral de edição**, à direita da folha, com nome em
+  cada opção: campo selecionado mostra o de preencher (fonte,
+  tamanho, cor, negrito, aplicar em todos, data de hoje,
+  assinatura, dado guardado); parágrafo mostra o de reescrever
+  (também itálico, sublinhado e alinhamento); imagem mostra
+  substituir/apagar. Sem documento, painel nenhum na tela vazia.
+- **Barra de rolagem vertical visível**, mostrando onde você
+  está no documento inteiro; arrastar rola até lá.
 - **Desfazer/refazer** e **salvar cópia achatada**, pronta pra
   imprimir ou mandar.
 
@@ -63,7 +73,8 @@ prioridade — preencher é o uso pesado.
 - **PDF com senha** pede a senha ao abrir; a cópia salva sai
   recifrada com a mesma senha e permissões por padrão. Tirar a
   senha só por escolha explícita, e só com direito pra isso.
-- Fechar ou abrir outro PDF com edição não salva pergunta antes:
+- Fechar o documento, fechar o programa ou abrir outro PDF com
+  edição não salva pergunta antes:
   trabalho não se perde calado.
 
 Fora de propósito: formas, carimbo, OCR, desenhar formulário e

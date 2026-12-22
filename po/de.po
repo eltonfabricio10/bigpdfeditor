@@ -292,17 +292,8 @@ msgstr "Datumsformat"
 msgid "Folder for copies"
 msgstr "Ordner für Kopien"
 
-#. campo: barra_formatacao
-msgid "Formatting bar"
-msgstr "Formatierungsleiste"
 
-#. campo: barra_so_texto
-msgid "Only appears on text"
-msgstr "Erscheint nur am Text"
 
-#. campo: barra_fixa
-msgid "Fixed at the top"
-msgstr "Oben fixiert"
 
 #. campo: nota_config
 msgid "The signature can be a photo on a white background."
@@ -484,3 +475,47 @@ msgstr "Achtung: Ein Zeichen wurde als fehlendes Symbol ausgegeben."
 msgid "Warning: the font could not be used in the copy."
 msgstr "Achtung: Die Schrift konnte in der Kopie nicht verwendet werden."
 
+
+#. campo: menu
+msgid "Menu"
+msgstr "Menü"
+
+#. campo: fechar_documento
+msgid "Close document"
+msgstr "Dokument schließen"
+
+#. campo: fechar_sem_salvar
+msgid "Close without saving"
+msgstr "Ohne Speichern schließen"
+
+#. campo: apagar_imagem
+msgid "Delete image"
+msgstr "Bild löschen"
+
+#. campo: sobre
+msgid "About BigPDFEditor"
+msgstr "Über BigPDFEditor"
+
+#. campo: sobre_texto
+msgid "Fill in forms and rewrite paragraphs in a PDF, saving a copy. The original is never overwritten."
+msgstr "Formulare ausfüllen und Absätze in einer PDF-Datei umschreiben und eine Kopie speichern. Das Original wird nie überschrieben."
+
+#. campo: preencher
+msgid "Fill in"
+msgstr "Ausfüllen"
+
+#. campo: editar_texto
+msgid "Edit text"
+msgstr "Text bearbeiten"
+
+#. campo: imagem
+msgid "Image"
+msgstr "Bild"
+
+#. campo: documento
+msgid "Document"
+msgstr "Dokument"
+
+#. campo: substituir_imagem
+msgid "Replace image"
+msgstr "Bild ersetzen"

@@ -1,5 +1,6 @@
-//! Barra de formatação enxuta: uma só, criada uma vez e reutilizada.
-//! Ela só muda de lugar: flutuando sobre o texto ou fixa no topo.
+//! Painel lateral de edição: fixo ao lado da folha, criado uma
+//! vez e reutilizado. Mostra só o que serve pro que está
+//! selecionado — preencher e editar texto não se misturam.
 
 use super::icones;
 use bigpdfeditor::idioma::Textos;
@@ -17,11 +18,32 @@ pub enum AcaoBarra {
     Sublinhado,
     Alinhamento(Alinhamento),
     AplicarEmTodos,
+    DataHoje,
+    Assinatura,
+    DadoGuardado,
+    InserirImagem,
+    SubstituirImagem,
+    ApagarImagem,
+}
+
+/// O que está selecionado: decide a seção do painel.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum ContextoPainel {
+    Campo,
+    Paragrafo,
+    Imagem,
+    Nada,
 }
 
 pub struct Barra {
     pub caixa: gtk4::Box,
+    titulo: gtk4::Label,
+    secao_formato: gtk4::Box,
+    secao_campo: gtk4::Box,
+    secao_imagem: gtk4::Box,
+    secao_documento: gtk4::Box,
     fonte: gtk4::DropDown,
+    rotulo_fonte: gtk4::Label,
     menor: gtk4::Button,
     maior: gtk4::Button,
     cores: Vec<gtk4::Button>,
@@ -32,6 +54,12 @@ pub struct Barra {
     sublinhado: gtk4::ToggleButton,
     alinhamentos: [gtk4::ToggleButton; 4],
     aplicar_todos: gtk4::Button,
+    botao_data: gtk4::Button,
+    botao_assinatura: gtk4::Button,
+    botao_dado: gtk4::Button,
+    botao_inserir_imagem: gtk4::Button,
+    botao_substituir: gtk4::Button,
+    botao_apagar: gtk4::Button,
     atualizando: std::cell::Cell<bool>,
 }
 
@@ -39,35 +67,66 @@ fn botao_alternar(icone: &str, dica: &str) -> gtk4::ToggleButton {
     let botao = gtk4::ToggleButton::new();
     botao.set_child(Some(&icones::imagem(icone, 16)));
     botao.set_tooltip_text(Some(dica));
-    botao.add_css_class("flat");
     botao
+}
+
+fn botao_nomeado(icone: &str, rotulo: &str) -> gtk4::Button {
+    let caixa = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
+    caixa.append(&icones::imagem(icone, 16));
+    let texto = gtk4::Label::new(Some(rotulo));
+    texto.set_xalign(0.0);
+    caixa.append(&texto);
+    let botao = gtk4::Button::new();
+    botao.set_child(Some(&caixa));
+    botao
+}
+
+fn rotulo_botao(botao: &gtk4::Button, rotulo: &str) {
+    if let Some(caixa) = botao.child().and_downcast::<gtk4::Box>() {
+        if let Some(texto) = caixa.last_child().and_downcast::<gtk4::Label>() {
+            texto.set_text(rotulo);
+        }
+    }
 }
 
 impl Barra {
     pub fn new(textos: &Textos, ao_agir: Rc<dyn Fn(AcaoBarra)>) -> Rc<Barra> {
-        let caixa = gtk4::Box::new(gtk4::Orientation::Horizontal, 2);
-        caixa.add_css_class("barra-formatacao");
-        caixa.set_margin_top(4);
-        caixa.set_margin_bottom(4);
-        caixa.set_margin_start(6);
-        caixa.set_margin_end(6);
+        let caixa = gtk4::Box::new(gtk4::Orientation::Vertical, 10);
+        caixa.add_css_class("painel-lateral");
+        caixa.set_size_request(216, -1);
+        caixa.set_margin_start(10);
+        caixa.set_margin_end(10);
+        caixa.set_margin_top(10);
+        caixa.set_margin_bottom(10);
 
-        caixa.append(&icones::imagem("typography", 16));
+        let titulo = gtk4::Label::new(Some(textos.documento));
+        titulo.add_css_class("title-4");
+        titulo.set_xalign(0.0);
+        caixa.append(&titulo);
+
+        // --- Formatação (campo e parágrafo) ---
+        let secao_formato = gtk4::Box::new(gtk4::Orientation::Vertical, 8);
+        let rotulo_fonte = gtk4::Label::new(Some(textos.fonte));
+        rotulo_fonte.set_xalign(0.0);
+        secao_formato.append(&rotulo_fonte);
         let fonte =
             gtk4::DropDown::from_strings(&[textos.sem_serifa, textos.com_serifa, textos.mono]);
         fonte.set_tooltip_text(Some(textos.fonte));
-        caixa.append(&fonte);
+        secao_formato.append(&fonte);
 
+        let linha_tamanho = gtk4::Box::new(gtk4::Orientation::Horizontal, 4);
         let menor = icones::botao("zoom-out", textos.diminuir_fonte);
         let tamanho = gtk4::Label::new(Some("11"));
         tamanho.set_width_chars(4);
+        tamanho.set_xalign(0.5);
         let maior = icones::botao("zoom-in", textos.aumentar_fonte);
-        caixa.append(&menor);
-        caixa.append(&tamanho);
-        caixa.append(&maior);
+        linha_tamanho.append(&menor);
+        linha_tamanho.append(&tamanho);
+        linha_tamanho.append(&maior);
+        secao_formato.append(&linha_tamanho);
 
-        caixa.append(&gtk4::Separator::new(gtk4::Orientation::Vertical));
-        caixa.append(&icones::imagem("palette", 16));
+        let linha_cores = gtk4::Box::new(gtk4::Orientation::Horizontal, 4);
+        linha_cores.append(&icones::imagem("palette", 16));
         let mut cores = Vec::new();
         for (nome, cor) in [
             (textos.preto, Cor::PRETO),
@@ -105,22 +164,24 @@ impl Barra {
                 .add_provider(&provedor, gtk4::STYLE_PROVIDER_PRIORITY_APPLICATION);
             let agir = ao_agir.clone();
             botao.connect_clicked(move |_| agir(AcaoBarra::Cor(cor)));
-            caixa.append(&botao);
+            linha_cores.append(&botao);
             cores.push(botao);
         }
         let outra_cor = gtk4::ColorButton::new();
         outra_cor.set_tooltip_text(Some(textos.outra_cor));
-        caixa.append(&outra_cor);
+        linha_cores.append(&outra_cor);
+        secao_formato.append(&linha_cores);
 
-        caixa.append(&gtk4::Separator::new(gtk4::Orientation::Vertical));
+        let linha_estilo = gtk4::Box::new(gtk4::Orientation::Horizontal, 4);
         let negrito = botao_alternar("bold", textos.negrito);
         let italico = botao_alternar("italic", textos.italico);
         let sublinhado = botao_alternar("underline", textos.sublinhado);
-        caixa.append(&negrito);
-        caixa.append(&italico);
-        caixa.append(&sublinhado);
+        linha_estilo.append(&negrito);
+        linha_estilo.append(&italico);
+        linha_estilo.append(&sublinhado);
+        secao_formato.append(&linha_estilo);
 
-        caixa.append(&gtk4::Separator::new(gtk4::Orientation::Vertical));
+        let linha_alinhamento = gtk4::Box::new(gtk4::Orientation::Horizontal, 4);
         let alinhamentos = [
             botao_alternar("align-left", textos.alinhar_esquerda),
             botao_alternar("align-center", textos.centralizar),
@@ -131,17 +192,49 @@ impl Barra {
             if i > 0 {
                 botao.set_group(Some(&alinhamentos[0]));
             }
-            caixa.append(botao);
+            linha_alinhamento.append(botao);
         }
+        secao_formato.append(&linha_alinhamento);
 
         let aplicar_todos = gtk4::Button::with_label(textos.aplicar_todos);
         aplicar_todos.set_tooltip_text(Some(textos.aplicar_todos_dica));
-        aplicar_todos.add_css_class("flat");
-        caixa.append(&aplicar_todos);
+        secao_formato.append(&aplicar_todos);
+        caixa.append(&secao_formato);
+
+        // --- Preencher (campo) ---
+        let secao_campo = gtk4::Box::new(gtk4::Orientation::Vertical, 8);
+        let botao_data = botao_nomeado("calendar", textos.data_de_hoje);
+        let botao_assinatura = botao_nomeado("signature", textos.assinatura_guardada);
+        let botao_dado = gtk4::Button::new();
+        botao_dado.add_css_class("suggested-action");
+        secao_campo.append(&botao_data);
+        secao_campo.append(&botao_assinatura);
+        secao_campo.append(&botao_dado);
+        caixa.append(&secao_campo);
+
+        // --- Imagem ---
+        let secao_imagem = gtk4::Box::new(gtk4::Orientation::Vertical, 8);
+        let botao_substituir = botao_nomeado("photo", textos.substituir_imagem);
+        let botao_apagar = botao_nomeado("x", textos.apagar_imagem);
+        secao_imagem.append(&botao_substituir);
+        secao_imagem.append(&botao_apagar);
+        caixa.append(&secao_imagem);
+
+        // --- Nada selecionado: o básico do documento ---
+        let secao_documento = gtk4::Box::new(gtk4::Orientation::Vertical, 8);
+        let botao_inserir_imagem = botao_nomeado("photo", textos.inserir_imagem);
+        secao_documento.append(&botao_inserir_imagem);
+        caixa.append(&secao_documento);
 
         let barra = Rc::new(Barra {
             caixa,
+            titulo,
+            secao_formato,
+            secao_campo,
+            secao_imagem,
+            secao_documento,
             fonte,
+            rotulo_fonte,
             menor,
             maior,
             cores,
@@ -152,6 +245,12 @@ impl Barra {
             sublinhado,
             alinhamentos,
             aplicar_todos,
+            botao_data,
+            botao_assinatura,
+            botao_dado,
+            botao_inserir_imagem,
+            botao_substituir,
+            botao_apagar,
             atualizando: std::cell::Cell::new(false),
         });
 
@@ -221,17 +320,23 @@ impl Barra {
                 }
             });
         }
-        {
+        for (botao, acao) in [
+            (barra.aplicar_todos.clone(), AcaoBarra::AplicarEmTodos),
+            (barra.botao_data.clone(), AcaoBarra::DataHoje),
+            (barra.botao_assinatura.clone(), AcaoBarra::Assinatura),
+            (barra.botao_dado.clone(), AcaoBarra::DadoGuardado),
+            (barra.botao_inserir_imagem.clone(), AcaoBarra::InserirImagem),
+            (barra.botao_substituir.clone(), AcaoBarra::SubstituirImagem),
+            (barra.botao_apagar.clone(), AcaoBarra::ApagarImagem),
+        ] {
             let agir = ao_agir.clone();
-            barra
-                .aplicar_todos
-                .connect_clicked(move |_| agir(AcaoBarra::AplicarEmTodos));
+            botao.connect_clicked(move |_| agir(acao));
         }
         barra
     }
 
-    /// Troca todos os textos da barra pro idioma dado, sem recriar
-    /// widget nenhum (a barra continua sendo uma só).
+    /// Troca todos os textos do painel pro idioma dado, sem
+    /// recriar widget nenhum.
     pub fn retraduzir(&self, textos: &Textos) {
         self.atualizando.set(true);
         let selecionada = self.fonte.selected();
@@ -242,6 +347,7 @@ impl Barra {
         ])));
         self.fonte.set_selected(selecionada);
         self.atualizando.set(false);
+        self.rotulo_fonte.set_text(textos.fonte);
         self.fonte.set_tooltip_text(Some(textos.fonte));
         self.menor.set_tooltip_text(Some(textos.diminuir_fonte));
         self.maior.set_tooltip_text(Some(textos.aumentar_fonte));
@@ -268,11 +374,54 @@ impl Barra {
         self.aplicar_todos.set_label(textos.aplicar_todos);
         self.aplicar_todos
             .set_tooltip_text(Some(textos.aplicar_todos_dica));
+        rotulo_botao(&self.botao_data, textos.data_de_hoje);
+        rotulo_botao(&self.botao_assinatura, textos.assinatura_guardada);
+        rotulo_botao(&self.botao_inserir_imagem, textos.inserir_imagem);
+        rotulo_botao(&self.botao_substituir, textos.substituir_imagem);
+        rotulo_botao(&self.botao_apagar, textos.apagar_imagem);
     }
 
-    /// Mostra a formatação atual sem disparar ações.
-    pub fn mostrar(&self, formato: &Formatacao, contexto_campo: bool) {
-        self.caixa.set_sensitive(true);
+    /// Mostra a seção do que está selecionado, com a formatação
+    /// real, sem disparar ações. Preencher não mostra ferramenta
+    /// de parágrafo e vice-versa.
+    pub fn mostrar(
+        &self,
+        textos: &Textos,
+        formato: &Formatacao,
+        contexto: ContextoPainel,
+        dado_guardado: Option<&str>,
+    ) {
+        self.titulo.set_text(match contexto {
+            ContextoPainel::Campo => textos.preencher,
+            ContextoPainel::Paragrafo => textos.editar_texto,
+            ContextoPainel::Imagem => textos.imagem,
+            ContextoPainel::Nada => textos.documento,
+        });
+        let formato_visivel = matches!(contexto, ContextoPainel::Campo | ContextoPainel::Paragrafo);
+        self.secao_formato.set_visible(formato_visivel);
+        self.secao_campo
+            .set_visible(contexto == ContextoPainel::Campo);
+        self.secao_imagem
+            .set_visible(contexto == ContextoPainel::Imagem);
+        self.secao_documento
+            .set_visible(contexto == ContextoPainel::Nada);
+        self.italico
+            .set_visible(contexto == ContextoPainel::Paragrafo);
+        self.sublinhado
+            .set_visible(contexto == ContextoPainel::Paragrafo);
+        for botao in &self.alinhamentos {
+            botao.set_visible(contexto == ContextoPainel::Paragrafo);
+        }
+        self.aplicar_todos
+            .set_visible(contexto == ContextoPainel::Campo);
+        match dado_guardado {
+            Some(rotulo) => {
+                self.botao_dado.set_label(rotulo);
+                self.botao_dado.set_visible(true);
+            }
+            None => self.botao_dado.set_visible(false),
+        }
+
         self.atualizando.set(true);
         self.outra_cor.set_rgba(&gtk4::gdk::RGBA::new(
             formato.cor.r as f32,
@@ -304,11 +453,7 @@ impl Barra {
         };
         for (i, botao) in self.alinhamentos.iter().enumerate() {
             botao.set_active(i == ativo);
-            botao.set_visible(!contexto_campo);
         }
-        self.italico.set_visible(!contexto_campo);
-        self.sublinhado.set_visible(!contexto_campo);
-        self.aplicar_todos.set_visible(contexto_campo);
         self.atualizando.set(false);
     }
 }

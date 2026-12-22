@@ -292,17 +292,8 @@ msgstr "Datumformaat"
 msgid "Folder for copies"
 msgstr "Map voor kopieën"
 
-#. campo: barra_formatacao
-msgid "Formatting bar"
-msgstr "Opmaakbalk"
 
-#. campo: barra_so_texto
-msgid "Only appears on text"
-msgstr "Verschijnt alleen bij tekst"
 
-#. campo: barra_fixa
-msgid "Fixed at the top"
-msgstr "Vast bovenaan"
 
 #. campo: nota_config
 msgid "The signature can be a photo on a white background."
@@ -484,3 +475,47 @@ msgstr "Let op: een teken is als ontbrekend symbool verschenen."
 msgid "Warning: the font could not be used in the copy."
 msgstr "Let op: het lettertype kon niet in de kopie worden gebruikt."
 
+
+#. campo: menu
+msgid "Menu"
+msgstr "Menu"
+
+#. campo: fechar_documento
+msgid "Close document"
+msgstr "Document sluiten"
+
+#. campo: fechar_sem_salvar
+msgid "Close without saving"
+msgstr "Sluiten zonder op te slaan"
+
+#. campo: apagar_imagem
+msgid "Delete image"
+msgstr "Afbeelding verwijderen"
+
+#. campo: sobre
+msgid "About BigPDFEditor"
+msgstr "Over BigPDFEditor"
+
+#. campo: sobre_texto
+msgid "Fill in forms and rewrite paragraphs in a PDF, saving a copy. The original is never overwritten."
+msgstr "Formulieren invullen en alinea’s herschrijven in een PDF, met een kopie als resultaat. Het origineel wordt nooit overschreven."
+
+#. campo: preencher
+msgid "Fill in"
+msgstr "Invullen"
+
+#. campo: editar_texto
+msgid "Edit text"
+msgstr "Tekst bewerken"
+
+#. campo: imagem
+msgid "Image"
+msgstr "Afbeelding"
+
+#. campo: documento
+msgid "Document"
+msgstr "Document"
+
+#. campo: substituir_imagem
+msgid "Replace image"
+msgstr "Afbeelding vervangen"

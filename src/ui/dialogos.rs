@@ -1,6 +1,8 @@
 //! Diálogos de confirmação e senha: nunca perder trabalho calado.
 
-use super::janela::{abrir_documento, abrir_documento_senha, flush_editor, Compartilhado, Tela};
+use super::janela::{
+    abrir_documento, abrir_documento_senha, flush_editor, limpar_documento, Compartilhado, Tela,
+};
 use gtk4::prelude::*;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -203,4 +205,19 @@ pub(super) fn escolher_protecao(
         });
     }
     janela.present();
+}
+
+/// Fechar documento com edição não salva: pergunta antes.
+pub(super) fn confirmar_fechamento(app: &Compartilhado, widgets: &Tela) {
+    let textos = app.borrow().textos();
+    let app = app.clone();
+    let widgets2 = widgets.clone();
+    confirmar(
+        widgets,
+        textos.alteracoes_nao_salvas_titulo,
+        textos.alteracoes_nao_salvas_texto,
+        textos.fechar_sem_salvar,
+        textos.continuar_editando,
+        move || limpar_documento(&app, &widgets2),
+    );
 }

@@ -1,6 +1,6 @@
 //! Janela principal: folha numa mesa só (o clique decide:
-//! campo preenche, parágrafo reescreve, imagem move), barra
-//! de formatação nos dois jeitos (flutuante ou fixa).
+//! campo preenche, parágrafo reescreve, imagem move) e painel
+//! lateral de edição ao lado da folha.
 //!
 //! Desempenho: só a página atual é desenhada; páginas renderizadas
 //! ficam num cache com limite; vizinhas são pré-renderizadas em
@@ -11,12 +11,12 @@ use super::acoes::{
     abrir_configuracoes, apagar_imagem, escolher_imagem, escolher_salvar, inserir_assinatura,
     inserir_data,
 };
-use super::barra::{AcaoBarra, Barra};
+use super::barra::{AcaoBarra, Barra, ContextoPainel};
 use super::clique::{atualizar_arrasto, clicar_folha, comecar_arrasto, proximo_campo};
-use super::dialogos::{abrir_com_confirmacao, confirmar_saida, pedir_senha};
+use super::dialogos::{abrir_com_confirmacao, confirmar_fechamento, confirmar_saida, pedir_senha};
 use super::tela::{desenhar, deslocamento_em, guardar_cache, renderizar_pagina};
 use super::{icones, poppler};
-use bigpdfeditor::config::{Config, JeitoBarra};
+use bigpdfeditor::config::Config;
 use bigpdfeditor::historico::Historico;
 use bigpdfeditor::idioma::{preencher, Idioma, Textos};
 use bigpdfeditor::modelo::*;
@@ -30,6 +30,9 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 pub(super) const MARGEM_FOLHA: f64 = 24.0;
+/// Faixa reservada pra barra de rolagem vertical, à direita da
+/// folha desenhada.
+const LARGURA_BARRA_ROLAGEM: i32 = 16;
 /// Respiro entre folhas na rolagem contínua.
 pub(super) const RESPIRO_FOLHA: f64 = 24.0;
 pub(super) const LIMITE_CACHE_BYTES: usize = 192 * 1024 * 1024;
@@ -85,11 +88,6 @@ pub(super) struct App {
     pub(super) cache_ordem: VecDeque<(usize, i32)>,
     pub(super) superficies_imagem: HashMap<usize, cairo::ImageSurface>,
     pub(super) retrato_pendente: bool,
-    /// Campo criado pelo clique onde não detectou, ainda sem
-    /// texto: provisório. Sair dele vazio apaga o campo (nada
-    /// pintado, documento não vira "alterado"); escrever
-    /// confirma e aí sim entra no histórico.
-    pub(super) campo_provisorio: Option<usize>,
     pub(super) arrasto: Option<Arrasto>,
     /// Mudou desde abrir/salvar: fechar ou abrir outro avisa antes.
     pub(super) alterado: bool,
@@ -115,7 +113,7 @@ pub(super) struct Widgets {
     pub(super) sobreposicao: gtk4::Overlay,
     pub(super) rolagem: gtk4::ScrolledWindow,
     pub(super) provedor_editor: gtk4::CssProvider,
-    pub(super) local_barra_fixa: gtk4::Box,
+    pub(super) painel: gtk4::ScrolledWindow,
     pub(super) barra: Rc<Barra>,
     pub(super) entrada: gtk4::Entry,
     pub(super) texto: gtk4::TextView,
@@ -134,7 +132,15 @@ pub(super) struct Widgets {
     pub(super) proxima: gtk4::Button,
     pub(super) zoom_menos: gtk4::Button,
     pub(super) zoom_mais: gtk4::Button,
-    pub(super) botao_apagar: gtk4::Button,
+    pub(super) menu: gtk4::MenuButton,
+    pub(super) acao_salvar: gtk4::gio::SimpleAction,
+    pub(super) acao_fechar: gtk4::gio::SimpleAction,
+    pub(super) acao_apagar: gtk4::gio::SimpleAction,
+    /// Camada absoluta sobre a folha (editores, barra flutuante
+    /// e sugestão): posição em coordenadas do documento, sem o
+    /// Overlay encolher o editor pro tamanho natural nem
+    /// prender a posição dentro da tela ao rolar.
+    pub(super) camada: gtk4::Fixed,
     pub(super) rotulo_data: gtk4::Label,
     pub(super) rotulo_assinatura: gtk4::Label,
     pub(super) rotulo_imagem: gtk4::Label,
@@ -146,15 +152,6 @@ pub(super) struct Widgets {
     /// Verdadeiro enquanto a tela sincroniza o editor com o estado:
     /// o sinal `changed` disparado pelo set_text não é digitação.
     pub(super) sincronizando: Cell<bool>,
-    /// Alocação (x, y, largura, altura) dos editores sobre a
-    /// folha, entregue ao Overlay via get-child-position.
-    /// Posição por margem negativa fazia o GTK calcular
-    /// tamanho mínimo negativo ao rolar (warning + editor
-    /// deformado); alocação de verdade aceita y negativo
-    /// (editor fora da tela) sem tamanho negativo.
-    pub(super) pos_entrada: Cell<(i32, i32, i32, i32)>,
-    pub(super) pos_texto: Cell<(i32, i32, i32, i32)>,
-    pub(super) pos_sugestao: Cell<(i32, i32, i32, i32)>,
     /// Verdadeiro quando já há um acompanhar_rolagem reagendado
     /// no idle (callback reentrante não empilha reagendamentos).
     pub(super) rolagem_agendada: Cell<bool>,
@@ -162,6 +159,7 @@ pub(super) struct Widgets {
 
 pub(super) type Compartilhado = Rc<RefCell<App>>;
 pub(super) type Tela = Rc<Widgets>;
+type AcaoJanela = fn(&Compartilhado, &Tela);
 
 impl App {
     pub(super) fn tamanho_pagina(&self) -> (f64, f64) {
@@ -226,47 +224,6 @@ impl App {
         }
         self.alterado = true;
     }
-    /// Apaga o campo provisório vazio abandonado, ajustando a
-    /// seleção pros índices novos. Devolve se apagou.
-    pub(super) fn descartar_provisorio_vazio(&mut self) -> bool {
-        let Some(i) = self.campo_provisorio else {
-            return false;
-        };
-        if self.estado.campos.get(i).map(|c| !c.texto.is_empty()) != Some(false) {
-            // Ganhou texto (ou sumiu do estado): não é mais provisório.
-            if self.estado.campos.get(i).is_none() {
-                self.campo_provisorio = None;
-            }
-            return false;
-        }
-        if self.selecao == Selecao::Campo(i) {
-            return false; // ainda está nele
-        }
-        self.estado.campos.remove(i);
-        self.campo_provisorio = None;
-        if let Selecao::Campo(j) = self.selecao {
-            if j > i {
-                self.selecao = Selecao::Campo(j - 1);
-            }
-        }
-        true
-    }
-    /// Texto entrou no campo provisório: vira campo de verdade.
-    /// O retrato do histórico é o estado sem ele, pra desfazer
-    /// tirar campo e texto juntos.
-    pub(super) fn confirmar_provisorio(&mut self) {
-        let Some(i) = self.campo_provisorio else {
-            return;
-        };
-        if self.estado.campos.get(i).map(|c| c.texto.is_empty()) != Some(false) {
-            return;
-        }
-        let mut antes = self.estado.clone();
-        antes.campos.remove(i);
-        self.historico.registrar(&antes);
-        self.alterado = true;
-        self.campo_provisorio = None;
-    }
     pub(super) fn textos(&self) -> &'static Textos {
         self.idioma.textos()
     }
@@ -323,7 +280,6 @@ pub fn construir(
         cache_ordem: VecDeque::new(),
         superficies_imagem: HashMap::new(),
         retrato_pendente: false,
-        campo_provisorio: None,
         arrasto: None,
         alterado: false,
         salvando: false,
@@ -356,6 +312,16 @@ pub fn construir(
 
     let configuracoes = icones::botao("settings", textos.configuracoes);
     cabecalho.pack_end(&configuracoes);
+    // Menu simples dos recursos, com nome em cada item: botão
+    // só-ícone sem identificação (o X de apagar imagem) saiu.
+    let menu = gtk4::MenuButton::new();
+    menu.set_icon_name("open-menu-symbolic");
+    menu.set_tooltip_text(Some(textos.menu));
+    menu.set_menu_model(Some(&modelo_menu(textos)));
+    cabecalho.pack_end(&menu);
+    let acao_salvar = gtk4::gio::SimpleAction::new("salvar", None);
+    let acao_fechar = gtk4::gio::SimpleAction::new("fechar", None);
+    let acao_apagar = gtk4::gio::SimpleAction::new("apagar-imagem", None);
 
     // --- Segunda linha: páginas, zoom e ações rápidas ---
     let linha2 = gtk4::Box::new(gtk4::Orientation::Horizontal, 4);
@@ -377,7 +343,6 @@ pub fn construir(
     let (botao_assinatura, rotulo_assinatura) =
         botao_texto("signature", textos.assinatura_guardada);
     let (botao_imagem, rotulo_imagem) = botao_texto("photo", textos.inserir_imagem);
-    let botao_apagar = icones::botao("x", textos.apagar_imagem_dica);
     linha2.append(&anterior);
     linha2.append(&entrada_pagina);
     linha2.append(&rotulo_pagina);
@@ -389,10 +354,6 @@ pub fn construir(
     linha2.append(&botao_data);
     linha2.append(&botao_assinatura);
     linha2.append(&botao_imagem);
-    linha2.append(&botao_apagar);
-
-    let local_barra_fixa = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
-    local_barra_fixa.set_halign(gtk4::Align::Center);
 
     // --- Folha ---
     let area = gtk4::DrawingArea::new();
@@ -430,21 +391,39 @@ pub fn construir(
 
     let rolagem = gtk4::ScrolledWindow::new();
     rolagem.add_css_class("fundo-folha");
+    // Barra de rolagem visível de verdade: sem overlay que some
+    // no hover, vertical sempre com documento, horizontal só
+    // quando o zoom passa da largura.
+    rolagem.set_overlay_scrolling(false);
+    rolagem.set_policy(gtk4::PolicyType::Automatic, gtk4::PolicyType::Always);
     rolagem.set_child(Some(&fixo));
     rolagem.set_vexpand(true);
+    rolagem.set_hexpand(true);
 
     let sobreposicao = gtk4::Overlay::new();
     sobreposicao.set_child(Some(&rolagem));
     sobreposicao.add_overlay(&area);
+    // Editores/barra/sugestão numa camada de posição absoluta:
+    // o tamanho é o da caixa do campo/parágrafo (nunca o
+    // natural de uma letra) e a posição acompanha a rolagem
+    // grudada no documento, inclusive parcialmente fora da
+    // tela, sem pular pra dentro.
+    let camada = gtk4::Fixed::new();
+    camada.set_can_target(false);
     for editor in [
         entrada.upcast_ref::<gtk4::Widget>(),
         texto.upcast_ref::<gtk4::Widget>(),
         sugestao.upcast_ref::<gtk4::Widget>(),
     ] {
-        editor.set_halign(gtk4::Align::Start);
-        editor.set_valign(gtk4::Align::Start);
-        sobreposicao.add_overlay(editor);
+        editor.set_halign(gtk4::Align::Fill);
+        editor.set_valign(gtk4::Align::Fill);
+        camada.put(editor, 0.0, 0.0);
     }
+    // A folha desenhada para antes da barra de rolagem: sem
+    // isto ela pintava por cima da barra e ela "não existia".
+    area.set_margin_end(LARGURA_BARRA_ROLAGEM);
+    camada.set_margin_end(LARGURA_BARRA_ROLAGEM);
+    sobreposicao.add_overlay(&camada);
     // A folha é o documento: coordenadas do PDF, sempre esquerda→direita,
     // mesmo com a interface em árabe/hebraico.
     sobreposicao.set_direction(gtk4::TextDirection::Ltr);
@@ -475,18 +454,8 @@ pub fn construir(
     rolagem_linha2.set_policy(gtk4::PolicyType::Automatic, gtk4::PolicyType::Never);
     rolagem_linha2.set_propagate_natural_height(true);
     rolagem_linha2.set_child(Some(&linha2));
-    let conteudo = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
-    conteudo.append(&rolagem_linha2);
-    conteudo.append(&local_barra_fixa);
-    conteudo.append(&sobreposicao);
-    conteudo.append(&status);
-
-    let visao = libadwaita::ToolbarView::new();
-    visao.add_top_bar(&cabecalho);
-    visao.set_content(Some(&conteudo));
-    janela.set_content(Some(&visao));
-
-    // Barra de formatação (uma só; o lugar depende da configuração).
+    // Painel lateral de edição, à direita da folha. Sem
+    // documento ele some e a tela vazia fica limpa.
     let app_barra = app.clone();
     let widgets_ref: Rc<RefCell<Option<Tela>>> = Rc::new(RefCell::new(None));
     let widgets_barra = widgets_ref.clone();
@@ -498,6 +467,24 @@ pub fn construir(
             }
         }),
     );
+    let painel = gtk4::ScrolledWindow::new();
+    painel.set_policy(gtk4::PolicyType::Never, gtk4::PolicyType::Automatic);
+    painel.set_child(Some(&barra.caixa));
+    painel.set_visible(false);
+    let meio = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
+    sobreposicao.set_hexpand(true);
+    meio.append(&sobreposicao);
+    meio.append(&gtk4::Separator::new(gtk4::Orientation::Vertical));
+    meio.append(&painel);
+    let conteudo = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
+    conteudo.append(&rolagem_linha2);
+    conteudo.append(&meio);
+    conteudo.append(&status);
+
+    let visao = libadwaita::ToolbarView::new();
+    visao.add_top_bar(&cabecalho);
+    visao.set_content(Some(&conteudo));
+    janela.set_content(Some(&visao));
 
     let provedor_editor = gtk4::CssProvider::new();
     texto
@@ -516,7 +503,11 @@ pub fn construir(
         proxima: proxima.clone(),
         zoom_menos: zoom_menos.clone(),
         zoom_mais: zoom_mais.clone(),
-        botao_apagar: botao_apagar.clone(),
+        menu,
+        acao_salvar,
+        acao_fechar,
+        acao_apagar,
+        camada,
         rotulo_data,
         rotulo_assinatura,
         rotulo_imagem,
@@ -531,7 +522,7 @@ pub fn construir(
         sobreposicao,
         rolagem,
         provedor_editor,
-        local_barra_fixa,
+        painel,
         barra,
         entrada,
         texto,
@@ -542,9 +533,6 @@ pub fn construir(
         desfazer,
         refazer,
         sincronizando: Cell::new(false),
-        pos_entrada: Cell::new((0, 0, 1, 1)),
-        pos_texto: Cell::new((0, 0, 1, 1)),
-        pos_sugestao: Cell::new((0, 0, 1, 1)),
         rolagem_agendada: Cell::new(false),
     });
     *widgets_ref.borrow_mut() = Some(widgets.clone());
@@ -563,12 +551,10 @@ pub fn construir(
             botao_data,
             botao_assinatura,
             botao_imagem,
-            botao_apagar,
         },
     );
 
     retraduzir(&app, &widgets);
-    posicionar_barra(&app, &widgets);
     atualizar(&app, &widgets);
     widgets.janela.present();
 
@@ -589,7 +575,6 @@ struct Botoes {
     botao_data: gtk4::Button,
     botao_assinatura: gtk4::Button,
     botao_imagem: gtk4::Button,
-    botao_apagar: gtk4::Button,
 }
 
 fn rotulo_com_icone(icone: &str, texto: &str) -> (gtk4::Box, gtk4::Label) {
@@ -655,9 +640,8 @@ pub(super) fn retraduzir(app: &Compartilhado, widgets: &Tela) {
     widgets
         .zoom_mais
         .set_tooltip_text(Some(textos.aumentar_zoom));
-    widgets
-        .botao_apagar
-        .set_tooltip_text(Some(textos.apagar_imagem_dica));
+    widgets.menu.set_tooltip_text(Some(textos.menu));
+    widgets.menu.set_menu_model(Some(&modelo_menu(textos)));
     widgets
         .botao_data
         .set_tooltip_text(Some(textos.data_de_hoje));
@@ -738,12 +722,12 @@ fn instalar_css() {
         // sobre a janela) e o texto da página vazava atrás;
         // `@popover_bg_color` é sólido nos dois temas.
         provedor.load_from_data(
-        ".barra-formatacao { background-color: @popover_bg_color; color: @popover_fg_color; \
-         border: 1px solid alpha(@popover_fg_color, 0.18); \
-         border-radius: 10px; padding: 2px; box-shadow: 0 2px 10px rgba(0,0,0,0.30); } \
+        ".painel-lateral { background-color: @sidebar_bg_color; color: @sidebar_fg_color; } \
+         scrollbar.vertical { min-width: 14px; } \
+         scrollbar.vertical slider { min-width: 10px; } \
          .campo-folha { background: rgba(120,170,255,0.15); border: 1px solid rgba(60,110,220,0.7); \
          border-radius: 3px; padding: 0 2px; min-height: 0; } \
-         .bloco-folha { background: rgba(120,170,255,0.12); border: 1px solid rgba(60,110,220,0.7); \
+         .bloco-folha { background: rgba(255,170,80,0.10); border: 1px solid rgba(210,110,20,0.85); \
          border-radius: 3px; } \
          .bloco-folha text { background: transparent; } \
          .fundo-folha, .fundo-folha viewport { background: #8c8f93; } \
@@ -764,35 +748,50 @@ fn instalar_css() {
 // ---------------------------------------------------------------------
 
 fn ligar(app: &Compartilhado, widgets: &Tela, botoes: Botoes) {
-    // Editores sobre a folha: alocação de verdade (pode ter y
-    // negativo quando a rolagem tira o editor da tela), nunca
-    // margem negativa — margem negativa fazia o GTK calcular
-    // tamanho mínimo negativo do GtkEntry ao rolar.
+    // Ações do menu simples: cada recurso com nome, sem botão
+    // só-ícone pra adivinhar.
     {
-        let widgets2 = widgets.clone();
-        widgets
-            .sobreposicao
-            .connect_get_child_position(move |_, filho| {
-                let pos = if *filho == widgets2.entrada.clone().upcast::<gtk4::Widget>() {
-                    Some(widgets2.pos_entrada.get())
-                } else if *filho == widgets2.texto.clone().upcast::<gtk4::Widget>() {
-                    Some(widgets2.pos_texto.get())
-                } else if *filho == widgets2.sugestao.clone().upcast::<gtk4::Widget>() {
-                    Some(widgets2.pos_sugestao.get())
-                } else {
-                    None
-                };
-                pos.map(|(x, y, largura, altura)| {
-                    gtk4::gdk::Rectangle::new(x, y, largura.max(1), altura.max(1))
-                })
-            });
+        let grupo = gtk4::gio::SimpleActionGroup::new();
+        let acoes: [(&str, AcaoJanela); 4] = [
+            ("abrir", escolher_abrir),
+            ("configuracoes", abrir_configuracoes),
+            ("sobre", mostrar_sobre),
+            ("fechar", fechar_documento),
+        ];
+        for (nome, funcao) in acoes {
+            let acao = if nome == "fechar" {
+                widgets.acao_fechar.clone()
+            } else {
+                gtk4::gio::SimpleAction::new(nome, None)
+            };
+            let app2 = app.clone();
+            let widgets2 = widgets.clone();
+            acao.connect_activate(move |_, _| funcao(&app2, &widgets2));
+            grupo.add_action(&acao);
+        }
+        for (acao, funcao) in [
+            (
+                widgets.acao_salvar.clone(),
+                escolher_salvar as fn(&Compartilhado, &Tela),
+            ),
+            (
+                widgets.acao_apagar.clone(),
+                apagar_imagem as fn(&Compartilhado, &Tela),
+            ),
+        ] {
+            let app2 = app.clone();
+            let widgets2 = widgets.clone();
+            acao.connect_activate(move |_, _| funcao(&app2, &widgets2));
+            grupo.add_action(&acao);
+        }
+        widgets.janela.insert_action_group("win", Some(&grupo));
     }
     // Desenho da folha.
     {
         let app = app.clone();
         let widgets2 = widgets.clone();
         widgets.area.set_draw_func(move |_, contexto, _, _| {
-            desenhar(&app, contexto, origem_visual(&widgets2));
+            desenhar(&app, contexto, origem_visual(&app, &widgets2));
         });
     }
     // Clique na folha.
@@ -801,7 +800,7 @@ fn ligar(app: &Compartilhado, widgets: &Tela, botoes: Botoes) {
         let widgets2 = widgets.clone();
         let clique = gtk4::GestureClick::new();
         clique.connect_pressed(move |_, _, x, y| {
-            let (ox, oy) = origem_visual(&widgets2);
+            let (ox, oy) = origem_visual(&app, &widgets2);
             clicar_folha(&app, &widgets2, x - ox, y - oy);
         });
         widgets.area.add_controller(clique);
@@ -813,7 +812,7 @@ fn ligar(app: &Compartilhado, widgets: &Tela, botoes: Botoes) {
         let arrasto = gtk4::GestureDrag::new();
         let widgets_inicio = widgets.clone();
         arrasto.connect_drag_begin(move |_, x, y| {
-            let (ox, oy) = origem_visual(&widgets_inicio);
+            let (ox, oy) = origem_visual(&app_inicio, &widgets_inicio);
             comecar_arrasto(&app_inicio, x - ox, y - oy);
         });
         let app2 = app.clone();
@@ -871,11 +870,7 @@ fn ligar(app: &Compartilhado, widgets: &Tela, botoes: Botoes) {
         ajuste.connect_value_changed(move |_| {
             widgets2.area.queue_draw();
             posicionar_editores(&app2, &widgets2);
-            posicionar_barra(&app2, &widgets2);
         });
-        let app2 = app.clone();
-        let widgets2 = widgets.clone();
-        ajuste.connect_page_size_notify(move |_| posicionar_barra(&app2, &widgets2));
     }
     // Ctrl+roda sobre a folha: zoom ancorado no cursor. Sem
     // Ctrl, a roda rola normal (não intercepta). Só na área da
@@ -924,7 +919,7 @@ fn ligar(app: &Compartilhado, widgets: &Tela, botoes: Botoes) {
                 if a.documento.is_none() {
                     return gtk4::glib::Propagation::Proceed;
                 }
-                let (ox, oy) = origem_visual(&widgets2);
+                let (ox, oy) = origem_visual(&app, &widgets2);
                 let pagina = a.pagina_em_y(cy - oy);
                 let (px, py) = a.origem_pagina(pagina);
                 (
@@ -972,13 +967,10 @@ fn ligar(app: &Compartilhado, widgets: &Tela, botoes: Botoes) {
             if let Selecao::Campo(i) = a.selecao {
                 let texto = entrada.text().to_string();
                 if a.estado.campos.get(i).map(|c| &c.texto) != Some(&texto) {
-                    if a.campo_provisorio != Some(i) {
-                        a.retrato();
-                    }
+                    a.retrato();
                     if let Some(campo) = a.estado.campos.get_mut(i) {
                         campo.texto = texto;
                     }
-                    a.confirmar_provisorio();
                 }
             }
             drop(a);
@@ -1010,12 +1002,9 @@ fn ligar(app: &Compartilhado, widgets: &Tela, botoes: Botoes) {
             if let Selecao::Campo(i) = a.selecao {
                 if let Some(campo) = a.estado.campos.get(i).cloned() {
                     if let Some(valor) = a.config.sugestao(&campo.rotulo).map(|s| s.to_string()) {
-                        if a.campo_provisorio != Some(i) {
-                            a.retrato();
-                        }
+                        a.retrato();
                         a.estado.campos[i].texto = valor;
                         a.retrato_pendente = false;
-                        a.confirmar_provisorio();
                     }
                 }
             }
@@ -1113,7 +1102,6 @@ fn ligar(app: &Compartilhado, widgets: &Tela, botoes: Botoes) {
     ligar_botao!(botoes.botao_data, inserir_data);
     ligar_botao!(botoes.botao_assinatura, inserir_assinatura);
     ligar_botao!(botoes.botao_imagem, escolher_imagem);
-    ligar_botao!(botoes.botao_apagar, apagar_imagem);
     ligar_botao!(widgets.desfazer, desfazer);
     ligar_botao!(widgets.refazer, refazer);
     for (botao, delta) in [(&botoes.anterior, -1i64), (&botoes.proxima, 1i64)] {
@@ -1192,7 +1180,6 @@ fn desfazer(app: &Compartilhado, widgets: &Tela) {
         a.historico.desfazer(&atual)
     } {
         a.estado = anterior;
-        a.campo_provisorio = None;
         a.selecao = Selecao::Nenhuma;
         a.superficies_imagem.clear();
     }
@@ -1209,7 +1196,6 @@ fn refazer(app: &Compartilhado, widgets: &Tela) {
         a.historico.refazer(&atual)
     } {
         a.estado = proximo;
-        a.campo_provisorio = None;
         a.selecao = Selecao::Nenhuma;
         a.superficies_imagem.clear();
     }
@@ -1378,11 +1364,6 @@ pub(super) fn flush_editor(app: &Compartilhado, widgets: &Tela) {
 // ---------------------------------------------------------------------
 
 pub(super) fn atualizar(app: &Compartilhado, widgets: &Tela) {
-    {
-        let mut a = app.borrow_mut();
-        a.confirmar_provisorio();
-        a.descartar_provisorio_vazio();
-    }
     // Fotografia do estado e solta o borrow ANTES de mexer em
     // widget: set_size_request/set_text emitem sinais na hora
     // (rolagem muda, foco muda) e callback com borrow segurado
@@ -1402,10 +1383,26 @@ pub(super) fn atualizar(app: &Compartilhado, widgets: &Tela) {
         } else {
             a.textos().sem_documento.to_string()
         };
-        let (formato, contexto_campo) = match a.formato_selecionado() {
-            Some(formato) => (formato, matches!(a.selecao, Selecao::Campo(_))),
-            None => (a.config.formato_padrao, true),
+        let formato = a.formato_selecionado().unwrap_or(a.config.formato_padrao);
+        let contexto = match a.selecao {
+            Selecao::Campo(_) => ContextoPainel::Campo,
+            Selecao::Bloco(_) => ContextoPainel::Paragrafo,
+            Selecao::Imagem(_) | Selecao::ImagemOriginal(_) => ContextoPainel::Imagem,
+            Selecao::Nenhuma => ContextoPainel::Nada,
         };
+        let dado_guardado = match a.selecao {
+            Selecao::Campo(i) => a.estado.campos.get(i).and_then(|campo| {
+                if campo.texto.is_empty() {
+                    a.config
+                        .sugestao(&campo.rotulo)
+                        .map(|valor| preencher(a.textos().usar_valor, &[("valor", valor)]))
+                } else {
+                    None
+                }
+            }),
+            _ => None,
+        };
+        let textos = a.textos();
         (
             largura_tela,
             altura_tela,
@@ -1418,7 +1415,9 @@ pub(super) fn atualizar(app: &Compartilhado, widgets: &Tela) {
             a.salvando,
             matches!(a.selecao, Selecao::Imagem(_) | Selecao::ImagemOriginal(_)),
             formato,
-            contexto_campo,
+            contexto,
+            dado_guardado,
+            textos,
         )
     };
     let (
@@ -1433,7 +1432,9 @@ pub(super) fn atualizar(app: &Compartilhado, widgets: &Tela) {
         salvando,
         imagem_selecionada,
         formato,
-        contexto_campo,
+        contexto,
+        dado_guardado,
+        textos,
     ) = foto;
     widgets
         .fixo
@@ -1455,34 +1456,32 @@ pub(super) fn atualizar(app: &Compartilhado, widgets: &Tela) {
     widgets.proxima.set_sensitive(tem_doc && pagina + 1 < total);
     widgets.zoom_menos.set_sensitive(tem_doc);
     widgets.zoom_mais.set_sensitive(tem_doc);
-    widgets.botao_apagar.set_sensitive(imagem_selecionada);
-    // Barra sempre com o estado certo: sem seleção, mostra o
-    // padrão em vez de formato velho (clique sem seleção não faz
-    // nada e o visual volta ao certo em `aplicar_barra`).
-    widgets.barra.mostrar(&formato, contexto_campo);
+    widgets.acao_salvar.set_enabled(tem_doc && !salvando);
+    widgets.acao_fechar.set_enabled(tem_doc);
+    widgets.acao_apagar.set_enabled(imagem_selecionada);
+    // Painel lateral só com documento; sem documento, tela
+    // vazia limpa. Seção e valores sempre do que está
+    // selecionado.
+    widgets.painel.set_visible(tem_doc);
+    widgets
+        .barra
+        .mostrar(textos, &formato, contexto, dado_guardado.as_deref());
     posicionar_editores(app, widgets);
-    posicionar_barra(app, widgets);
     widgets.area.queue_draw();
 }
 
 /// Origem visual do fluxo contínuo dentro da janela: já conta
 /// folha centrada e rolagem. Coordenada da folha + isto =
 /// coordenada na janela; clique faz o caminho inverso.
-pub(super) fn origem_visual(widgets: &Tela) -> (f64, f64) {
-    widgets
-        .fixo
-        .translate_coordinates(&widgets.sobreposicao, 0.0, 0.0)
-        .unwrap_or((0.0, 0.0))
-}
-
-fn para_tela(app: &App, pagina: usize, area: Retangulo) -> (f64, f64, f64, f64) {
-    let (ox, oy) = app.origem_pagina(pagina);
-    (
-        ox + area.x * app.zoom,
-        oy + area.y * app.zoom,
-        area.largura * app.zoom,
-        area.altura * app.zoom,
-    )
+/// Conta pelos ajustes de rolagem, não pela alocação do fluxo:
+/// no sinal de rolagem a alocação ainda é a antiga, e editor/
+/// barra posicionados por ela descolavam do texto ao rolar.
+pub(super) fn origem_visual(app: &Compartilhado, widgets: &Tela) -> (f64, f64) {
+    let (largura_conteudo, _) = app.borrow().tamanho_conteudo();
+    let hadj = widgets.rolagem.hadjustment();
+    let vadj = widgets.rolagem.vadjustment();
+    let centro_x = ((hadj.page_size() - largura_conteudo) / 2.0).max(0.0);
+    (centro_x - hadj.value(), -vadj.value())
 }
 
 /// CSS do editor sobre a folha: fonte, tamanho, cor e peso reais
@@ -1522,6 +1521,38 @@ fn alocacao_editor(x: f64, y: f64, largura: f64, altura: f64) -> (i32, i32, i32,
     )
 }
 
+/// Posição do editor na camada, em coordenadas da janela da
+/// folha: origem da página + área do campo/parágrafo vezes o
+/// zoom + origem visual (folha centrada e rolagem). Rolar muda
+/// só a origem visual, igual ao desenho da folha — editor e
+/// texto andam juntos, sem deslocamento relativo.
+fn posicao_editor(
+    origem_pagina: (f64, f64),
+    origem_visual: (f64, f64),
+    area: Retangulo,
+    zoom: f64,
+) -> (i32, i32, i32, i32) {
+    alocacao_editor(
+        origem_pagina.0 + area.x * zoom + origem_visual.0,
+        origem_pagina.1 + area.y * zoom + origem_visual.1,
+        area.largura * zoom,
+        area.altura * zoom,
+    )
+}
+
+/// Põe o widget na camada absoluta com o tamanho da caixa:
+/// tamanho pedido explícito (o natural encolhia o editor pra
+/// uma letra) e posição livre, inclusive negativa.
+fn posicionar_na_camada(
+    widgets: &Tela,
+    widget: &impl IsA<gtk4::Widget>,
+    pos: (i32, i32, i32, i32),
+) {
+    let widget = widget.as_ref();
+    widget.set_size_request(pos.2.max(1), pos.3.max(1));
+    widgets.camada.move_(widget, pos.0 as f64, pos.1 as f64);
+}
+
 fn posicionar_editores(app: &Compartilhado, widgets: &Tela) {
     // Fotografia e solta o borrow antes de mexer em widget
     // (sinal reentrante com borrow segurado derrubava o app).
@@ -1543,16 +1574,17 @@ fn posicionar_editores(app: &Compartilhado, widgets: &Tela) {
     }
     let foto = {
         let a = app.borrow();
-        let (ox, oy) = origem_visual(widgets);
+        let (ox, oy) = origem_visual(app, widgets);
         match a.selecao {
             Selecao::Campo(i) => match a.estado.campos.get(i) {
                 Some(campo) => {
                     let area = campo
                         .area
                         .deslocado(0.0, deslocamento_em(&a, campo.pagina, campo.area.y));
-                    let (x, y, largura, altura) = para_tela(&a, campo.pagina, area);
+                    let altura = (area.altura * a.zoom).max(22.0);
+                    let area = Retangulo::new(area.x, area.y, area.largura, altura / a.zoom);
                     Foto::Campo {
-                        pos: alocacao_editor(x + ox, y + oy, largura, altura.max(22.0)),
+                        pos: posicao_editor(a.origem_pagina(campo.pagina), (ox, oy), area, a.zoom),
                         texto: campo.texto.clone(),
                         css: css_editor(&campo.formato, a.zoom),
                     }
@@ -1578,9 +1610,10 @@ fn posicionar_editores(app: &Compartilhado, widgets: &Tela) {
                         bloco.area.largura,
                         altura_editor,
                     );
-                    let (x, y, largura, altura) = para_tela(&a, bloco.pagina, area);
+                    let area =
+                        Retangulo::new(area.x, area.y, area.largura, area.altura + 12.0 / a.zoom);
                     Foto::Bloco {
-                        pos: alocacao_editor(x + ox, y + oy, largura, altura + 12.0),
+                        pos: posicao_editor(a.origem_pagina(bloco.pagina), (ox, oy), area, a.zoom),
                         texto: bloco.texto.clone(),
                         css: css_editor(&bloco.formato, a.zoom),
                         // Quebra igual ao reflow: limite de 98% da
@@ -1596,7 +1629,7 @@ fn posicionar_editores(app: &Compartilhado, widgets: &Tela) {
     };
     match foto {
         Foto::Campo { pos, texto, css } => {
-            widgets.pos_entrada.set(pos);
+            posicionar_na_camada(widgets, &widgets.entrada, pos);
             if widgets.entrada.text() != texto {
                 widgets.sincronizando.set(true);
                 widgets.entrada.set_text(&texto);
@@ -1613,7 +1646,7 @@ fn posicionar_editores(app: &Compartilhado, widgets: &Tela) {
             css,
             margem_direita,
         } => {
-            widgets.pos_texto.set(pos);
+            posicionar_na_camada(widgets, &widgets.texto, pos);
             widgets.texto.set_right_margin(margem_direita);
             let buffer = widgets.texto.buffer();
             let (inicio, fim) = buffer.bounds();
@@ -1647,19 +1680,16 @@ fn mostrar_sugestao(app: &Compartilhado, widgets: &Tela) {
                         let area = campo
                             .area
                             .deslocado(0.0, deslocamento_em(&a, campo.pagina, campo.area.y));
-                        let (x, y, largura, altura) = para_tela(&a, campo.pagina, area);
-                        let (ox, oy) = origem_visual(widgets);
-                        // Tamanho natural do botão, medido sem
-                        // borrow na hora de aplicar (largura da
-                        // folha como teto razoável).
+                        let (ox, oy) = origem_visual(app, widgets);
+                        let abaixo = Retangulo::new(
+                            area.x,
+                            area.baixo() + 4.0 / a.zoom,
+                            (area.largura * a.zoom).max(120.0) / a.zoom,
+                            32.0 / a.zoom,
+                        );
                         foto = Some((
                             rotulo,
-                            alocacao_editor(
-                                x + ox,
-                                y + altura + 4.0 + oy,
-                                largura.max(120.0),
-                                32.0,
-                            ),
+                            posicao_editor(a.origem_pagina(campo.pagina), (ox, oy), abaixo, a.zoom),
                         ));
                     }
                 }
@@ -1670,7 +1700,7 @@ fn mostrar_sugestao(app: &Compartilhado, widgets: &Tela) {
     match foto {
         Some((rotulo, pos)) => {
             widgets.sugestao.set_label(&rotulo);
-            widgets.pos_sugestao.set(pos);
+            posicionar_na_camada(widgets, &widgets.sugestao, pos);
             widgets.sugestao.set_visible(true);
             widgets.sugestao.queue_resize();
         }
@@ -1726,116 +1756,89 @@ pub(super) fn focar_selecao(app: &Compartilhado, widgets: &Tela) {
     });
 }
 
-/// Barra só aparece onde há o que formatar: sem documento,
-/// nunca (nem fixa na tela vazia); flutuante, só com campo ou
-/// parágrafo ativo e na tela — rolou pra longe do campo, ela
-/// some em vez de ficar grudada no topo, no vazio.
-/// `ponto` é (x, y, altura) da seleção já em coordenada visual.
-fn barra_visivel(
-    jeito: JeitoBarra,
-    tem_documento: bool,
-    ponto: Option<(f64, f64, f64)>,
-    altura_janela: f64,
-) -> bool {
-    if !tem_documento {
-        return false;
+/// Menu simples dos recursos que o programa já tem, cada um
+/// com nome (e atalho onde já existe). Nada de suíte.
+fn modelo_menu(textos: &Textos) -> gtk4::gio::Menu {
+    fn item(rotulo: &str, acao: &str, atalho: Option<&str>) -> gtk4::gio::MenuItem {
+        let item = gtk4::gio::MenuItem::new(Some(rotulo), Some(acao));
+        if let Some(atalho) = atalho {
+            item.set_attribute_value("accel", Some(&atalho.to_variant()));
+        }
+        item
     }
-    match jeito {
-        JeitoBarra::FixaNoTopo => true,
-        JeitoBarra::SoNoTexto => match ponto {
-            Some((_, y, altura)) => {
-                altura_janela <= 0.0 || (y + altura >= 0.0 && y <= altura_janela)
-            }
-            None => false,
-        },
-    }
+    let menu = gtk4::gio::Menu::new();
+    let arquivo = gtk4::gio::Menu::new();
+    arquivo.append_item(&item(textos.abrir_pdf, "win.abrir", Some("<Control>o")));
+    arquivo.append_item(&item(textos.salvar_copia, "win.salvar", Some("<Control>s")));
+    arquivo.append_item(&item(textos.fechar_documento, "win.fechar", None));
+    menu.append_section(None, &arquivo);
+    let edicao = gtk4::gio::Menu::new();
+    edicao.append_item(&item(
+        textos.apagar_imagem,
+        "win.apagar-imagem",
+        Some("Delete"),
+    ));
+    menu.append_section(None, &edicao);
+    let programa = gtk4::gio::Menu::new();
+    programa.append_item(&item(textos.configuracoes, "win.configuracoes", None));
+    programa.append_item(&item(textos.sobre, "win.sobre", None));
+    menu.append_section(None, &programa);
+    menu
 }
 
-/// Uma barra só: ou fixa no topo, ou flutuando perto do texto.
-fn posicionar_barra(app: &Compartilhado, widgets: &Tela) {
-    // Fotografia e solta o borrow antes de mexer em widget.
-    let (jeito, tem_documento, ponto) = {
-        let a = app.borrow();
-        let area_selecao = match a.selecao {
-            Selecao::Campo(i) => a.estado.campos.get(i).map(|c| {
-                (
-                    c.pagina,
-                    c.area
-                        .deslocado(0.0, deslocamento_em(&a, c.pagina, c.area.y)),
-                )
-            }),
-            Selecao::Bloco(i) => a.estado.blocos.get(i).map(|b| {
-                (
-                    b.pagina,
-                    b.area
-                        .deslocado(0.0, deslocamento_em(&a, b.pagina, b.area.y)),
-                )
-            }),
-            _ => None,
-        };
-        let ponto = area_selecao.map(|(pagina, area)| {
-            let (x, y, _, altura) = para_tela(&a, pagina, area);
-            (x, y, altura)
-        });
-        (a.config.jeito_barra, a.documento.is_some(), ponto)
-    };
-    // Ponto em coordenada visual (folha centrada + rolagem).
-    let (ox, oy) = origem_visual(widgets);
-    let ponto = ponto.map(|(x, y, altura)| (x + ox, y + oy, altura));
-    let visivel = barra_visivel(
-        jeito,
-        tem_documento,
-        ponto,
-        widgets.sobreposicao.height() as f64,
-    );
-    let caixa = &widgets.barra.caixa;
-    // Só muda de pai quando o lugar muda: desparentar/reparentar a
-    // cada atualização (rolagem!) derruba a alocação da barra.
-    let pai_atual = caixa.parent();
-    match jeito {
-        JeitoBarra::FixaNoTopo => {
-            if pai_atual.as_ref() != Some(widgets.local_barra_fixa.upcast_ref::<gtk4::Widget>()) {
-                if pai_atual.is_some() {
-                    caixa.unparent();
-                }
-                widgets.local_barra_fixa.append(caixa);
-            }
-            caixa.set_halign(gtk4::Align::Center);
-            caixa.set_valign(gtk4::Align::Center);
-            caixa.set_margin_start(6);
-            caixa.set_margin_top(4);
-            // Sem documento, não mostra: tela vazia é só a tela
-            // vazia. Abriu um PDF, a fixa aparece no topo.
-            caixa.set_visible(visivel);
-        }
-        JeitoBarra::SoNoTexto => {
-            if pai_atual.as_ref() != Some(widgets.sobreposicao.upcast_ref::<gtk4::Widget>()) {
-                if pai_atual.is_some() {
-                    caixa.unparent();
-                }
-                widgets.sobreposicao.add_overlay(caixa);
-            }
-            caixa.set_halign(gtk4::Align::Start);
-            caixa.set_valign(gtk4::Align::Start);
-            match ponto {
-                Some((x, y, _)) => {
-                    let largura_barra = caixa.width().max(520) as f64;
-                    let limite_x =
-                        (widgets.sobreposicao.width() as f64 - largura_barra - 4.0).max(4.0);
-                    caixa.set_margin_start(x.clamp(4.0, limite_x) as i32);
-                    let topo = y - 48.0;
-                    caixa.set_margin_top(if topo < 4.0 {
-                        // Sem espaço acima: vai pra baixo do campo.
-                        (y + 30.0).max(4.0)
-                    } else {
-                        topo
-                    } as i32);
-                    caixa.set_visible(visivel);
-                }
-                None => caixa.set_visible(false),
-            }
-        }
+/// Fecha o documento e volta pra tela vazia. Com edição não
+/// salva, pergunta antes — nunca perde trabalho calado.
+fn fechar_documento(app: &Compartilhado, widgets: &Tela) {
+    flush_editor(app, widgets);
+    if app.borrow().documento.is_none() {
+        return;
     }
+    if app.borrow().alterado {
+        confirmar_fechamento(app, widgets);
+        return;
+    }
+    limpar_documento(app, widgets);
+}
+
+pub(super) fn limpar_documento(app: &Compartilhado, widgets: &Tela) {
+    {
+        let mut a = app.borrow_mut();
+        a.documento = None;
+        a.caminho = None;
+        a.estado = Estado::default();
+        a.historico.limpar();
+        a.pagina = 0;
+        a.tamanhos.clear();
+        a.selecao = Selecao::Nenhuma;
+        a.paginas_detectadas.clear();
+        a.detectando.clear();
+        a.imagens_originais.clear();
+        a.cache.clear();
+        a.cache_ordem.clear();
+        a.superficies_imagem.clear();
+        a.caminhos.clear();
+        a.retrato_pendente = false;
+        a.alterado = false;
+        a.salvando = false;
+        a.senha = None;
+        a.cifrado = false;
+    }
+    let textos = app.borrow().textos();
+    atualizar(app, widgets);
+    status(widgets, textos.abra_pdf_comecar);
+}
+
+fn mostrar_sobre(app: &Compartilhado, widgets: &Tela) {
+    let textos = app.borrow().textos();
+    let sobre = libadwaita::AboutWindow::builder()
+        .transient_for(&widgets.janela)
+        .modal(true)
+        .application_name("BigPDFEditor")
+        .application_icon("br.bigpdfeditor.Editor")
+        .version(env!("CARGO_PKG_VERSION"))
+        .comments(textos.sobre_texto)
+        .build();
+    sobre.present();
 }
 
 pub(super) fn status(widgets: &Tela, mensagem: &str) {
@@ -1904,7 +1907,6 @@ pub(super) fn abrir_documento_senha(
             a.documento = Some(documento);
             a.caminho = Some(caminho.clone());
             a.estado = Estado::default();
-            a.campo_provisorio = None;
             a.historico.limpar();
             a.pagina = 0;
             a.selecao = Selecao::Nenhuma;
@@ -2271,6 +2273,34 @@ fn pre_renderizar_vizinhas(app: &Compartilhado, widgets: &Tela) {
 // ---------------------------------------------------------------------
 
 fn aplicar_barra(app: &Compartilhado, widgets: &Tela, acao: AcaoBarra) {
+    // Ações nomeadas do painel lateral, cada uma no seu tipo de
+    // seleção — sem misturar preencher com editar texto.
+    match acao {
+        AcaoBarra::DataHoje => return inserir_data(app, widgets),
+        AcaoBarra::Assinatura => return inserir_assinatura(app, widgets),
+        AcaoBarra::InserirImagem | AcaoBarra::SubstituirImagem => {
+            return escolher_imagem(app, widgets)
+        }
+        AcaoBarra::ApagarImagem => return apagar_imagem(app, widgets),
+        AcaoBarra::DadoGuardado => {
+            flush_editor(app, widgets);
+            let mut a = app.borrow_mut();
+            if let Selecao::Campo(i) = a.selecao {
+                if let Some(campo) = a.estado.campos.get(i).cloned() {
+                    if let Some(valor) = a.config.sugestao(&campo.rotulo).map(|v| v.to_string()) {
+                        a.retrato();
+                        a.estado.campos[i].texto = valor;
+                        a.retrato_pendente = false;
+                    }
+                }
+            }
+            drop(a);
+            atualizar(app, widgets);
+            focar_selecao(app, widgets);
+            return;
+        }
+        _ => {}
+    }
     flush_editor(app, widgets);
     let mut a = app.borrow_mut();
     if !matches!(a.selecao, Selecao::Campo(_) | Selecao::Bloco(_)) {
@@ -2287,7 +2317,7 @@ fn aplicar_barra(app: &Compartilhado, widgets: &Tela, acao: AcaoBarra) {
         AcaoBarra::Italico => formato.italico = !formato.italico,
         AcaoBarra::Sublinhado => formato.sublinhado = !formato.sublinhado,
         AcaoBarra::Alinhamento(alinhamento) => formato.alinhamento = alinhamento,
-        AcaoBarra::AplicarEmTodos => {}
+        _ => {}
     };
     match acao {
         AcaoBarra::AplicarEmTodos => {
@@ -2321,43 +2351,8 @@ fn aplicar_barra(app: &Compartilhado, widgets: &Tela, acao: AcaoBarra) {
 
 #[cfg(test)]
 mod testes_zoom {
-    use super::{alocacao_editor, barra_visivel, rolagem_ancorada, JeitoBarra};
-
-    #[test]
-    fn barra_nao_aparece_no_vazio() {
-        // Sem documento: nenhum jeito mostra (fixa na tela vazia
-        // era o defeito apontado no teste real).
-        assert!(!barra_visivel(JeitoBarra::FixaNoTopo, false, None, 800.0));
-        assert!(!barra_visivel(
-            JeitoBarra::SoNoTexto,
-            false,
-            Some((10.0, 10.0, 20.0)),
-            800.0
-        ));
-        // Com documento: fixa aparece; flutuante só com seleção.
-        assert!(barra_visivel(JeitoBarra::FixaNoTopo, true, None, 800.0));
-        assert!(!barra_visivel(JeitoBarra::SoNoTexto, true, None, 800.0));
-        assert!(barra_visivel(
-            JeitoBarra::SoNoTexto,
-            true,
-            Some((10.0, 100.0, 20.0)),
-            800.0
-        ));
-        // Rolou pra longe: seleção fora da tela, barra some em
-        // vez de grudar no topo sobre conteúdo sem relação.
-        assert!(!barra_visivel(
-            JeitoBarra::SoNoTexto,
-            true,
-            Some((10.0, -500.0, 20.0)),
-            800.0
-        ));
-        assert!(!barra_visivel(
-            JeitoBarra::SoNoTexto,
-            true,
-            Some((10.0, 900.0, 20.0)),
-            800.0
-        ));
-    }
+    use super::{alocacao_editor, posicao_editor, rolagem_ancorada};
+    use bigpdfeditor::modelo::Retangulo;
 
     #[test]
     fn editor_fora_da_tela_sem_tamanho_negativo() {
@@ -2370,6 +2365,41 @@ mod testes_zoom {
         // Conta degenerada também não gera tamanho negativo.
         let (_, _, largura, altura) = alocacao_editor(0.0, 0.0, -5.0, 0.0);
         assert!(largura >= 1 && altura >= 1);
+    }
+
+    #[test]
+    fn editor_abranga_o_paragrafo_inteiro() {
+        // Parágrafo de 370x45pt em zoom 1: a caixa do editor é
+        // a do bloco inteiro, nunca a de uma letra.
+        let area = Retangulo::new(56.0, 445.0, 370.0, 45.0);
+        let (_, _, largura, altura) = posicao_editor((24.0, 24.0), (223.0, 0.0), area, 1.0);
+        assert_eq!((largura, altura), (370, 45));
+        // Zoom 2 dobra a caixa junto com a folha.
+        let (_, _, largura, altura) = posicao_editor((24.0, 24.0), (100.0, 0.0), area, 2.0);
+        assert_eq!((largura, altura), (740, 90));
+        // Campo curto legítimo continua curto: sem largura
+        // mínima arbitrária deformando data/caixinha.
+        let curto = Retangulo::new(56.0, 100.0, 80.0, 18.0);
+        let (_, _, largura, _) = posicao_editor((24.0, 24.0), (0.0, 0.0), curto, 1.0);
+        assert_eq!(largura, 80);
+    }
+
+    #[test]
+    fn editor_grudado_ao_rolar() {
+        // Rolar muda só a origem visual: editor e texto descem
+        // o mesmo tanto, sem deslocamento relativo.
+        let area = Retangulo::new(56.0, 445.0, 370.0, 45.0);
+        let antes = posicao_editor((24.0, 24.0), (223.0, 0.0), area, 1.0);
+        let rolou = posicao_editor((24.0, 24.0), (223.0, -213.0), area, 1.0);
+        assert_eq!(antes.0, rolou.0);
+        assert_eq!(antes.1 - rolou.1, 213);
+        assert_eq!((antes.2, antes.3), (rolou.2, rolou.3));
+        // Parcialmente fora da tela: posição negativa de
+        // verdade (corta na borda), tamanho intacto — não pula
+        // pra dentro nem encolhe.
+        let fora = posicao_editor((24.0, 24.0), (223.0, -500.0), area, 1.0);
+        assert!(fora.1 < 0);
+        assert_eq!((fora.2, fora.3), (370, 45));
     }
 
     #[test]

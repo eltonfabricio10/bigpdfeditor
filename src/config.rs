@@ -5,13 +5,7 @@ use crate::idioma::Idioma;
 use crate::modelo::{Cor, Familia, Formatacao};
 use std::path::PathBuf;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum JeitoBarra {
-    SoNoTexto,
-    FixaNoTopo,
-}
-
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct Config {
     pub nome: String,
     pub endereco: String,
@@ -21,26 +15,8 @@ pub struct Config {
     pub formato_padrao: Formatacao,
     pub formato_data: String, // ex.: dd/mm/aaaa
     pub pasta_copia: String,  // vazio = mesma pasta do original
-    pub jeito_barra: JeitoBarra,
     /// `None` = automático, pelo idioma do sistema.
     pub idioma: Option<Idioma>,
-}
-
-impl Default for Config {
-    fn default() -> Self {
-        Self {
-            nome: String::new(),
-            endereco: String::new(),
-            telefone: String::new(),
-            cidade: String::new(),
-            assinatura: String::new(),
-            formato_padrao: Formatacao::default(),
-            formato_data: String::new(), // vazio = padrão do idioma
-            pasta_copia: String::new(),
-            jeito_barra: JeitoBarra::SoNoTexto,
-            idioma: None,
-        }
-    }
 }
 
 impl Config {
@@ -98,13 +74,10 @@ impl Config {
                 "assinatura" => c.assinatura = valor,
                 "formato_data" => c.formato_data = valor,
                 "pasta_copia" => c.pasta_copia = valor,
-                "barra" => {
-                    c.jeito_barra = if valor == "fixa" {
-                        JeitoBarra::FixaNoTopo
-                    } else {
-                        JeitoBarra::SoNoTexto
-                    }
-                }
+                // "barra" era o jeito da barra antiga (flutuante/
+                // fixa): hoje é painel lateral, chave ignorada
+                // sem quebrar config antiga.
+                "barra" => {}
                 "fonte" => {
                     c.formato_padrao.familia = match valor.as_str() {
                         "serifa" => Familia::ComSerifa,
@@ -151,7 +124,7 @@ impl Config {
             "# BigPDFEditor — configurações locais\n\
              nome={}\nendereco={}\ntelefone={}\ncidade={}\nassinatura={}\n\
              fonte={}\ntamanho={}\ncor={}\nnegrito={}\n\
-             formato_data={}\npasta_copia={}\nbarra={}\nidioma={}\n",
+             formato_data={}\npasta_copia={}\nidioma={}\n",
             escapar(&self.nome),
             escapar(&self.endereco),
             escapar(&self.telefone),
@@ -167,10 +140,6 @@ impl Config {
             },
             escapar(&self.formato_data),
             escapar(&self.pasta_copia),
-            match self.jeito_barra {
-                JeitoBarra::SoNoTexto => "texto",
-                JeitoBarra::FixaNoTopo => "fixa",
-            },
             self.idioma.map(|i| i.codigo()).unwrap_or("auto"),
         )
     }

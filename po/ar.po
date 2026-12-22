@@ -292,17 +292,8 @@ msgstr "تنسيق التاريخ"
 msgid "Folder for copies"
 msgstr "مجلد النسخ"
 
-#. campo: barra_formatacao
-msgid "Formatting bar"
-msgstr "شريط التنسيق"
 
-#. campo: barra_so_texto
-msgid "Only appears on text"
-msgstr "يظهر عند النص فقط"
 
-#. campo: barra_fixa
-msgid "Fixed at the top"
-msgstr "ثابت في الأعلى"
 
 #. campo: nota_config
 msgid "The signature can be a photo on a white background."
@@ -484,3 +475,47 @@ msgstr "تنبيه: ظهر أحد الأحرف كرمز مفقود."
 msgid "Warning: the font could not be used in the copy."
 msgstr "تنبيه: تعذّر استخدام الخط في النسخة."
 
+
+#. campo: menu
+msgid "Menu"
+msgstr "القائمة"
+
+#. campo: fechar_documento
+msgid "Close document"
+msgstr "إغلاق المستند"
+
+#. campo: fechar_sem_salvar
+msgid "Close without saving"
+msgstr "الإغلاق دون حفظ"
+
+#. campo: apagar_imagem
+msgid "Delete image"
+msgstr "حذف الصورة"
+
+#. campo: sobre
+msgid "About BigPDFEditor"
+msgstr "حول BigPDFEditor"
+
+#. campo: sobre_texto
+msgid "Fill in forms and rewrite paragraphs in a PDF, saving a copy. The original is never overwritten."
+msgstr "املأ النماذج وأعد كتابة الفقرات في ملف PDF مع حفظ نسخة. لا يُستبدل الملف الأصلي أبدًا."
+
+#. campo: preencher
+msgid "Fill in"
+msgstr "التعبئة"
+
+#. campo: editar_texto
+msgid "Edit text"
+msgstr "تحرير النص"
+
+#. campo: imagem
+msgid "Image"
+msgstr "الصورة"
+
+#. campo: documento
+msgid "Document"
+msgstr "المستند"
+
+#. campo: substituir_imagem
+msgid "Replace image"
+msgstr "استبدال الصورة"

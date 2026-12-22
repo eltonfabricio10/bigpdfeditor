@@ -889,8 +889,9 @@ fn desenhar_pagina(app: &Compartilhado, contexto: &cairo::Context, pagina: usize
         }
     }
     {
-        // Moldura dos blocos (mesa única: campo e parágrafo
-        // aparecem juntos, o clique decide o que fazer).
+        // Moldura dos blocos: contorno laranja tracejado, sem
+        // fundo — bem diferente do fundo azul do preencher,
+        // pra olhar e saber o que é o quê.
         for (i, bloco) in a.estado.blocos.iter().enumerate() {
             if bloco.pagina != pagina {
                 continue;
@@ -901,8 +902,9 @@ fn desenhar_pagina(app: &Compartilhado, contexto: &cairo::Context, pagina: usize
                 // bloco; desenhar outra moldura aqui duplicava.
                 continue;
             }
-            contexto.set_source_rgba(0.25, 0.45, 0.9, 0.25);
-            contexto.set_line_width(0.7);
+            contexto.set_source_rgba(0.85, 0.45, 0.1, 0.55);
+            contexto.set_line_width(0.8);
+            contexto.set_dash(&[4.0, 3.0], 0.0);
             let desloc = deslocamentos.get(&i).copied().unwrap_or(0.0);
             let mut altura_bloco = if bloco.foi_editado() {
                 reflow::altura(&bloco.texto, bloco.area.largura, &bloco.formato)
@@ -922,6 +924,7 @@ fn desenhar_pagina(app: &Compartilhado, contexto: &cairo::Context, pagina: usize
                 altura_bloco + 4.0,
             );
             let _ = contexto.stroke();
+            contexto.set_dash(&[], 0.0);
         }
         // Imagens originais selecionáveis, onde elas estão na
         // prévia (deslocadas junto com o resto, igual à cópia).
@@ -948,8 +951,9 @@ fn desenhar_pagina(app: &Compartilhado, contexto: &cairo::Context, pagina: usize
         }
     }
 
-    // Campos e caixinhas: fundo azul discreto marca onde dá
-    // pra preencher; texto/X preenchido sempre aparece.
+    // Campos e caixinhas: fundo azul marca onde dá pra
+    // preencher (parágrafo é contorno laranja, sem fundo);
+    // texto/X preenchido sempre aparece.
     {
         for (i, campo) in a.estado.campos.iter().enumerate() {
             if campo.pagina != pagina {
@@ -964,7 +968,7 @@ fn desenhar_pagina(app: &Compartilhado, contexto: &cairo::Context, pagina: usize
                 continue;
             }
             {
-                contexto.set_source_rgba(0.45, 0.65, 1.0, if selecionado { 0.20 } else { 0.10 });
+                contexto.set_source_rgba(0.35, 0.55, 1.0, if selecionado { 0.22 } else { 0.14 });
                 contexto.rectangle(
                     campo_area.x,
                     campo_area.y,
@@ -972,6 +976,15 @@ fn desenhar_pagina(app: &Compartilhado, contexto: &cairo::Context, pagina: usize
                     campo_area.altura,
                 );
                 let _ = contexto.fill();
+                contexto.set_source_rgba(0.25, 0.45, 0.9, 0.45);
+                contexto.set_line_width(0.7);
+                contexto.rectangle(
+                    campo_area.x,
+                    campo_area.y,
+                    campo_area.largura,
+                    campo_area.altura,
+                );
+                let _ = contexto.stroke();
             }
             if !campo.texto.is_empty() && !selecionado {
                 desenhar_linha_texto(
@@ -985,15 +998,17 @@ fn desenhar_pagina(app: &Compartilhado, contexto: &cairo::Context, pagina: usize
                 );
             }
         }
-        for caixa in a
-            .estado
-            .caixinhas
-            .iter()
-            .filter(|c| c.pagina == pagina && c.marcada)
-        {
+        for caixa in a.estado.caixinhas.iter().filter(|c| c.pagina == pagina) {
             let desloc = desloc_em(caixa.area.y);
             let ar = caixa.area.deslocado(0.0, desloc);
             if desloc > 0.5 && ar.baixo() > limite + 0.5 {
+                continue;
+            }
+            // Caixinha é preenchimento: mesmo fundo azul do campo.
+            contexto.set_source_rgba(0.35, 0.55, 1.0, 0.18);
+            contexto.rectangle(ar.x, ar.y, ar.largura, ar.altura);
+            let _ = contexto.fill();
+            if !caixa.marcada {
                 continue;
             }
             contexto.set_source_rgb(Cor::AZUL_CANETA.r, Cor::AZUL_CANETA.g, Cor::AZUL_CANETA.b);

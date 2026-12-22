@@ -292,17 +292,8 @@ msgstr "日期格式"
 msgid "Folder for copies"
 msgstr "副本文件夹"
 
-#. campo: barra_formatacao
-msgid "Formatting bar"
-msgstr "格式工具栏"
 
-#. campo: barra_so_texto
-msgid "Only appears on text"
-msgstr "仅在文本旁出现"
 
-#. campo: barra_fixa
-msgid "Fixed at the top"
-msgstr "固定在顶部"
 
 #. campo: nota_config
 msgid "The signature can be a photo on a white background."
@@ -484,3 +475,47 @@ msgstr "注意：有字符显示为缺字符号。"
 msgid "Warning: the font could not be used in the copy."
 msgstr "注意：副本中无法使用该字体。"
 
+
+#. campo: menu
+msgid "Menu"
+msgstr "菜单"
+
+#. campo: fechar_documento
+msgid "Close document"
+msgstr "关闭文档"
+
+#. campo: fechar_sem_salvar
+msgid "Close without saving"
+msgstr "不保存并关闭"
+
+#. campo: apagar_imagem
+msgid "Delete image"
+msgstr "删除图片"
+
+#. campo: sobre
+msgid "About BigPDFEditor"
+msgstr "关于 BigPDFEditor"
+
+#. campo: sobre_texto
+msgid "Fill in forms and rewrite paragraphs in a PDF, saving a copy. The original is never overwritten."
+msgstr "填写 PDF 表单、改写段落，并另存为副本。原文件永远不会被覆盖。"
+
+#. campo: preencher
+msgid "Fill in"
+msgstr "填写"
+
+#. campo: editar_texto
+msgid "Edit text"
+msgstr "编辑文本"
+
+#. campo: imagem
+msgid "Image"
+msgstr "图片"
+
+#. campo: documento
+msgid "Document"
+msgstr "文档"
+
+#. campo: substituir_imagem
+msgid "Replace image"
+msgstr "替换图片"
