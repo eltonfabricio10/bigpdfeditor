@@ -1,0 +1,286 @@
+//! Quebra de texto na margem.
+//!
+//! Regras do Elton: Enter só quebra a linha (sem respiro extra),
+//! Enter duplo deixa linha em branco, palavra gigante quebra na
+//! margem sem vazar, e o bloco cresce empurrando o resto.
+
+use crate::modelo::{Familia, Formatacao};
+
+/// Largura aproximada de um caractere, em fração do tamanho da fonte.
+/// Valores médios das fontes padrão do PDF (Helvetica/Times/Courier),
+/// bons o bastante pra quebrar sem vazar; a margem de segurança abaixo
+/// cobre a diferença pro desenho final.
+fn fracao_char(c: char, familia: Familia) -> f64 {
+    if familia == Familia::Mono {
+        return 0.60;
+    }
+    // CJK, kana, hangul e emoji ocupam largura cheia; combinantes, zero.
+    let codigo = c as u32;
+    if (0x1100..=0x11ff).contains(&codigo)
+        || (0x2e80..=0xa4cf).contains(&codigo)
+        || (0xac00..=0xd7a3).contains(&codigo)
+        || (0xf900..=0xfaff).contains(&codigo)
+        || (0xfe30..=0xfe6f).contains(&codigo)
+        || (0xff00..=0xff60).contains(&codigo)
+        || codigo >= 0x1f300
+    {
+        return 1.0;
+    }
+    if (0x300..=0x36f).contains(&codigo) {
+        return 0.0;
+    }
+    let base = match c {
+        ' ' => 0.28,
+        'i' | 'l' | 'j' | '|' | '\'' | '.' | ',' | ':' | ';' | '!' => 0.28,
+        'f' | 't' | 'r' | '(' | ')' | '[' | ']' | '-' => 0.36,
+        'm' | 'w' => 0.86,
+        'M' | 'W' => 0.94,
+        '—' => 1.0,
+        '–' => 0.56,
+        'Ç' | 'Ã' | 'Õ' | 'Â' | 'Ê' | 'Ô' | 'À' | 'Á' | 'É' | 'Í' | 'Ó' | 'Ú' => 0.72,
+        'A'..='Z' => 0.68,
+        '0'..='9' => 0.56,
+        _ => 0.52,
+    };
+    match familia {
+        Familia::ComSerifa => base * 0.94,
+        _ => base,
+    }
+}
+
+/// Fonte do sistema do estilo, em cache: é a mesma que a cópia
+/// embute e que o editor GTK mostra (Liberation). Medir com ela
+/// é o que faz prévia, editor e cópia quebrarem a linha igual —
+/// a fração média antiga subestimava e a tela quebrava diferente.
+fn fonte_do_estilo(
+    formato: &Formatacao,
+) -> Option<std::sync::Arc<crate::fonte_sistema::FonteSistema>> {
+    use std::collections::HashMap;
+    use std::sync::{Mutex, OnceLock};
+    type Cache =
+        HashMap<(u8, bool, bool), Option<std::sync::Arc<crate::fonte_sistema::FonteSistema>>>;
+    static CACHE: OnceLock<Mutex<Cache>> = OnceLock::new();
+    let chave = (formato.familia as u8, formato.negrito, formato.italico);
+    let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    if let Ok(guardado) = cache.lock() {
+        if let Some(fonte) = guardado.get(&chave) {
+            return fonte.clone();
+        }
+    }
+    let fonte =
+        crate::fonte_sistema::localizar_sistema(formato.familia, formato.negrito, formato.italico)
+            .map(std::sync::Arc::new);
+    if let Ok(mut guardado) = cache.lock() {
+        guardado.insert(chave, fonte.clone());
+    }
+    fonte
+}
+
+/// Largura moldada (texto mundial) em cache por palavra: árabe,
+/// CJK e emoji medem com a fonte de reserva real, igual à cópia.
+fn largura_moldada_cache(texto: &str, formato: &Formatacao) -> Option<f64> {
+    use std::collections::HashMap;
+    use std::sync::{Mutex, OnceLock};
+    type CacheMoldada = Mutex<HashMap<(u8, bool, bool, String), Option<f64>>>;
+    static CACHE: OnceLock<CacheMoldada> = OnceLock::new();
+    if texto.chars().count() > 512 {
+        return None;
+    }
+    let chave = (
+        formato.familia as u8,
+        formato.negrito,
+        formato.italico,
+        texto.to_string(),
+    );
+    let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    if let Ok(guardado) = cache.lock() {
+        if let Some(largura) = guardado.get(&chave) {
+            return *largura;
+        }
+    }
+    let largura = crate::texto_mundial::largura_moldada(
+        texto,
+        formato.familia,
+        formato.negrito,
+        formato.italico,
+    );
+    if let Ok(mut guardado) = cache.lock() {
+        if guardado.len() > 8192 {
+            guardado.clear();
+        }
+        guardado.insert(chave, largura);
+    }
+    largura
+}
+
+pub fn largura_texto(texto: &str, formato: &Formatacao) -> f64 {
+    // Caminho real: fonte do estilo cobre tudo -> larguras dela.
+    if let Some(fonte) = fonte_do_estilo(formato) {
+        let mut soma = 0.0;
+        let mut cobre = true;
+        for c in texto.chars() {
+            if matches!(c, '\n' | '\r' | '\t') {
+                soma += fonte.largura(' ');
+            } else if fonte.glifo(c).is_some() {
+                soma += fonte.largura(c);
+            } else {
+                cobre = false;
+                break;
+            }
+        }
+        if cobre {
+            return soma * formato.tamanho;
+        }
+        // Não cobre (CJK, árabe, emoji): moldagem mundial real.
+        if let Some(fracao) = largura_moldada_cache(texto, formato) {
+            return fracao * formato.tamanho;
+        }
+    }
+    // Sem fonte do sistema (ou texto gigante): fração média.
+    let peso = if formato.negrito { 1.04 } else { 1.0 };
+    texto
+        .chars()
+        .map(|c| fracao_char(c, formato.familia))
+        .sum::<f64>()
+        * formato.tamanho
+        * peso
+}
+
+/// Quebra `texto` em linhas que cabem em `largura` pontos.
+/// Preserva as quebras de linha do usuário (Enter) exatamente:
+/// uma quebra = próxima linha; duas = linha em branco no meio.
+pub fn quebrar(texto: &str, largura: f64, formato: &Formatacao) -> Vec<String> {
+    quebrar_medido(texto, largura, formato, &|t| largura_texto(t, formato))
+}
+
+/// Igual a `quebrar`, mas medindo com a largura real da fonte
+/// (original reutilizada ou embutida), quando ela é conhecida.
+pub fn quebrar_medido(
+    texto: &str,
+    largura: f64,
+    formato: &Formatacao,
+    medir: &dyn Fn(&str) -> f64,
+) -> Vec<String> {
+    // Margem de segurança pra nunca vazar da margem no PDF final.
+    let limite = (largura * 0.98).max(formato.tamanho);
+    let largura_espaco = medir(" ");
+    let mut linhas = Vec::new();
+    for paragrafo in texto.replace("\r\n", "\n").replace('\r', "\n").split('\n') {
+        if paragrafo.is_empty() {
+            linhas.push(String::new());
+            continue;
+        }
+        let mut atual = String::new();
+        let mut largura_atual = 0.0;
+        for palavra in paragrafo.split([' ', '\t', '\u{00a0}']) {
+            if palavra.is_empty() {
+                continue;
+            }
+            // Palavra gigante: corta em pedaços que cabem.
+            let mut resto = palavra;
+            loop {
+                // Palavra gigante: medir o resto inteiro a cada
+                // pedaço viraria O(n²). Corta direto.
+                if resto.chars().take(4097).count() > 4096 {
+                    if !atual.is_empty() {
+                        linhas.push(std::mem::take(&mut atual));
+                        largura_atual = 0.0;
+                    }
+                    let corte = maior_pedaco_medido(resto, limite, formato.tamanho, medir);
+                    let (pedaco, sobra) = resto.split_at(corte);
+                    linhas.push(pedaco.to_string());
+                    resto = sobra;
+                    if resto.is_empty() {
+                        break;
+                    }
+                    continue;
+                }
+                let largura_resto = medir(resto);
+                let extra = if atual.is_empty() {
+                    largura_resto
+                } else {
+                    largura_espaco + largura_resto
+                };
+                if largura_atual + extra <= limite {
+                    if !atual.is_empty() {
+                        atual.push(' ');
+                    }
+                    atual.push_str(resto);
+                    largura_atual += extra;
+                    break;
+                }
+                if !atual.is_empty() {
+                    linhas.push(std::mem::take(&mut atual));
+                    largura_atual = 0.0;
+                    continue;
+                }
+                // Nem sozinha cabe: corta o maior pedaço possível.
+                let corte = maior_pedaco_medido(resto, limite, formato.tamanho, medir);
+                let (pedaco, sobra) = resto.split_at(corte);
+                linhas.push(pedaco.to_string());
+                resto = sobra;
+                if resto.is_empty() {
+                    break;
+                }
+            }
+        }
+        linhas.push(atual);
+    }
+    if linhas.is_empty() {
+        linhas.push(String::new());
+    }
+    linhas
+}
+
+fn maior_pedaco_medido(
+    palavra: &str,
+    limite: f64,
+    tamanho: f64,
+    medir: &dyn Fn(&str) -> f64,
+) -> usize {
+    // Busca binária só no começo da palavra: nenhum caractere é
+    // mais estreito que ~0,2 do tamanho, então o pedaço que cabe
+    // tem teto de caracteres conhecido. Palavra colada enorme não
+    // vira O(n²).
+    let teto_chars = ((limite / (tamanho.max(1.0) * 0.2)).ceil() as usize + 2).max(1);
+    let limites: Vec<usize> = palavra
+        .char_indices()
+        .take(teto_chars)
+        .map(|(i, c)| i + c.len_utf8())
+        .collect();
+    if limites.is_empty() {
+        return 0;
+    }
+    if limites.len() < teto_chars && medir(palavra) <= limite {
+        return palavra.len();
+    }
+    let (mut baixo, mut alto) = (0usize, limites.len());
+    while baixo < alto {
+        let meio = (baixo + alto).div_ceil(2);
+        if medir(&palavra[..limites[meio - 1]]) <= limite {
+            baixo = meio;
+        } else {
+            alto = meio - 1;
+        }
+    }
+    if baixo == 0 {
+        limites[0]
+    } else {
+        limites[baixo - 1]
+    }
+}
+
+/// Altura que o texto ocupa quebrado nessa largura.
+pub fn altura(texto: &str, largura: f64, formato: &Formatacao) -> f64 {
+    quebrar(texto, largura, formato).len() as f64 * formato.altura_linha()
+}
+
+/// Altura com medição real da fonte.
+pub fn altura_medido(
+    texto: &str,
+    largura: f64,
+    formato: &Formatacao,
+    medir: &dyn Fn(&str) -> f64,
+) -> f64 {
+    quebrar_medido(texto, largura, formato, medir).len() as f64 * formato.altura_linha()
+}

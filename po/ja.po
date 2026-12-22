@@ -1,0 +1,486 @@
+# BigPDFEditor — tradução ja.
+# Licença a decidir pelo autor.
+msgid ""
+msgstr ""
+"Project-Id-Version: bigpdfeditor 0.1.0\n"
+"Report-Msgid-Bugs-To: \n"
+"POT-Creation-Date: 2026-12-21 23:30-0300\n"
+"PO-Revision-Date: 2026-12-21 23:30-0300\n"
+"Last-Translator: \n"
+"Language-Team: ja\n"
+"Language: ja\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=1; plural=0;\n"
+
+#. campo: abrir_pdf_dica
+msgid "Open PDF (Ctrl+O)"
+msgstr "PDF を開く (Ctrl+O)"
+
+#. campo: salvar_copia_dica
+msgid "Save a copy (Ctrl+S)"
+msgstr "コピーを保存 (Ctrl+S)"
+
+#. campo: desfazer_dica
+msgid "Undo (Ctrl+Z)"
+msgstr "元に戻す (Ctrl+Z)"
+
+#. campo: refazer_dica
+msgid "Redo (Ctrl+Shift+Z)"
+msgstr "やり直す (Ctrl+Shift+Z)"
+
+#. campo: configuracoes
+msgid "Settings"
+msgstr "設定"
+
+#. campo: pagina_anterior
+msgid "Previous page"
+msgstr "前のページ"
+
+#. campo: proxima_pagina
+msgid "Next page"
+msgstr "次のページ"
+
+#. campo: sem_documento
+msgid "No document"
+msgstr "ドキュメントなし"
+
+#. campo: diminuir_zoom
+msgid "Zoom out"
+msgstr "縮小"
+
+#. campo: aumentar_zoom
+msgid "Zoom in"
+msgstr "拡大"
+
+#. campo: data_de_hoje
+msgid "Today's date"
+msgstr "今日の日付"
+
+#. campo: assinatura_guardada
+msgid "Saved signature"
+msgstr "保存済みの署名"
+
+#. campo: inserir_imagem
+msgid "Insert image"
+msgstr "画像を挿入"
+
+#. campo: apagar_imagem_dica
+msgid "Delete selected image"
+msgstr "選択した画像を削除"
+
+#. campo: tela_vazia_titulo
+msgid "No PDF open"
+msgstr "PDF が開かれていません"
+
+#. campo: tela_vazia_texto
+msgid "Open a PDF to fill in or edit. You can drag the file here."
+msgstr "入力や編集をする PDF を開いてください。ファイルをここにドラッグできます。"
+
+#. campo: abrir_pdf
+msgid "Open PDF"
+msgstr "PDF を開く"
+
+#. campo: abra_pdf_comecar
+msgid "Open a PDF to get started."
+msgstr "PDF を開いて始めましょう。"
+
+#. campo: abra_pdf_comecar_ctrl
+msgid "Open a PDF to get started (Ctrl+O)."
+msgstr "PDF を開いて始めましょう (Ctrl+O)。"
+
+#. campo: ir_para_pagina
+msgid "Go to page"
+msgstr "ページへ移動"
+
+#. campo: pagina_de
+msgid "/ {total} · {zoom}%"
+msgstr "/ {total} · {zoom}%"
+
+#. campo: usar_valor
+msgid "Use: {valor}"
+msgstr "使用: {valor}"
+
+#. campo: fonte
+msgctxt "fonte"
+msgid "Font"
+msgstr "フォント"
+
+#. campo: sem_serifa
+msgid "Sans-serif"
+msgstr "サンセリフ"
+
+#. campo: com_serifa
+msgid "Serif"
+msgstr "セリフ"
+
+#. campo: mono
+msgid "Mono"
+msgstr "等幅"
+
+#. campo: diminuir_fonte
+msgid "Decrease font size"
+msgstr "文字サイズを小さく"
+
+#. campo: aumentar_fonte
+msgid "Increase font size"
+msgstr "文字サイズを大きく"
+
+#. campo: preto
+msgid "Black"
+msgstr "黒"
+
+#. campo: azul_caneta
+msgid "Pen blue"
+msgstr "ペンの青"
+
+#. campo: vermelho
+msgid "Red"
+msgstr "赤"
+
+#. campo: verde
+msgid "Green"
+msgstr "緑"
+
+#. campo: outra_cor
+msgid "Another color"
+msgstr "その他の色"
+
+#. campo: negrito
+msgid "Bold"
+msgstr "太字"
+
+#. campo: italico
+msgid "Italic"
+msgstr "斜体"
+
+#. campo: sublinhado
+msgid "Underline"
+msgstr "下線"
+
+#. campo: alinhar_esquerda
+msgid "Align left"
+msgstr "左揃え"
+
+#. campo: centralizar
+msgid "Center"
+msgstr "中央揃え"
+
+#. campo: alinhar_direita
+msgid "Align right"
+msgstr "右揃え"
+
+#. campo: justificar
+msgid "Justify"
+msgstr "両端揃え"
+
+#. campo: aplicar_todos
+msgid "Apply to all"
+msgstr "すべてに適用"
+
+#. campo: aplicar_todos_dica
+msgid "Use this formatting in every field"
+msgstr "すべての欄にこの書式を使う"
+
+#. campo: cancelar
+msgid "Cancel"
+msgstr "キャンセル"
+
+#. campo: abrir
+msgid "Open"
+msgstr "開く"
+
+#. campo: inserir
+msgid "Insert"
+msgstr "挿入"
+
+#. campo: salvar_copia
+msgid "Save a copy"
+msgstr "コピーを保存"
+
+#. campo: documentos_pdf
+msgid "PDF documents"
+msgstr "PDF ドキュメント"
+
+#. campo: imagens
+msgid "Images"
+msgstr "画像"
+
+#. campo: nenhuma_assinatura
+msgid "No saved signature yet. Choose the image in Settings."
+msgstr "保存済みの署名はまだありません。設定で画像を選んでください。"
+
+#. campo: assinatura_colocada
+msgid "Signature placed. Drag to adjust its position and size."
+msgstr "署名を配置しました。ドラッグして位置とサイズを調整できます。"
+
+#. campo: selecione_imagem_apagar
+msgid "Select an image to delete."
+msgstr "削除する画像を選択してください。"
+
+#. campo: abra_pdf_primeiro
+msgid "Open a PDF first."
+msgstr "まず PDF を開いてください。"
+
+#. campo: pdf_nao_permite_alteracao
+msgid "This PDF does not allow this change."
+msgstr "この PDF はこの変更を許可していません。"
+
+#. campo: detectando_pagina
+msgid "Loading the page…"
+msgstr "ページを読み込んでいます…"
+
+#. campo: salvando_copia
+msgid "Saving the copy…"
+msgstr "コピーを保存中…"
+
+#. campo: copia_salva
+msgid "Copy saved."
+msgstr "コピーを保存しました。"
+
+#. campo: grupo_meus_dados
+msgid "My details"
+msgstr "自分の情報"
+
+#. campo: grupo_padroes
+msgid "Defaults"
+msgstr "既定値"
+
+#. campo: grupo_programa
+msgid "Program"
+msgstr "プログラム"
+
+#. campo: fonte_padrao_rotulo
+msgctxt "fonte_padrao_rotulo"
+msgid "Font"
+msgstr "フォント"
+
+#. campo: tamanho_padrao_rotulo
+msgid "Size"
+msgstr "サイズ"
+
+#. campo: cor_padrao_rotulo
+msgid "Color"
+msgstr "色"
+
+#. campo: nome_guardado
+msgid "Name"
+msgstr "名前"
+
+#. campo: endereco_guardado
+msgid "Address"
+msgstr "住所"
+
+#. campo: telefone_guardado
+msgid "Phone"
+msgstr "電話"
+
+#. campo: cidade_guardada
+msgid "City"
+msgstr "市区町村"
+
+#. campo: imagem_assinatura
+msgid "Signature image"
+msgstr "署名の画像"
+
+#. campo: formato_data
+msgid "Date format"
+msgstr "日付の形式"
+
+#. campo: pasta_copias
+msgid "Folder for copies"
+msgstr "コピーのフォルダー"
+
+#. campo: barra_formatacao
+msgid "Formatting bar"
+msgstr "書式バー"
+
+#. campo: barra_so_texto
+msgid "Only appears on text"
+msgstr "テキストのそばにだけ表示"
+
+#. campo: barra_fixa
+msgid "Fixed at the top"
+msgstr "上部に固定"
+
+#. campo: nota_config
+msgid "The signature can be a photo on a white background."
+msgstr "署名は白背景の写真でかまいません。"
+
+#. campo: salvar_configuracoes
+msgid "Save settings"
+msgstr "設定を保存"
+
+#. campo: configuracoes_salvas
+msgid "Settings saved."
+msgstr "設定を保存しました。"
+
+#. campo: erro_salvar_config
+msgid "Could not save the settings: {erro}"
+msgstr "設定を保存できませんでした: {erro}"
+
+#. campo: idioma
+msgid "Language"
+msgstr "言語"
+
+#. campo: idioma_automatico
+msgid "Automatic (system)"
+msgstr "自動（システム）"
+
+#. campo: nao_consegui_abrir_pdf
+msgid "Could not open the PDF: {mensagem}"
+msgstr "PDF を開けませんでした: {mensagem}"
+
+#. campo: nao_consegui_ler_imagem
+msgid "Could not read the image: {erro}"
+msgstr "画像を読み込めませんでした: {erro}"
+
+#. campo: copia_nao_original
+msgid "The copy cannot be the original itself."
+msgstr "コピーを原本自体にはできません。"
+
+#. campo: nao_consegui_abrir_original
+msgid "Could not open the original PDF: {erro}"
+msgstr "元の PDF を開けませんでした: {erro}"
+
+#. campo: nao_consegui_salvar_copia
+msgid "Could not save the copy: {erro}"
+msgstr "コピーを保存できませんでした: {erro}"
+
+#. campo: erro_gerar_copia
+msgid "Error generating the copy: {erro}"
+msgstr "コピーの生成中にエラーが発生しました: {erro}"
+
+#. campo: pagina_ilegivell
+msgid "Unreadable PDF page."
+msgstr "PDF のページを読み取れません。"
+
+#. campo: pdf_sem_catalogo
+msgid "PDF has no catalog."
+msgstr "PDF にカタログがありません。"
+
+#. campo: pdf_sem_paginas
+msgid "PDF has no page list."
+msgstr "PDF にページ一覧がありません。"
+
+#. campo: lista_paginas_ilegivell
+msgid "Unreadable page list."
+msgstr "ページ一覧を読み取れません。"
+
+#. campo: pdf_sem_permissao
+msgid "{nome} — {paginas} pages. This PDF does not allow filling in or editing."
+msgstr "{nome} — {paginas} ページ。この PDF は入力も編集も許可していません。"
+
+#. campo: pdf_aberto
+msgid "{nome} — {paginas} pages."
+msgstr "{nome} — {paginas} ページ。"
+
+#. campo: campo
+msgid "Field"
+msgstr "欄"
+
+#. campo: data_rotulo
+msgid "Date"
+msgstr "日付"
+
+#. campo: sufixo_copia
+msgid "-copy"
+msgstr "-コピー"
+
+#. campo: formato_data_dica
+msgid "Use dd (day), mm (month) and yyyy (year). E.g. mm/dd/yyyy"
+msgstr "dd（日）、mm（月）、aaaa（年）を使います。例: aaaa/mm/dd"
+
+#. campo: alteracoes_nao_salvas_titulo
+msgid "Unsaved changes"
+msgstr "未保存の変更"
+
+#. campo: alteracoes_nao_salvas_texto
+msgid "Leaving now loses your changes."
+msgstr "今閉じると変更が失われます。"
+
+#. campo: sair_sem_salvar
+msgid "Leave without saving"
+msgstr "保存せずに終了"
+
+#. campo: continuar_editando
+msgid "Keep editing"
+msgstr "編集を続ける"
+
+#. campo: abrir_outro_sem_salvar
+msgid "Open another without saving"
+msgstr "保存せずに別のファイルを開く"
+
+#. campo: pdf_senha_titulo
+msgid "Password-protected PDF"
+msgstr "パスワードで保護された PDF"
+
+#. campo: pdf_senha_texto
+msgid "This PDF asks for a password to open. Enter its password:"
+msgstr "この PDF は開くのにパスワードが必要です。パスワードを入力してください:"
+
+#. campo: senha
+msgid "Password"
+msgstr "パスワード"
+
+#. campo: pdf_cifrado
+msgid "This PDF is password-protected; to save a copy, open it with its password."
+msgstr "この PDF はパスワードで保護されています。コピーを保存するにはパスワードで開いてください。"
+
+#. campo: assinatura_digital_aviso
+msgid "Warning: the copy does not keep a valid digital signature."
+msgstr "注意：コピーではデジタル署名は有効になりません。"
+
+#. campo: estouro_grande_demais
+msgid "The text grew too much and would generate endless pages; shorten it and try again."
+msgstr "テキストが増えすぎてページが無限に生成されます。短くして再試行してください。"
+
+#. campo: protecao_titulo
+msgid "PDF protection"
+msgstr "PDF の保護"
+
+#. campo: protecao_texto
+msgid "This PDF is password-protected. How should the copy be saved?"
+msgstr "この PDF はパスワードで保護されています。コピーをどう保存しますか？"
+
+#. campo: protecao_recifrar
+msgid "With the same password and permissions"
+msgstr "同じパスワードと権限で"
+
+#. campo: protecao_sem_senha
+msgid "Without a password"
+msgstr "パスワードなしで"
+
+#. campo: copia_recifrada
+msgid "Copy saved with the same password."
+msgstr "同じパスワードでコピーを保存しました。"
+
+#. campo: copia_sem_senha
+msgid "Copy saved without a password."
+msgstr "パスワードなしでコピーを保存しました。"
+
+#. campo: sem_senha_exige_dono
+msgid "Removing the password requires the PDF owner password."
+msgstr "パスワードを外すには PDF の所有者パスワードが必要です。"
+
+#. campo: senha_incorreta
+msgid "Wrong password for this PDF. Check it and try again."
+msgstr "この PDF のパスワードが違います。確認してもう一度お試しください。"
+
+#. campo: senha_necessaria_salvar
+msgid "This PDF is password-protected: to save a copy, open it with its password first."
+msgstr "この PDF はパスワードで保護されています。コピーを保存するには、まずパスワードで開いてください。"
+
+#. campo: protecao_nao_suportada
+msgid "I cannot save a copy of a PDF with this protection."
+msgstr "この保護の PDF はコピーを保存できません。"
+
+#. campo: caractere_sem_fonte
+msgid "Warning: some character came out as a missing-glyph symbol."
+msgstr "注意：一部の文字が欠落記号になりました。"
+
+#. campo: fonte_restrita
+msgid "Warning: the font could not be used in the copy."
+msgstr "注意：コピーでフォントを使えませんでした。"
+

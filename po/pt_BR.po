@@ -1,0 +1,486 @@
+# BigPDFEditor — tradução pt_BR.
+# Licença a decidir pelo autor.
+msgid ""
+msgstr ""
+"Project-Id-Version: bigpdfeditor 0.1.0\n"
+"Report-Msgid-Bugs-To: \n"
+"POT-Creation-Date: 2026-12-21 23:30-0300\n"
+"PO-Revision-Date: 2026-12-21 23:30-0300\n"
+"Last-Translator: \n"
+"Language-Team: pt_BR\n"
+"Language: pt_BR\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n > 1);\n"
+
+#. campo: abrir_pdf_dica
+msgid "Open PDF (Ctrl+O)"
+msgstr "Abrir PDF (Ctrl+O)"
+
+#. campo: salvar_copia_dica
+msgid "Save a copy (Ctrl+S)"
+msgstr "Salvar cópia (Ctrl+S)"
+
+#. campo: desfazer_dica
+msgid "Undo (Ctrl+Z)"
+msgstr "Desfazer (Ctrl+Z)"
+
+#. campo: refazer_dica
+msgid "Redo (Ctrl+Shift+Z)"
+msgstr "Refazer (Ctrl+Shift+Z)"
+
+#. campo: configuracoes
+msgid "Settings"
+msgstr "Configurações"
+
+#. campo: pagina_anterior
+msgid "Previous page"
+msgstr "Página anterior"
+
+#. campo: proxima_pagina
+msgid "Next page"
+msgstr "Próxima página"
+
+#. campo: sem_documento
+msgid "No document"
+msgstr "Sem documento"
+
+#. campo: diminuir_zoom
+msgid "Zoom out"
+msgstr "Diminuir zoom"
+
+#. campo: aumentar_zoom
+msgid "Zoom in"
+msgstr "Aumentar zoom"
+
+#. campo: data_de_hoje
+msgid "Today's date"
+msgstr "Data de hoje"
+
+#. campo: assinatura_guardada
+msgid "Saved signature"
+msgstr "Assinatura guardada"
+
+#. campo: inserir_imagem
+msgid "Insert image"
+msgstr "Inserir imagem"
+
+#. campo: apagar_imagem_dica
+msgid "Delete selected image"
+msgstr "Apagar imagem selecionada"
+
+#. campo: tela_vazia_titulo
+msgid "No PDF open"
+msgstr "Nenhum PDF aberto"
+
+#. campo: tela_vazia_texto
+msgid "Open a PDF to fill in or edit. You can drag the file here."
+msgstr "Abra um PDF pra preencher ou editar. Pode arrastar o arquivo pra cá."
+
+#. campo: abrir_pdf
+msgid "Open PDF"
+msgstr "Abrir PDF"
+
+#. campo: abra_pdf_comecar
+msgid "Open a PDF to get started."
+msgstr "Abra um PDF pra começar."
+
+#. campo: abra_pdf_comecar_ctrl
+msgid "Open a PDF to get started (Ctrl+O)."
+msgstr "Abra um PDF pra começar (Ctrl+O)."
+
+#. campo: ir_para_pagina
+msgid "Go to page"
+msgstr "Ir pra página"
+
+#. campo: pagina_de
+msgid "/ {total} · {zoom}%"
+msgstr "/ {total} · {zoom}%"
+
+#. campo: usar_valor
+msgid "Use: {valor}"
+msgstr "Usar: {valor}"
+
+#. campo: fonte
+msgctxt "fonte"
+msgid "Font"
+msgstr "Fonte"
+
+#. campo: sem_serifa
+msgid "Sans-serif"
+msgstr "Sem serifa"
+
+#. campo: com_serifa
+msgid "Serif"
+msgstr "Com serifa"
+
+#. campo: mono
+msgid "Mono"
+msgstr "Mono"
+
+#. campo: diminuir_fonte
+msgid "Decrease font size"
+msgstr "Diminuir tamanho da fonte"
+
+#. campo: aumentar_fonte
+msgid "Increase font size"
+msgstr "Aumentar tamanho da fonte"
+
+#. campo: preto
+msgid "Black"
+msgstr "Preto"
+
+#. campo: azul_caneta
+msgid "Pen blue"
+msgstr "Azul caneta"
+
+#. campo: vermelho
+msgid "Red"
+msgstr "Vermelho"
+
+#. campo: verde
+msgid "Green"
+msgstr "Verde"
+
+#. campo: outra_cor
+msgid "Another color"
+msgstr "Outra cor"
+
+#. campo: negrito
+msgid "Bold"
+msgstr "Negrito"
+
+#. campo: italico
+msgid "Italic"
+msgstr "Itálico"
+
+#. campo: sublinhado
+msgid "Underline"
+msgstr "Sublinhado"
+
+#. campo: alinhar_esquerda
+msgid "Align left"
+msgstr "Alinhar à esquerda"
+
+#. campo: centralizar
+msgid "Center"
+msgstr "Centralizar"
+
+#. campo: alinhar_direita
+msgid "Align right"
+msgstr "Alinhar à direita"
+
+#. campo: justificar
+msgid "Justify"
+msgstr "Justificar"
+
+#. campo: aplicar_todos
+msgid "Apply to all"
+msgstr "Aplicar em todos"
+
+#. campo: aplicar_todos_dica
+msgid "Use this formatting in every field"
+msgstr "Usar esta formatação em todos os campos"
+
+#. campo: cancelar
+msgid "Cancel"
+msgstr "Cancelar"
+
+#. campo: abrir
+msgid "Open"
+msgstr "Abrir"
+
+#. campo: inserir
+msgid "Insert"
+msgstr "Inserir"
+
+#. campo: salvar_copia
+msgid "Save a copy"
+msgstr "Salvar cópia"
+
+#. campo: documentos_pdf
+msgid "PDF documents"
+msgstr "Documentos PDF"
+
+#. campo: imagens
+msgid "Images"
+msgstr "Imagens"
+
+#. campo: nenhuma_assinatura
+msgid "No saved signature yet. Choose the image in Settings."
+msgstr "Nenhuma assinatura guardada ainda. Escolha a imagem em Configurações."
+
+#. campo: assinatura_colocada
+msgid "Signature placed. Drag to adjust its position and size."
+msgstr "Assinatura colocada. Arraste pra ajustar o lugar e o tamanho."
+
+#. campo: selecione_imagem_apagar
+msgid "Select an image to delete."
+msgstr "Selecione uma imagem pra apagar."
+
+#. campo: abra_pdf_primeiro
+msgid "Open a PDF first."
+msgstr "Abra um PDF primeiro."
+
+#. campo: pdf_nao_permite_alteracao
+msgid "This PDF does not allow this change."
+msgstr "Este PDF não permite essa alteração."
+
+#. campo: detectando_pagina
+msgid "Loading the page…"
+msgstr "Carregando a página…"
+
+#. campo: salvando_copia
+msgid "Saving the copy…"
+msgstr "Salvando a cópia…"
+
+#. campo: copia_salva
+msgid "Copy saved."
+msgstr "Cópia salva."
+
+#. campo: grupo_meus_dados
+msgid "My details"
+msgstr "Meus dados"
+
+#. campo: grupo_padroes
+msgid "Defaults"
+msgstr "Padrões"
+
+#. campo: grupo_programa
+msgid "Program"
+msgstr "Programa"
+
+#. campo: fonte_padrao_rotulo
+msgctxt "fonte_padrao_rotulo"
+msgid "Font"
+msgstr "Fonte"
+
+#. campo: tamanho_padrao_rotulo
+msgid "Size"
+msgstr "Tamanho"
+
+#. campo: cor_padrao_rotulo
+msgid "Color"
+msgstr "Cor"
+
+#. campo: nome_guardado
+msgid "Name"
+msgstr "Nome"
+
+#. campo: endereco_guardado
+msgid "Address"
+msgstr "Endereço"
+
+#. campo: telefone_guardado
+msgid "Phone"
+msgstr "Telefone"
+
+#. campo: cidade_guardada
+msgid "City"
+msgstr "Cidade"
+
+#. campo: imagem_assinatura
+msgid "Signature image"
+msgstr "Imagem da assinatura"
+
+#. campo: formato_data
+msgid "Date format"
+msgstr "Formato da data"
+
+#. campo: pasta_copias
+msgid "Folder for copies"
+msgstr "Pasta das cópias"
+
+#. campo: barra_formatacao
+msgid "Formatting bar"
+msgstr "Barra de formatação"
+
+#. campo: barra_so_texto
+msgid "Only appears on text"
+msgstr "Só aparece no texto"
+
+#. campo: barra_fixa
+msgid "Fixed at the top"
+msgstr "Fixa no topo"
+
+#. campo: nota_config
+msgid "The signature can be a photo on a white background."
+msgstr "A assinatura pode ser foto com fundo branco."
+
+#. campo: salvar_configuracoes
+msgid "Save settings"
+msgstr "Salvar configurações"
+
+#. campo: configuracoes_salvas
+msgid "Settings saved."
+msgstr "Configurações salvas."
+
+#. campo: erro_salvar_config
+msgid "Could not save the settings: {erro}"
+msgstr "Não consegui salvar as configurações: {erro}"
+
+#. campo: idioma
+msgid "Language"
+msgstr "Idioma"
+
+#. campo: idioma_automatico
+msgid "Automatic (system)"
+msgstr "Automático (sistema)"
+
+#. campo: nao_consegui_abrir_pdf
+msgid "Could not open the PDF: {mensagem}"
+msgstr "Não consegui abrir o PDF: {mensagem}"
+
+#. campo: nao_consegui_ler_imagem
+msgid "Could not read the image: {erro}"
+msgstr "Não consegui ler a imagem: {erro}"
+
+#. campo: copia_nao_original
+msgid "The copy cannot be the original itself."
+msgstr "A cópia não pode ser o próprio original."
+
+#. campo: nao_consegui_abrir_original
+msgid "Could not open the original PDF: {erro}"
+msgstr "Não consegui abrir o PDF original: {erro}"
+
+#. campo: nao_consegui_salvar_copia
+msgid "Could not save the copy: {erro}"
+msgstr "Não consegui salvar a cópia: {erro}"
+
+#. campo: erro_gerar_copia
+msgid "Error generating the copy: {erro}"
+msgstr "Erro ao gerar a cópia: {erro}"
+
+#. campo: pagina_ilegivell
+msgid "Unreadable PDF page."
+msgstr "Página do PDF ilegível."
+
+#. campo: pdf_sem_catalogo
+msgid "PDF has no catalog."
+msgstr "PDF sem catálogo."
+
+#. campo: pdf_sem_paginas
+msgid "PDF has no page list."
+msgstr "PDF sem lista de páginas."
+
+#. campo: lista_paginas_ilegivell
+msgid "Unreadable page list."
+msgstr "Lista de páginas ilegível."
+
+#. campo: pdf_sem_permissao
+msgid "{nome} — {paginas} pages. This PDF does not allow filling in or editing."
+msgstr "{nome} — {paginas} páginas. Este PDF não permite preencher nem editar."
+
+#. campo: pdf_aberto
+msgid "{nome} — {paginas} pages."
+msgstr "{nome} — {paginas} páginas."
+
+#. campo: campo
+msgid "Field"
+msgstr "Campo"
+
+#. campo: data_rotulo
+msgid "Date"
+msgstr "Data"
+
+#. campo: sufixo_copia
+msgid "-copy"
+msgstr "-copia"
+
+#. campo: formato_data_dica
+msgid "Use dd (day), mm (month) and yyyy (year). E.g. mm/dd/yyyy"
+msgstr "Use dd (dia), mm (mês) e aaaa (ano). Ex.: dd/mm/aaaa"
+
+#. campo: alteracoes_nao_salvas_titulo
+msgid "Unsaved changes"
+msgstr "Alterações não salvas"
+
+#. campo: alteracoes_nao_salvas_texto
+msgid "Leaving now loses your changes."
+msgstr "Sair agora perde as alterações."
+
+#. campo: sair_sem_salvar
+msgid "Leave without saving"
+msgstr "Sair sem salvar"
+
+#. campo: continuar_editando
+msgid "Keep editing"
+msgstr "Continuar editando"
+
+#. campo: abrir_outro_sem_salvar
+msgid "Open another without saving"
+msgstr "Abrir outro sem salvar"
+
+#. campo: pdf_senha_titulo
+msgid "Password-protected PDF"
+msgstr "PDF protegido por senha"
+
+#. campo: pdf_senha_texto
+msgid "This PDF asks for a password to open. Enter its password:"
+msgstr "Este PDF pede senha pra abrir. Digite a senha dele:"
+
+#. campo: senha
+msgid "Password"
+msgstr "Senha"
+
+#. campo: pdf_cifrado
+msgid "This PDF is password-protected; to save a copy, open it with its password."
+msgstr "Este PDF é protegido por senha; pra salvar a cópia é preciso abrir ele com a senha dele."
+
+#. campo: assinatura_digital_aviso
+msgid "Warning: the copy does not keep a valid digital signature."
+msgstr "Atenção: a cópia não mantém a assinatura digital válida."
+
+#. campo: estouro_grande_demais
+msgid "The text grew too much and would generate endless pages; shorten it and try again."
+msgstr "O texto cresceu demais e geraria páginas sem fim; encurte o texto e tente de novo."
+
+#. campo: protecao_titulo
+msgid "PDF protection"
+msgstr "Proteção do PDF"
+
+#. campo: protecao_texto
+msgid "This PDF is password-protected. How should the copy be saved?"
+msgstr "Este PDF é protegido por senha. Como a cópia deve sair?"
+
+#. campo: protecao_recifrar
+msgid "With the same password and permissions"
+msgstr "Com a mesma senha e permissões"
+
+#. campo: protecao_sem_senha
+msgid "Without a password"
+msgstr "Sem senha"
+
+#. campo: copia_recifrada
+msgid "Copy saved with the same password."
+msgstr "Cópia salva com a mesma senha."
+
+#. campo: copia_sem_senha
+msgid "Copy saved without a password."
+msgstr "Cópia salva sem senha."
+
+#. campo: sem_senha_exige_dono
+msgid "Removing the password requires the PDF owner password."
+msgstr "Pra tirar a senha é preciso a senha do dono do PDF."
+
+#. campo: senha_incorreta
+msgid "Wrong password for this PDF. Check it and try again."
+msgstr "Senha incorreta pra este PDF. Confira e tente de novo."
+
+#. campo: senha_necessaria_salvar
+msgid "This PDF is password-protected: to save a copy, open it with its password first."
+msgstr "Este PDF é protegido por senha: pra salvar a cópia, abra ele com a senha dele primeiro."
+
+#. campo: protecao_nao_suportada
+msgid "I cannot save a copy of a PDF with this protection."
+msgstr "Não consigo salvar cópia de PDF com essa proteção."
+
+#. campo: caractere_sem_fonte
+msgid "Warning: some character came out as a missing-glyph symbol."
+msgstr "Atenção: algum caractere saiu como símbolo de falta."
+
+#. campo: fonte_restrita
+msgid "Warning: the font could not be used in the copy."
+msgstr "Atenção: a fonte não pôde ser usada na cópia."
+

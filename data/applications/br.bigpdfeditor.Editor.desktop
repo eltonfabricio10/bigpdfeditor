@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=BigPDFEditor
+Comment=Preencher e editar PDF
+Exec=bigpdfeditor %f
+Icon=br.bigpdfeditor.Editor
+Terminal=false
+MimeType=application/pdf;
+Categories=Office;Graphics;
+StartupWMClass=br.bigpdfeditor.Editor

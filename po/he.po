@@ -1,0 +1,486 @@
+# BigPDFEditor — tradução he.
+# Licença a decidir pelo autor.
+msgid ""
+msgstr ""
+"Project-Id-Version: bigpdfeditor 0.1.0\n"
+"Report-Msgid-Bugs-To: \n"
+"POT-Creation-Date: 2026-12-21 23:30-0300\n"
+"PO-Revision-Date: 2026-12-21 23:30-0300\n"
+"Last-Translator: \n"
+"Language-Team: he\n"
+"Language: he\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+#. campo: abrir_pdf_dica
+msgid "Open PDF (Ctrl+O)"
+msgstr "פתיחת PDF (Ctrl+O)"
+
+#. campo: salvar_copia_dica
+msgid "Save a copy (Ctrl+S)"
+msgstr "שמירת עותק (Ctrl+S)"
+
+#. campo: desfazer_dica
+msgid "Undo (Ctrl+Z)"
+msgstr "ביטול (Ctrl+Z)"
+
+#. campo: refazer_dica
+msgid "Redo (Ctrl+Shift+Z)"
+msgstr "ביצוע מחדש (Ctrl+Shift+Z)"
+
+#. campo: configuracoes
+msgid "Settings"
+msgstr "הגדרות"
+
+#. campo: pagina_anterior
+msgid "Previous page"
+msgstr "העמוד הקודם"
+
+#. campo: proxima_pagina
+msgid "Next page"
+msgstr "העמוד הבא"
+
+#. campo: sem_documento
+msgid "No document"
+msgstr "אין מסמך"
+
+#. campo: diminuir_zoom
+msgid "Zoom out"
+msgstr "הקטנה"
+
+#. campo: aumentar_zoom
+msgid "Zoom in"
+msgstr "הגדלה"
+
+#. campo: data_de_hoje
+msgid "Today's date"
+msgstr "התאריך היום"
+
+#. campo: assinatura_guardada
+msgid "Saved signature"
+msgstr "חתימה שמורה"
+
+#. campo: inserir_imagem
+msgid "Insert image"
+msgstr "הוספת תמונה"
+
+#. campo: apagar_imagem_dica
+msgid "Delete selected image"
+msgstr "מחיקת התמונה שנבחרה"
+
+#. campo: tela_vazia_titulo
+msgid "No PDF open"
+msgstr "אין PDF פתוח"
+
+#. campo: tela_vazia_texto
+msgid "Open a PDF to fill in or edit. You can drag the file here."
+msgstr "פתחו PDF למילוי או עריכה. אפשר לגרור את הקובץ לכאן."
+
+#. campo: abrir_pdf
+msgid "Open PDF"
+msgstr "פתיחת PDF"
+
+#. campo: abra_pdf_comecar
+msgid "Open a PDF to get started."
+msgstr "פתחו PDF כדי להתחיל."
+
+#. campo: abra_pdf_comecar_ctrl
+msgid "Open a PDF to get started (Ctrl+O)."
+msgstr "פתחו PDF כדי להתחיל (Ctrl+O)."
+
+#. campo: ir_para_pagina
+msgid "Go to page"
+msgstr "מעבר לעמוד"
+
+#. campo: pagina_de
+msgid "/ {total} · {zoom}%"
+msgstr "/ {total} · {zoom}%"
+
+#. campo: usar_valor
+msgid "Use: {valor}"
+msgstr "שימוש: {valor}"
+
+#. campo: fonte
+msgctxt "fonte"
+msgid "Font"
+msgstr "גופן"
+
+#. campo: sem_serifa
+msgid "Sans-serif"
+msgstr "ללא סריף"
+
+#. campo: com_serifa
+msgid "Serif"
+msgstr "עם סריף"
+
+#. campo: mono
+msgid "Mono"
+msgstr "מונו"
+
+#. campo: diminuir_fonte
+msgid "Decrease font size"
+msgstr "הקטנת גודל הגופן"
+
+#. campo: aumentar_fonte
+msgid "Increase font size"
+msgstr "הגדלת גודל הגופן"
+
+#. campo: preto
+msgid "Black"
+msgstr "שחור"
+
+#. campo: azul_caneta
+msgid "Pen blue"
+msgstr "כחול עט"
+
+#. campo: vermelho
+msgid "Red"
+msgstr "אדום"
+
+#. campo: verde
+msgid "Green"
+msgstr "ירוק"
+
+#. campo: outra_cor
+msgid "Another color"
+msgstr "צבע אחר"
+
+#. campo: negrito
+msgid "Bold"
+msgstr "מודגש"
+
+#. campo: italico
+msgid "Italic"
+msgstr "נטוי"
+
+#. campo: sublinhado
+msgid "Underline"
+msgstr "קו תחתון"
+
+#. campo: alinhar_esquerda
+msgid "Align left"
+msgstr "יישור לשמאל"
+
+#. campo: centralizar
+msgid "Center"
+msgstr "מרכוז"
+
+#. campo: alinhar_direita
+msgid "Align right"
+msgstr "יישור לימין"
+
+#. campo: justificar
+msgid "Justify"
+msgstr "יישור לשני הצדדים"
+
+#. campo: aplicar_todos
+msgid "Apply to all"
+msgstr "החל על הכול"
+
+#. campo: aplicar_todos_dica
+msgid "Use this formatting in every field"
+msgstr "שימוש בעיצוב זה בכל השדות"
+
+#. campo: cancelar
+msgid "Cancel"
+msgstr "ביטול"
+
+#. campo: abrir
+msgid "Open"
+msgstr "פתיחה"
+
+#. campo: inserir
+msgid "Insert"
+msgstr "הוספה"
+
+#. campo: salvar_copia
+msgid "Save a copy"
+msgstr "שמירת עותק"
+
+#. campo: documentos_pdf
+msgid "PDF documents"
+msgstr "מסמכי PDF"
+
+#. campo: imagens
+msgid "Images"
+msgstr "תמונות"
+
+#. campo: nenhuma_assinatura
+msgid "No saved signature yet. Choose the image in Settings."
+msgstr "עדיין אין חתימה שמורה. בחרו את התמונה בהגדרות."
+
+#. campo: assinatura_colocada
+msgid "Signature placed. Drag to adjust its position and size."
+msgstr "החתימה הונחה. גררו כדי לכוונן מקום וגודל."
+
+#. campo: selecione_imagem_apagar
+msgid "Select an image to delete."
+msgstr "בחרו תמונה למחיקה."
+
+#. campo: abra_pdf_primeiro
+msgid "Open a PDF first."
+msgstr "פתחו קודם PDF."
+
+#. campo: pdf_nao_permite_alteracao
+msgid "This PDF does not allow this change."
+msgstr "ה-PDF הזה אינו מאפשר את השינוי הזה."
+
+#. campo: detectando_pagina
+msgid "Loading the page…"
+msgstr "טוען את העמוד…"
+
+#. campo: salvando_copia
+msgid "Saving the copy…"
+msgstr "שומר את העותק…"
+
+#. campo: copia_salva
+msgid "Copy saved."
+msgstr "העותק נשמר."
+
+#. campo: grupo_meus_dados
+msgid "My details"
+msgstr "הפרטים שלי"
+
+#. campo: grupo_padroes
+msgid "Defaults"
+msgstr "ברירות מחדל"
+
+#. campo: grupo_programa
+msgid "Program"
+msgstr "תוכנית"
+
+#. campo: fonte_padrao_rotulo
+msgctxt "fonte_padrao_rotulo"
+msgid "Font"
+msgstr "גופן"
+
+#. campo: tamanho_padrao_rotulo
+msgid "Size"
+msgstr "גודל"
+
+#. campo: cor_padrao_rotulo
+msgid "Color"
+msgstr "צבע"
+
+#. campo: nome_guardado
+msgid "Name"
+msgstr "שם"
+
+#. campo: endereco_guardado
+msgid "Address"
+msgstr "כתובת"
+
+#. campo: telefone_guardado
+msgid "Phone"
+msgstr "טלפון"
+
+#. campo: cidade_guardada
+msgid "City"
+msgstr "עיר"
+
+#. campo: imagem_assinatura
+msgid "Signature image"
+msgstr "תמונת החתימה"
+
+#. campo: formato_data
+msgid "Date format"
+msgstr "תבנית התאריך"
+
+#. campo: pasta_copias
+msgid "Folder for copies"
+msgstr "תיקיית העותקים"
+
+#. campo: barra_formatacao
+msgid "Formatting bar"
+msgstr "סרגל העיצוב"
+
+#. campo: barra_so_texto
+msgid "Only appears on text"
+msgstr "מופיע רק ליד הטקסט"
+
+#. campo: barra_fixa
+msgid "Fixed at the top"
+msgstr "קבוע למעלה"
+
+#. campo: nota_config
+msgid "The signature can be a photo on a white background."
+msgstr "החתימה יכולה להיות תמונה על רקע לבן."
+
+#. campo: salvar_configuracoes
+msgid "Save settings"
+msgstr "שמירת הגדרות"
+
+#. campo: configuracoes_salvas
+msgid "Settings saved."
+msgstr "ההגדרות נשמרו."
+
+#. campo: erro_salvar_config
+msgid "Could not save the settings: {erro}"
+msgstr "לא הצלחתי לשמור את ההגדרות: {erro}"
+
+#. campo: idioma
+msgid "Language"
+msgstr "שפה"
+
+#. campo: idioma_automatico
+msgid "Automatic (system)"
+msgstr "אוטומטי (מערכת)"
+
+#. campo: nao_consegui_abrir_pdf
+msgid "Could not open the PDF: {mensagem}"
+msgstr "לא הצלחתי לפתוח את ה-PDF: {mensagem}"
+
+#. campo: nao_consegui_ler_imagem
+msgid "Could not read the image: {erro}"
+msgstr "לא הצלחתי לקרוא את התמונה: {erro}"
+
+#. campo: copia_nao_original
+msgid "The copy cannot be the original itself."
+msgstr "העותק אינו יכול להיות המקור עצמו."
+
+#. campo: nao_consegui_abrir_original
+msgid "Could not open the original PDF: {erro}"
+msgstr "לא הצלחתי לפתוח את ה-PDF המקורי: {erro}"
+
+#. campo: nao_consegui_salvar_copia
+msgid "Could not save the copy: {erro}"
+msgstr "לא הצלחתי לשמור את העותק: {erro}"
+
+#. campo: erro_gerar_copia
+msgid "Error generating the copy: {erro}"
+msgstr "שגיאה ביצירת העותק: {erro}"
+
+#. campo: pagina_ilegivell
+msgid "Unreadable PDF page."
+msgstr "עמוד ה-PDF אינו קריא."
+
+#. campo: pdf_sem_catalogo
+msgid "PDF has no catalog."
+msgstr "PDF בלי קטלוג."
+
+#. campo: pdf_sem_paginas
+msgid "PDF has no page list."
+msgstr "PDF בלי רשימת עמודים."
+
+#. campo: lista_paginas_ilegivell
+msgid "Unreadable page list."
+msgstr "רשימת העמודים אינה קריאה."
+
+#. campo: pdf_sem_permissao
+msgid "{nome} — {paginas} pages. This PDF does not allow filling in or editing."
+msgstr "{nome} — {paginas} עמודים. ה-PDF הזה אינו מאפשר מילוי או עריכה."
+
+#. campo: pdf_aberto
+msgid "{nome} — {paginas} pages."
+msgstr "{nome} — {paginas} עמודים."
+
+#. campo: campo
+msgid "Field"
+msgstr "שדה"
+
+#. campo: data_rotulo
+msgid "Date"
+msgstr "תאריך"
+
+#. campo: sufixo_copia
+msgid "-copy"
+msgstr "-עותק"
+
+#. campo: formato_data_dica
+msgid "Use dd (day), mm (month) and yyyy (year). E.g. mm/dd/yyyy"
+msgstr "השתמשו ב-dd (יום), mm (חודש) ו-aaaa (שנה). למשל dd/mm/aaaa"
+
+#. campo: alteracoes_nao_salvas_titulo
+msgid "Unsaved changes"
+msgstr "שינויים שלא נשמרו"
+
+#. campo: alteracoes_nao_salvas_texto
+msgid "Leaving now loses your changes."
+msgstr "יציאה עכשיו תאבד את השינויים."
+
+#. campo: sair_sem_salvar
+msgid "Leave without saving"
+msgstr "יציאה בלי לשמור"
+
+#. campo: continuar_editando
+msgid "Keep editing"
+msgstr "המשך עריכה"
+
+#. campo: abrir_outro_sem_salvar
+msgid "Open another without saving"
+msgstr "פתיחת קובץ אחר בלי לשמור"
+
+#. campo: pdf_senha_titulo
+msgid "Password-protected PDF"
+msgstr "PDF מוגן בסיסמה"
+
+#. campo: pdf_senha_texto
+msgid "This PDF asks for a password to open. Enter its password:"
+msgstr "ה-PDF הזה מבקש סיסמה כדי להיפתח. הזינו את הסיסמה שלו:"
+
+#. campo: senha
+msgid "Password"
+msgstr "סיסמה"
+
+#. campo: pdf_cifrado
+msgid "This PDF is password-protected; to save a copy, open it with its password."
+msgstr "ה-PDF הזה מוגן בסיסמה; כדי לשמור עותק פתח אותו עם הסיסמה שלו."
+
+#. campo: assinatura_digital_aviso
+msgid "Warning: the copy does not keep a valid digital signature."
+msgstr "שימו לב: העותק אינו שומר חתימה דיגיטלית תקפה."
+
+#. campo: estouro_grande_demais
+msgid "The text grew too much and would generate endless pages; shorten it and try again."
+msgstr "הטקסט גדל יותר מדי וייצור דפים בלי סוף; קצרו אותו ונסו שוב."
+
+#. campo: protecao_titulo
+msgid "PDF protection"
+msgstr "הגנת PDF"
+
+#. campo: protecao_texto
+msgid "This PDF is password-protected. How should the copy be saved?"
+msgstr "ה-PDF הזה מוגן בסיסמה. איך לשמור את העותק?"
+
+#. campo: protecao_recifrar
+msgid "With the same password and permissions"
+msgstr "עם אותה סיסמה ואותן הרשאות"
+
+#. campo: protecao_sem_senha
+msgid "Without a password"
+msgstr "ללא סיסמה"
+
+#. campo: copia_recifrada
+msgid "Copy saved with the same password."
+msgstr "העותק נשמר עם אותה סיסמה."
+
+#. campo: copia_sem_senha
+msgid "Copy saved without a password."
+msgstr "העותק נשמר בלי סיסמה."
+
+#. campo: sem_senha_exige_dono
+msgid "Removing the password requires the PDF owner password."
+msgstr "להסרת הסיסמה צריך את סיסמת הבעלים של ה-PDF."
+
+#. campo: senha_incorreta
+msgid "Wrong password for this PDF. Check it and try again."
+msgstr "סיסמה שגויה ל-PDF הזה. בדוק ונסה שוב."
+
+#. campo: senha_necessaria_salvar
+msgid "This PDF is password-protected: to save a copy, open it with its password first."
+msgstr "ה-PDF הזה מוגן בסיסמה: כדי לשמור עותק, פתח אותו קודם עם הסיסמה שלו."
+
+#. campo: protecao_nao_suportada
+msgid "I cannot save a copy of a PDF with this protection."
+msgstr "איני יכול לשמור עותק של PDF עם ההגנה הזו."
+
+#. campo: caractere_sem_fonte
+msgid "Warning: some character came out as a missing-glyph symbol."
+msgstr "שימו לב: תו כלשהו יצא כסמל חסר."
+
+#. campo: fonte_restrita
+msgid "Warning: the font could not be used in the copy."
+msgstr "שימו לב: לא ניתן היה להשתמש בגופן בעותק."
+

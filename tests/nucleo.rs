@@ -1,0 +1,240 @@
+use bigpdfeditor::config::{Config, JeitoBarra};
+use bigpdfeditor::deteccao;
+use bigpdfeditor::historico::Historico;
+use bigpdfeditor::modelo::*;
+use bigpdfeditor::{assinatura, data, pdf_copia, pdf_teste, reflow};
+
+fn formato() -> Formatacao {
+    Formatacao::default()
+}
+
+#[test]
+fn enter_so_quebra_a_linha() {
+    let linhas = reflow::quebrar("primeira\nsegunda", 400.0, &formato());
+    assert_eq!(linhas, vec!["primeira", "segunda"]);
+}
+
+#[test]
+fn enter_duplo_deixa_linha_em_branco() {
+    let linhas = reflow::quebrar("primeira\n\nterceira", 400.0, &formato());
+    assert_eq!(linhas, vec!["primeira", "", "terceira"]);
+}
+
+#[test]
+fn palavra_gigante_quebra_sem_vazar() {
+    let palavra = "a".repeat(300);
+    let linhas = reflow::quebrar(&palavra, 200.0, &formato());
+    assert!(linhas.len() > 3);
+    for linha in &linhas {
+        assert!(
+            reflow::largura_texto(linha, &formato()) <= 200.0,
+            "vazou: {linha}"
+        );
+    }
+    assert_eq!(linhas.concat(), palavra);
+}
+
+#[test]
+fn paragrafo_quebra_na_margem_e_cresce() {
+    let texto = "Declaro que as informações prestadas nesta ficha são verdadeiras \
+                 e que autorizo o contato pelos meios informados acima.";
+    let linhas = reflow::quebrar(texto, 250.0, &formato());
+    assert!(linhas.len() >= 3);
+    for linha in &linhas {
+        assert!(reflow::largura_texto(linha, &formato()) <= 250.0);
+    }
+    let maior = format!("{texto} {texto}");
+    assert!(reflow::altura(&maior, 250.0, &formato()) > reflow::altura(texto, 250.0, &formato()));
+}
+
+#[test]
+fn historico_desfaz_e_refaz() {
+    let mut estado = Estado::default();
+    let mut historico = Historico::new();
+    historico.registrar(&estado);
+    estado.campos.push(Campo {
+        pagina: 0,
+        rotulo: "Nome".into(),
+        area: Retangulo::new(0.0, 0.0, 100.0, 14.0),
+        texto: "Fulano".into(),
+        formato: formato(),
+    });
+    let anterior = historico.desfazer(&estado).unwrap();
+    assert!(anterior.campos.is_empty());
+    let refeito = historico.refazer(&anterior).unwrap();
+    assert_eq!(refeito.campos[0].texto, "Fulano");
+}
+
+#[test]
+fn config_ida_e_volta() {
+    let config = Config {
+        nome: "Fulano de Tal".into(),
+        telefone: "(11) 90000-0000".into(),
+        jeito_barra: JeitoBarra::FixaNoTopo,
+        ..Config::default()
+    };
+    let lida = Config::de_texto(&config.para_texto());
+    assert_eq!(lida.nome, "Fulano de Tal");
+    assert_eq!(lida.jeito_barra, JeitoBarra::FixaNoTopo);
+    assert_eq!(lida.sugestao("Nome"), Some("Fulano de Tal"));
+    assert_eq!(lida.sugestao("Telefone"), Some("(11) 90000-0000"));
+    assert_eq!(lida.sugestao("Observações"), None);
+}
+
+#[test]
+fn assinatura_branco_vira_transparente() {
+    let mut pixels = vec![
+        255, 255, 255, 255, // fundo branco
+        10, 10, 120, 255, // traço azul escuro
+    ];
+    assinatura::branco_para_transparente(&mut pixels);
+    assert_eq!(pixels[3], 0);
+    assert!(pixels[7] > 200);
+}
+
+#[test]
+fn data_conhecida() {
+    // 2026-12-21 12:00 UTC
+    let segundos = 1_797_854_400;
+    assert_eq!(data::formatar(segundos, 0, "dd/mm/aaaa"), "21/12/2026");
+}
+
+#[test]
+fn deteccao_de_campos_caixinhas_e_blocos() {
+    let linhas = vec![
+        LinhaTexto {
+            texto: "Nome:".into(),
+            area: Retangulo::new(56.0, 130.0, 40.0, 12.0),
+            tamanho: 12.0,
+        },
+        LinhaTexto {
+            texto: "Tipo de serviço:".into(),
+            area: Retangulo::new(56.0, 316.0, 110.0, 12.0),
+            tamanho: 12.0,
+        },
+        LinhaTexto {
+            texto: "[ ] Elétrica".into(),
+            area: Retangulo::new(56.0, 340.0, 90.0, 12.0),
+            tamanho: 12.0,
+        },
+        LinhaTexto {
+            texto: "Primeira linha do parágrafo".into(),
+            area: Retangulo::new(56.0, 410.0, 300.0, 12.0),
+            tamanho: 12.0,
+        },
+        LinhaTexto {
+            texto: "segunda linha do parágrafo".into(),
+            area: Retangulo::new(56.0, 426.0, 300.0, 12.0),
+            tamanho: 12.0,
+        },
+    ];
+    let (campos, caixinhas) = deteccao::campos_e_caixinhas(0, &linhas, 595.0, formato());
+    assert_eq!(campos.len(), 1);
+    assert_eq!(campos[0].rotulo, "Nome");
+    assert_eq!(caixinhas.len(), 1);
+    assert_eq!(caixinhas[0].rotulo, "Elétrica");
+    let blocos = deteccao::blocos(0, &linhas);
+    assert!(blocos
+        .iter()
+        .any(|b| b.texto_original.contains("Primeira linha")
+            && b.texto_original.contains("segunda linha")));
+}
+
+fn pasta_temporaria(nome: &str) -> std::path::PathBuf {
+    let pasta = std::env::temp_dir().join(format!("bigpdfeditor-{nome}-{}", std::process::id()));
+    std::fs::create_dir_all(&pasta).unwrap();
+    pasta
+}
+
+#[test]
+fn copia_preenchida_sem_tocar_original() {
+    let pasta = pasta_temporaria("preencher");
+    let original = pasta.join("ficha.pdf");
+    let copia = pasta.join("ficha-copia.pdf");
+    pdf_teste::criar_ficha(&original).unwrap();
+    let bytes_antes = std::fs::read(&original).unwrap();
+
+    let mut estado = Estado::default();
+    estado.campos.push(Campo {
+        pagina: 0,
+        rotulo: "Nome".into(),
+        area: Retangulo::new(150.0, 124.0, 389.0, 18.0),
+        texto: "Fulano de Tal".into(),
+        formato: formato(),
+    });
+    estado.caixinhas.push(Caixinha {
+        pagina: 0,
+        rotulo: "Elétrica".into(),
+        area: Retangulo::new(56.0, 340.0, 12.0, 12.0),
+        marcada: true,
+    });
+
+    let relatorio = pdf_copia::salvar_copia(&original, &copia, &estado).unwrap();
+    assert_eq!(relatorio.campos_preenchidos, 1);
+    assert_eq!(
+        std::fs::read(&original).unwrap(),
+        bytes_antes,
+        "original foi tocado!"
+    );
+
+    let doc = lopdf::Document::load(&copia).unwrap();
+    let texto = doc.extract_text(&[1]).unwrap();
+    assert!(texto.contains("Fulano de Tal"), "texto da cópia: {texto}");
+}
+
+#[test]
+fn copia_recusa_sobrescrever_original() {
+    let pasta = pasta_temporaria("recusa");
+    let original = pasta.join("ficha.pdf");
+    pdf_teste::criar_ficha(&original).unwrap();
+    let resultado = pdf_copia::salvar_copia(&original, &original, &Estado::default());
+    assert!(resultado.is_err());
+}
+
+#[test]
+fn editar_empurra_e_estoura_pra_pagina_nova() {
+    let pasta = pasta_temporaria("editar");
+    let original = pasta.join("ficha.pdf");
+    let copia = pasta.join("ficha-copia.pdf");
+    pdf_teste::criar_ficha(&original).unwrap();
+
+    let mut formato_bloco = formato();
+    formato_bloco.cor = Cor::PRETO;
+    formato_bloco.tamanho = 12.0;
+    let declaracao = "Declaro que as informações prestadas nesta ficha são verdadeiras e que autorizo o contato.";
+    let mut estado = Estado::default();
+    estado.blocos.push(Bloco {
+        pagina: 0,
+        area: Retangulo::new(56.0, 398.0, 483.0, 48.0),
+        texto_original: declaracao.into(),
+        texto: format!("{} {}", declaracao.repeat(30), "palavragigante".repeat(30)),
+        formato: formato_bloco,
+        formato_original: formato_bloco,
+    });
+    estado.blocos.push(Bloco {
+        pagina: 0,
+        area: Retangulo::new(56.0, 466.0, 483.0, 48.0),
+        texto_original: "Este parágrafo vem depois e deve ser empurrado.".into(),
+        texto: "Este parágrafo vem depois e deve ser empurrado.".into(),
+        formato: formato_bloco,
+        formato_original: formato_bloco,
+    });
+
+    let relatorio = pdf_copia::salvar_copia(&original, &copia, &estado).unwrap();
+    assert_eq!(relatorio.blocos_editados, 1);
+    assert!(
+        relatorio.paginas_novas >= 1,
+        "devia estourar pra página nova"
+    );
+
+    let doc = lopdf::Document::load(&copia).unwrap();
+    assert!(doc.get_pages().len() >= 2);
+    let tudo: String = (1..=doc.get_pages().len() as u32)
+        .map(|p| doc.extract_text(&[p]).unwrap_or_default())
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(
+        tudo.contains("empurrado"),
+        "parágrafo seguinte sumiu: {tudo}"
+    );
+}

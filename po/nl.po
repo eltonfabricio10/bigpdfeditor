@@ -1,0 +1,486 @@
+# BigPDFEditor — tradução nl.
+# Licença a decidir pelo autor.
+msgid ""
+msgstr ""
+"Project-Id-Version: bigpdfeditor 0.1.0\n"
+"Report-Msgid-Bugs-To: \n"
+"POT-Creation-Date: 2026-12-21 23:30-0300\n"
+"PO-Revision-Date: 2026-12-21 23:30-0300\n"
+"Last-Translator: \n"
+"Language-Team: nl\n"
+"Language: nl\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+#. campo: abrir_pdf_dica
+msgid "Open PDF (Ctrl+O)"
+msgstr "PDF openen (Ctrl+O)"
+
+#. campo: salvar_copia_dica
+msgid "Save a copy (Ctrl+S)"
+msgstr "Kopie opslaan (Ctrl+S)"
+
+#. campo: desfazer_dica
+msgid "Undo (Ctrl+Z)"
+msgstr "Ongedaan maken (Ctrl+Z)"
+
+#. campo: refazer_dica
+msgid "Redo (Ctrl+Shift+Z)"
+msgstr "Opnieuw (Ctrl+Shift+Z)"
+
+#. campo: configuracoes
+msgid "Settings"
+msgstr "Instellingen"
+
+#. campo: pagina_anterior
+msgid "Previous page"
+msgstr "Vorige pagina"
+
+#. campo: proxima_pagina
+msgid "Next page"
+msgstr "Volgende pagina"
+
+#. campo: sem_documento
+msgid "No document"
+msgstr "Geen document"
+
+#. campo: diminuir_zoom
+msgid "Zoom out"
+msgstr "Uitzoomen"
+
+#. campo: aumentar_zoom
+msgid "Zoom in"
+msgstr "Inzoomen"
+
+#. campo: data_de_hoje
+msgid "Today's date"
+msgstr "Datum van vandaag"
+
+#. campo: assinatura_guardada
+msgid "Saved signature"
+msgstr "Opgeslagen handtekening"
+
+#. campo: inserir_imagem
+msgid "Insert image"
+msgstr "Afbeelding invoegen"
+
+#. campo: apagar_imagem_dica
+msgid "Delete selected image"
+msgstr "Geselecteerde afbeelding verwijderen"
+
+#. campo: tela_vazia_titulo
+msgid "No PDF open"
+msgstr "Geen PDF geopend"
+
+#. campo: tela_vazia_texto
+msgid "Open a PDF to fill in or edit. You can drag the file here."
+msgstr "Open een PDF om in te vullen of te bewerken. Je kunt het bestand hierheen slepen."
+
+#. campo: abrir_pdf
+msgid "Open PDF"
+msgstr "PDF openen"
+
+#. campo: abra_pdf_comecar
+msgid "Open a PDF to get started."
+msgstr "Open een PDF om te beginnen."
+
+#. campo: abra_pdf_comecar_ctrl
+msgid "Open a PDF to get started (Ctrl+O)."
+msgstr "Open een PDF om te beginnen (Ctrl+O)."
+
+#. campo: ir_para_pagina
+msgid "Go to page"
+msgstr "Ga naar pagina"
+
+#. campo: pagina_de
+msgid "/ {total} · {zoom}%"
+msgstr "/ {total} · {zoom}%"
+
+#. campo: usar_valor
+msgid "Use: {valor}"
+msgstr "Gebruiken: {valor}"
+
+#. campo: fonte
+msgctxt "fonte"
+msgid "Font"
+msgstr "Lettertype"
+
+#. campo: sem_serifa
+msgid "Sans-serif"
+msgstr "Sans-serif"
+
+#. campo: com_serifa
+msgid "Serif"
+msgstr "Serif"
+
+#. campo: mono
+msgid "Mono"
+msgstr "Mono"
+
+#. campo: diminuir_fonte
+msgid "Decrease font size"
+msgstr "Lettergrootte verkleinen"
+
+#. campo: aumentar_fonte
+msgid "Increase font size"
+msgstr "Lettergrootte vergroten"
+
+#. campo: preto
+msgid "Black"
+msgstr "Zwart"
+
+#. campo: azul_caneta
+msgid "Pen blue"
+msgstr "Penblauw"
+
+#. campo: vermelho
+msgid "Red"
+msgstr "Rood"
+
+#. campo: verde
+msgid "Green"
+msgstr "Groen"
+
+#. campo: outra_cor
+msgid "Another color"
+msgstr "Andere kleur"
+
+#. campo: negrito
+msgid "Bold"
+msgstr "Vet"
+
+#. campo: italico
+msgid "Italic"
+msgstr "Cursief"
+
+#. campo: sublinhado
+msgid "Underline"
+msgstr "Onderstreept"
+
+#. campo: alinhar_esquerda
+msgid "Align left"
+msgstr "Links uitlijnen"
+
+#. campo: centralizar
+msgid "Center"
+msgstr "Centreren"
+
+#. campo: alinhar_direita
+msgid "Align right"
+msgstr "Rechts uitlijnen"
+
+#. campo: justificar
+msgid "Justify"
+msgstr "Uitvullen"
+
+#. campo: aplicar_todos
+msgid "Apply to all"
+msgstr "Op alles toepassen"
+
+#. campo: aplicar_todos_dica
+msgid "Use this formatting in every field"
+msgstr "Deze opmaak in alle velden gebruiken"
+
+#. campo: cancelar
+msgid "Cancel"
+msgstr "Annuleren"
+
+#. campo: abrir
+msgid "Open"
+msgstr "Openen"
+
+#. campo: inserir
+msgid "Insert"
+msgstr "Invoegen"
+
+#. campo: salvar_copia
+msgid "Save a copy"
+msgstr "Kopie opslaan"
+
+#. campo: documentos_pdf
+msgid "PDF documents"
+msgstr "PDF-documenten"
+
+#. campo: imagens
+msgid "Images"
+msgstr "Afbeeldingen"
+
+#. campo: nenhuma_assinatura
+msgid "No saved signature yet. Choose the image in Settings."
+msgstr "Nog geen handtekening opgeslagen. Kies de afbeelding in Instellingen."
+
+#. campo: assinatura_colocada
+msgid "Signature placed. Drag to adjust its position and size."
+msgstr "Handtekening geplaatst. Sleep om positie en grootte aan te passen."
+
+#. campo: selecione_imagem_apagar
+msgid "Select an image to delete."
+msgstr "Selecteer een afbeelding om te verwijderen."
+
+#. campo: abra_pdf_primeiro
+msgid "Open a PDF first."
+msgstr "Open eerst een PDF."
+
+#. campo: pdf_nao_permite_alteracao
+msgid "This PDF does not allow this change."
+msgstr "Deze PDF staat deze wijziging niet toe."
+
+#. campo: detectando_pagina
+msgid "Loading the page…"
+msgstr "Pagina laden…"
+
+#. campo: salvando_copia
+msgid "Saving the copy…"
+msgstr "Kopie wordt opgeslagen…"
+
+#. campo: copia_salva
+msgid "Copy saved."
+msgstr "Kopie opgeslagen."
+
+#. campo: grupo_meus_dados
+msgid "My details"
+msgstr "Mijn gegevens"
+
+#. campo: grupo_padroes
+msgid "Defaults"
+msgstr "Standaardwaarden"
+
+#. campo: grupo_programa
+msgid "Program"
+msgstr "Programma"
+
+#. campo: fonte_padrao_rotulo
+msgctxt "fonte_padrao_rotulo"
+msgid "Font"
+msgstr "Lettertype"
+
+#. campo: tamanho_padrao_rotulo
+msgid "Size"
+msgstr "Grootte"
+
+#. campo: cor_padrao_rotulo
+msgid "Color"
+msgstr "Kleur"
+
+#. campo: nome_guardado
+msgid "Name"
+msgstr "Naam"
+
+#. campo: endereco_guardado
+msgid "Address"
+msgstr "Adres"
+
+#. campo: telefone_guardado
+msgid "Phone"
+msgstr "Telefoon"
+
+#. campo: cidade_guardada
+msgid "City"
+msgstr "Stad"
+
+#. campo: imagem_assinatura
+msgid "Signature image"
+msgstr "Handtekeningafbeelding"
+
+#. campo: formato_data
+msgid "Date format"
+msgstr "Datumformaat"
+
+#. campo: pasta_copias
+msgid "Folder for copies"
+msgstr "Map voor kopieën"
+
+#. campo: barra_formatacao
+msgid "Formatting bar"
+msgstr "Opmaakbalk"
+
+#. campo: barra_so_texto
+msgid "Only appears on text"
+msgstr "Verschijnt alleen bij tekst"
+
+#. campo: barra_fixa
+msgid "Fixed at the top"
+msgstr "Vast bovenaan"
+
+#. campo: nota_config
+msgid "The signature can be a photo on a white background."
+msgstr "De handtekening mag een foto met witte achtergrond zijn."
+
+#. campo: salvar_configuracoes
+msgid "Save settings"
+msgstr "Instellingen opslaan"
+
+#. campo: configuracoes_salvas
+msgid "Settings saved."
+msgstr "Instellingen opgeslagen."
+
+#. campo: erro_salvar_config
+msgid "Could not save the settings: {erro}"
+msgstr "Instellingen konden niet worden opgeslagen: {erro}"
+
+#. campo: idioma
+msgid "Language"
+msgstr "Taal"
+
+#. campo: idioma_automatico
+msgid "Automatic (system)"
+msgstr "Automatisch (systeem)"
+
+#. campo: nao_consegui_abrir_pdf
+msgid "Could not open the PDF: {mensagem}"
+msgstr "PDF kon niet worden geopend: {mensagem}"
+
+#. campo: nao_consegui_ler_imagem
+msgid "Could not read the image: {erro}"
+msgstr "Afbeelding kon niet worden gelezen: {erro}"
+
+#. campo: copia_nao_original
+msgid "The copy cannot be the original itself."
+msgstr "De kopie mag niet het origineel zelf zijn."
+
+#. campo: nao_consegui_abrir_original
+msgid "Could not open the original PDF: {erro}"
+msgstr "Originele PDF kon niet worden geopend: {erro}"
+
+#. campo: nao_consegui_salvar_copia
+msgid "Could not save the copy: {erro}"
+msgstr "Kopie kon niet worden opgeslagen: {erro}"
+
+#. campo: erro_gerar_copia
+msgid "Error generating the copy: {erro}"
+msgstr "Fout bij het maken van de kopie: {erro}"
+
+#. campo: pagina_ilegivell
+msgid "Unreadable PDF page."
+msgstr "PDF-pagina onleesbaar."
+
+#. campo: pdf_sem_catalogo
+msgid "PDF has no catalog."
+msgstr "PDF zonder catalogus."
+
+#. campo: pdf_sem_paginas
+msgid "PDF has no page list."
+msgstr "PDF zonder paginalijst."
+
+#. campo: lista_paginas_ilegivell
+msgid "Unreadable page list."
+msgstr "Paginalijst onleesbaar."
+
+#. campo: pdf_sem_permissao
+msgid "{nome} — {paginas} pages. This PDF does not allow filling in or editing."
+msgstr "{nome} — {paginas} pagina’s. Deze PDF staat invullen of bewerken niet toe."
+
+#. campo: pdf_aberto
+msgid "{nome} — {paginas} pages."
+msgstr "{nome} — {paginas} pagina’s."
+
+#. campo: campo
+msgid "Field"
+msgstr "Veld"
+
+#. campo: data_rotulo
+msgid "Date"
+msgstr "Datum"
+
+#. campo: sufixo_copia
+msgid "-copy"
+msgstr "-kopie"
+
+#. campo: formato_data_dica
+msgid "Use dd (day), mm (month) and yyyy (year). E.g. mm/dd/yyyy"
+msgstr "Gebruik dd (dag), mm (maand) en jjjj (jaar). Bijv. dd-mm-jjjj"
+
+#. campo: alteracoes_nao_salvas_titulo
+msgid "Unsaved changes"
+msgstr "Niet-opgeslagen wijzigingen"
+
+#. campo: alteracoes_nao_salvas_texto
+msgid "Leaving now loses your changes."
+msgstr "Nu weggaan verliest de wijzigingen."
+
+#. campo: sair_sem_salvar
+msgid "Leave without saving"
+msgstr "Weggaan zonder opslaan"
+
+#. campo: continuar_editando
+msgid "Keep editing"
+msgstr "Doorgaan met bewerken"
+
+#. campo: abrir_outro_sem_salvar
+msgid "Open another without saving"
+msgstr "Ander openen zonder opslaan"
+
+#. campo: pdf_senha_titulo
+msgid "Password-protected PDF"
+msgstr "PDF met wachtwoord"
+
+#. campo: pdf_senha_texto
+msgid "This PDF asks for a password to open. Enter its password:"
+msgstr "Deze PDF vraagt een wachtwoord om te openen. Voer het wachtwoord in:"
+
+#. campo: senha
+msgid "Password"
+msgstr "Wachtwoord"
+
+#. campo: pdf_cifrado
+msgid "This PDF is password-protected; to save a copy, open it with its password."
+msgstr "Deze PDF is beveiligd met een wachtwoord; open hem met dat wachtwoord om een kopie op te slaan."
+
+#. campo: assinatura_digital_aviso
+msgid "Warning: the copy does not keep a valid digital signature."
+msgstr "Let op: de kopie behoudt geen geldige digitale handtekening."
+
+#. campo: estouro_grande_demais
+msgid "The text grew too much and would generate endless pages; shorten it and try again."
+msgstr "De tekst is te veel gegroeid en zou eindeloos pagina's maken; maak hem korter en probeer opnieuw."
+
+#. campo: protecao_titulo
+msgid "PDF protection"
+msgstr "PDF-beveiliging"
+
+#. campo: protecao_texto
+msgid "This PDF is password-protected. How should the copy be saved?"
+msgstr "Deze PDF is beveiligd met een wachtwoord. Hoe moet de kopie worden opgeslagen?"
+
+#. campo: protecao_recifrar
+msgid "With the same password and permissions"
+msgstr "Met hetzelfde wachtwoord en dezelfde rechten"
+
+#. campo: protecao_sem_senha
+msgid "Without a password"
+msgstr "Zonder wachtwoord"
+
+#. campo: copia_recifrada
+msgid "Copy saved with the same password."
+msgstr "Kopie opgeslagen met hetzelfde wachtwoord."
+
+#. campo: copia_sem_senha
+msgid "Copy saved without a password."
+msgstr "Kopie opgeslagen zonder wachtwoord."
+
+#. campo: sem_senha_exige_dono
+msgid "Removing the password requires the PDF owner password."
+msgstr "Om het wachtwoord te verwijderen is het eigenaarswachtwoord van de PDF nodig."
+
+#. campo: senha_incorreta
+msgid "Wrong password for this PDF. Check it and try again."
+msgstr "Verkeerd wachtwoord voor deze PDF. Controleer het en probeer opnieuw."
+
+#. campo: senha_necessaria_salvar
+msgid "This PDF is password-protected: to save a copy, open it with its password first."
+msgstr "Deze PDF is beveiligd met een wachtwoord: open hem eerst met dat wachtwoord om een kopie op te slaan."
+
+#. campo: protecao_nao_suportada
+msgid "I cannot save a copy of a PDF with this protection."
+msgstr "Ik kan geen kopie opslaan van een PDF met deze beveiliging."
+
+#. campo: caractere_sem_fonte
+msgid "Warning: some character came out as a missing-glyph symbol."
+msgstr "Let op: een teken is als ontbrekend symbool verschenen."
+
+#. campo: fonte_restrita
+msgid "Warning: the font could not be used in the copy."
+msgstr "Let op: het lettertype kon niet in de kopie worden gebruikt."
+

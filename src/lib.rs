@@ -1,0 +1,25 @@
+//! Núcleo do BigPDFEditor, sem interface.
+//!
+//! Tudo que dá pra testar sem tela mora aqui: modelo, quebra de texto,
+//! histórico, configurações, detecção de campos e a escrita da cópia.
+//! A interface GTK fica no binário (`src/ui/`).
+
+pub mod assinatura;
+pub mod cifrado;
+pub mod config;
+pub mod conteudo;
+pub mod copia_desenho;
+pub mod data;
+pub mod deteccao;
+pub mod deteccao_pdf;
+pub mod fonte;
+pub mod fonte_sistema;
+pub mod historico;
+pub mod idioma;
+pub mod imagem_inline;
+pub mod modelo;
+pub mod pdf_copia;
+pub mod pdf_teste;
+pub mod reflow;
+pub mod subset_fonte;
+pub mod texto_mundial;

@@ -1,0 +1,142 @@
+//! Ícones Tabler (outline, MIT — ver THIRD-PARTY-LICENSES.md),
+//! embutidos no binário. Só os necessários, carregados uma vez e
+//! reutilizados; a cor segue o tema trocando `currentColor`.
+
+use gtk4::gdk_pixbuf::Pixbuf;
+use gtk4::prelude::*;
+use std::cell::RefCell;
+use std::collections::HashMap;
+
+macro_rules! icone {
+    ($nome:literal) => {
+        (
+            $nome,
+            include_str!(concat!("../../assets/icons/", $nome, ".svg")),
+        )
+    };
+}
+
+const ICONES: &[(&str, &str)] = &[
+    icone!("folder-open"),
+    icone!("file-upload"),
+    icone!("copy-plus"),
+    icone!("arrow-back-up"),
+    icone!("arrow-forward-up"),
+    icone!("forms"),
+    icone!("pencil"),
+    icone!("calendar"),
+    icone!("signature"),
+    icone!("x"),
+    icone!("bold"),
+    icone!("italic"),
+    icone!("underline"),
+    icone!("align-left"),
+    icone!("align-center"),
+    icone!("align-right"),
+    icone!("align-left-justified"),
+    icone!("photo"),
+    icone!("settings"),
+    icone!("zoom-in"),
+    icone!("zoom-out"),
+    icone!("chevron-left"),
+    icone!("chevron-right"),
+    icone!("typography"),
+    icone!("palette"),
+    icone!("file-text"),
+];
+
+thread_local! {
+    static CACHE: RefCell<HashMap<(String, bool), Pixbuf>> = RefCell::new(HashMap::new());
+}
+
+fn tema_escuro() -> bool {
+    libadwaita::StyleManager::default().is_dark()
+}
+
+fn pixbuf_icone(nome: &str) -> Pixbuf {
+    let escuro = tema_escuro();
+    CACHE.with(|cache| {
+        let mut cache = cache.borrow_mut();
+        if let Some(p) = cache.get(&(nome.to_string(), escuro)) {
+            return p.clone();
+        }
+        let svg = ICONES
+            .iter()
+            .find(|(n, _)| *n == nome)
+            .map(|(_, s)| *s)
+            .unwrap_or("");
+        let cor = if escuro { "#f6f5f4" } else { "#2e3436" };
+        let svg = svg.replace("currentColor", cor);
+        // Sem librsvg o app não pode cair: ícone vira espaço vazio
+        // e os botões continuam usáveis pela dica.
+        let pixbuf = gtk4::gdk_pixbuf::PixbufLoader::with_type("svg")
+            .ok()
+            .and_then(|carregador| {
+                carregador.set_size(128, 128);
+                let _ = carregador.write(svg.as_bytes());
+                let _ = carregador.close();
+                carregador.pixbuf()
+            })
+            .unwrap_or_else(|| {
+                gtk4::gdk_pixbuf::Pixbuf::new(gtk4::gdk_pixbuf::Colorspace::Rgb, true, 8, 1, 1)
+                    .expect("pixbuf mínimo")
+            });
+        cache.insert((nome.to_string(), escuro), pixbuf.clone());
+        pixbuf
+    })
+}
+
+/// Imagem do ícone na cor do tema, tamanho em pixels.
+pub fn imagem(nome: &str, tamanho: i32) -> gtk4::Image {
+    let pixbuf = pixbuf_icone(nome);
+    let imagem = gtk4::Image::from_pixbuf(Some(&pixbuf));
+    imagem.set_pixel_size(tamanho);
+    // Nome guardado pra trocar a cor quando o tema muda com o app aberto.
+    imagem.set_widget_name(&format!("icone:{nome}:{tamanho}"));
+    imagem
+}
+
+/// Ícone do aplicativo (o que o Elton mandou), embutido pra
+/// tela vazia mostrar a cara do app sem depender de instalado.
+pub fn textura_app() -> gtk4::gdk::Texture {
+    let svg = include_str!("../../data/icons/hicolor/scalable/apps/br.bigpdfeditor.Editor.svg");
+    let pixbuf = gtk4::gdk_pixbuf::PixbufLoader::with_type("svg")
+        .ok()
+        .and_then(|carregador| {
+            carregador.set_size(256, 256);
+            let _ = carregador.write(svg.as_bytes());
+            let _ = carregador.close();
+            carregador.pixbuf()
+        })
+        .unwrap_or_else(|| pixbuf_icone("file-text"));
+    gtk4::gdk::Texture::for_pixbuf(&pixbuf)
+}
+
+/// Botão só com ícone e dica (já traduzida por quem chama).
+pub fn botao(nome: &str, dica: &str) -> gtk4::Button {
+    let botao = gtk4::Button::new();
+    botao.set_child(Some(&imagem(nome, 18)));
+    botao.set_tooltip_text(Some(dica));
+    botao.add_css_class("flat");
+    botao
+}
+
+/// Recarrega os ícones de uma árvore de widgets na cor do tema
+/// atual (troca claro/escuro com o app aberto).
+pub fn atualizar_tema(raiz: &gtk4::Widget) {
+    if let Some(imagem) = raiz.downcast_ref::<gtk4::Image>() {
+        let nome = imagem.widget_name();
+        if let Some(resto) = nome.strip_prefix("icone:") {
+            if let Some((icone, tamanho)) = resto.rsplit_once(':') {
+                let tamanho: i32 = tamanho.parse().unwrap_or(18);
+                imagem.set_from_pixbuf(Some(&pixbuf_icone(icone)));
+                imagem.set_pixel_size(tamanho);
+            }
+        }
+    }
+    let mut filho = raiz.first_child();
+    while let Some(atual) = filho {
+        atualizar_tema(&atual);
+        filho = atual.next_sibling();
+    }
+}
