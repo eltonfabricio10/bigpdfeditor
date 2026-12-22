@@ -1726,10 +1726,35 @@ pub(super) fn focar_selecao(app: &Compartilhado, widgets: &Tela) {
     });
 }
 
+/// Barra só aparece onde há o que formatar: sem documento,
+/// nunca (nem fixa na tela vazia); flutuante, só com campo ou
+/// parágrafo ativo e na tela — rolou pra longe do campo, ela
+/// some em vez de ficar grudada no topo, no vazio.
+/// `ponto` é (x, y, altura) da seleção já em coordenada visual.
+fn barra_visivel(
+    jeito: JeitoBarra,
+    tem_documento: bool,
+    ponto: Option<(f64, f64, f64)>,
+    altura_janela: f64,
+) -> bool {
+    if !tem_documento {
+        return false;
+    }
+    match jeito {
+        JeitoBarra::FixaNoTopo => true,
+        JeitoBarra::SoNoTexto => match ponto {
+            Some((_, y, altura)) => {
+                altura_janela <= 0.0 || (y + altura >= 0.0 && y <= altura_janela)
+            }
+            None => false,
+        },
+    }
+}
+
 /// Uma barra só: ou fixa no topo, ou flutuando perto do texto.
 fn posicionar_barra(app: &Compartilhado, widgets: &Tela) {
     // Fotografia e solta o borrow antes de mexer em widget.
-    let (jeito, ponto) = {
+    let (jeito, tem_documento, ponto) = {
         let a = app.borrow();
         let area_selecao = match a.selecao {
             Selecao::Campo(i) => a.estado.campos.get(i).map(|c| {
@@ -1749,11 +1774,20 @@ fn posicionar_barra(app: &Compartilhado, widgets: &Tela) {
             _ => None,
         };
         let ponto = area_selecao.map(|(pagina, area)| {
-            let (x, y, _, _) = para_tela(&a, pagina, area);
-            (x, y)
+            let (x, y, _, altura) = para_tela(&a, pagina, area);
+            (x, y, altura)
         });
-        (a.config.jeito_barra, ponto)
+        (a.config.jeito_barra, a.documento.is_some(), ponto)
     };
+    // Ponto em coordenada visual (folha centrada + rolagem).
+    let (ox, oy) = origem_visual(widgets);
+    let ponto = ponto.map(|(x, y, altura)| (x + ox, y + oy, altura));
+    let visivel = barra_visivel(
+        jeito,
+        tem_documento,
+        ponto,
+        widgets.sobreposicao.height() as f64,
+    );
     let caixa = &widgets.barra.caixa;
     // Só muda de pai quando o lugar muda: desparentar/reparentar a
     // cada atualização (rolagem!) derruba a alocação da barra.
@@ -1770,7 +1804,9 @@ fn posicionar_barra(app: &Compartilhado, widgets: &Tela) {
             caixa.set_valign(gtk4::Align::Center);
             caixa.set_margin_start(6);
             caixa.set_margin_top(4);
-            caixa.set_visible(true);
+            // Sem documento, não mostra: tela vazia é só a tela
+            // vazia. Abriu um PDF, a fixa aparece no topo.
+            caixa.set_visible(visivel);
         }
         JeitoBarra::SoNoTexto => {
             if pai_atual.as_ref() != Some(widgets.sobreposicao.upcast_ref::<gtk4::Widget>()) {
@@ -1782,11 +1818,7 @@ fn posicionar_barra(app: &Compartilhado, widgets: &Tela) {
             caixa.set_halign(gtk4::Align::Start);
             caixa.set_valign(gtk4::Align::Start);
             match ponto {
-                Some((x, y)) => {
-                    // Origem visual da folha: já conta a folha
-                    // centrada na janela e a rolagem atual.
-                    let (ox, oy) = origem_visual(widgets);
-                    let (x, y) = (x + ox, y + oy);
+                Some((x, y, _)) => {
                     let largura_barra = caixa.width().max(520) as f64;
                     let limite_x =
                         (widgets.sobreposicao.width() as f64 - largura_barra - 4.0).max(4.0);
@@ -1798,7 +1830,7 @@ fn posicionar_barra(app: &Compartilhado, widgets: &Tela) {
                     } else {
                         topo
                     } as i32);
-                    caixa.set_visible(true);
+                    caixa.set_visible(visivel);
                 }
                 None => caixa.set_visible(false),
             }
@@ -2289,7 +2321,43 @@ fn aplicar_barra(app: &Compartilhado, widgets: &Tela, acao: AcaoBarra) {
 
 #[cfg(test)]
 mod testes_zoom {
-    use super::{alocacao_editor, rolagem_ancorada};
+    use super::{alocacao_editor, barra_visivel, rolagem_ancorada, JeitoBarra};
+
+    #[test]
+    fn barra_nao_aparece_no_vazio() {
+        // Sem documento: nenhum jeito mostra (fixa na tela vazia
+        // era o defeito apontado no teste real).
+        assert!(!barra_visivel(JeitoBarra::FixaNoTopo, false, None, 800.0));
+        assert!(!barra_visivel(
+            JeitoBarra::SoNoTexto,
+            false,
+            Some((10.0, 10.0, 20.0)),
+            800.0
+        ));
+        // Com documento: fixa aparece; flutuante só com seleção.
+        assert!(barra_visivel(JeitoBarra::FixaNoTopo, true, None, 800.0));
+        assert!(!barra_visivel(JeitoBarra::SoNoTexto, true, None, 800.0));
+        assert!(barra_visivel(
+            JeitoBarra::SoNoTexto,
+            true,
+            Some((10.0, 100.0, 20.0)),
+            800.0
+        ));
+        // Rolou pra longe: seleção fora da tela, barra some em
+        // vez de grudar no topo sobre conteúdo sem relação.
+        assert!(!barra_visivel(
+            JeitoBarra::SoNoTexto,
+            true,
+            Some((10.0, -500.0, 20.0)),
+            800.0
+        ));
+        assert!(!barra_visivel(
+            JeitoBarra::SoNoTexto,
+            true,
+            Some((10.0, 900.0, 20.0)),
+            800.0
+        ));
+    }
 
     #[test]
     fn editor_fora_da_tela_sem_tamanho_negativo() {
