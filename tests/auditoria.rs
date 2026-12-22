@@ -107,6 +107,7 @@ fn muitas_paginas_salva_campo_na_ultima() {
         rotulo: "Nome".into(),
         area: Retangulo::new(150.0, 112.0, 389.0, 18.0),
         texto: "Pessoa Fictícia".into(),
+        texto_original: String::new(),
         formato: Formatacao::default(),
     });
     let copia = pasta.join("muitas-copia.pdf");
@@ -151,6 +152,7 @@ fn historico_longo_desfaz_e_refaz() {
             rotulo: format!("Campo {i}"),
             area: Retangulo::new(0.0, 0.0, 10.0, 10.0),
             texto: String::new(),
+            texto_original: String::new(),
             formato: Formatacao::default(),
         });
     }
@@ -226,6 +228,7 @@ fn pagina_rotacionada_salva_campo_no_lugar() {
         rotulo: "Nome".into(),
         area: Retangulo::new(150.0, 60.0, 300.0, 18.0),
         texto: "Pessoa Fictícia".into(),
+        texto_original: String::new(),
         formato: Formatacao::default(),
     });
     let copia = pasta.join("rotacionada-copia.pdf");
@@ -287,6 +290,11 @@ fn fluxo_ilegivell_nao_apaga_pagina_ao_editar() {
         texto: "texto editado".into(),
         formato: Formatacao::default(),
         formato_original: Formatacao::default(),
+        fonte_original: None,
+        fonte_recurso: None,
+        trechos: Vec::new(),
+        trechos_originais: Vec::new(),
+        deslocamento: (0.0, 0.0),
     });
     let copia = pasta.join("copia.pdf");
     assert!(pdf_copia::salvar_copia(&original, &copia, &estado).is_err());
@@ -303,6 +311,7 @@ fn reeditar_a_propria_copia_nao_colide_recurso() {
         rotulo: "Nome".into(),
         area: Retangulo::new(150.0, y, 389.0, 18.0),
         texto: texto.into(),
+        texto_original: String::new(),
         formato: Formatacao::default(),
     };
     let mut estado = Estado::default();
@@ -337,7 +346,15 @@ fn corrigir_letra_sem_mudar_linhas_nao_empurra_resto() {
             tamanho: 12.0,
             ..Formatacao::default()
         },
-        formato_original: Formatacao::default(),
+        formato_original: Formatacao {
+            tamanho: 12.0,
+            ..Formatacao::default()
+        },
+        fonte_original: None,
+        fonte_recurso: None,
+        trechos: Vec::new(),
+        trechos_originais: Vec::new(),
+        deslocamento: (0.0, 0.0),
     });
     let copia = pasta.join("copia.pdf");
     pdf_copia::salvar_copia(&original, &copia, &estado).unwrap();

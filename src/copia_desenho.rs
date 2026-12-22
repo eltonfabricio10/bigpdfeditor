@@ -55,6 +55,27 @@ impl Tela {
         self.op("f", vec![]);
         self.op("Q", vec![]);
     }
+    /// Sombra da imagem: retângulo cinza deslocado atrás dela.
+    pub(crate) fn sombra(&mut self, area: Retangulo, intensidade: f64) {
+        if intensidade <= 0.001 {
+            return;
+        }
+        let desloc = 4.0 + intensidade.clamp(0.0, 1.0) * 8.0;
+        let cinza = 1.0 - intensidade.clamp(0.0, 1.0) * 0.45;
+        self.op("q", vec![]);
+        self.op("rg", vec![real(cinza), real(cinza), real(cinza)]);
+        self.op(
+            "re",
+            vec![
+                real(area.x + desloc),
+                real(self.y_pdf(area.baixo() + desloc)),
+                real(area.largura),
+                real(area.altura),
+            ],
+        );
+        self.op("f", vec![]);
+        self.op("Q", vec![]);
+    }
     pub(crate) fn linha(
         &mut self,
         x1: f64,
@@ -273,19 +294,21 @@ impl Tela {
         self.op("EMC", vec![]);
         self.op("Q", vec![]);
     }
-    pub(crate) fn imagem(&mut self, nome: &str, area: Retangulo) {
+    /// Imagem colocada girada (90° por vez, sentido horário na
+    /// folha): a matriz cm gira o quadrado unitário dentro da
+    /// caixa envolvente `area`, sem recorte raster.
+    pub(crate) fn imagem_rotacionada(&mut self, nome: &str, area: Retangulo, rotacao: i64) {
+        let (w, h) = (area.largura, area.altura);
+        let topo = self.y_pdf(area.y);
+        let baixo = self.y_pdf(area.baixo());
+        let cm = match rotacao.rem_euclid(360) {
+            90 => [0.0, -h, w, 0.0, area.x, topo],
+            180 => [-w, 0.0, 0.0, -h, area.direita(), topo],
+            270 => [0.0, h, -w, 0.0, area.direita(), baixo],
+            _ => [w, 0.0, 0.0, h, area.x, baixo],
+        };
         self.op("q", vec![]);
-        self.op(
-            "cm",
-            vec![
-                real(area.largura),
-                real(0.0),
-                real(0.0),
-                real(area.altura),
-                real(area.x),
-                real(self.y_pdf(area.baixo())),
-            ],
-        );
+        self.op("cm", cm.iter().map(|v| real(*v)).collect());
         self.op("Do", vec![Object::Name(nome.as_bytes().to_vec())]);
         self.op("Q", vec![]);
     }
@@ -539,6 +562,30 @@ impl Fontes {
             }
         }
         self.padrao(doc, &bloco.formato)
+    }
+
+    /// Fonte pra trecho com estilo próprio: mesma família,
+    /// peso/itálico do trecho (original do PDF é a base; trecho
+    /// diferente usa equivalente embutida/padrão do estilo).
+    pub(crate) fn para_trecho(
+        &mut self,
+        doc: &mut Document,
+        bloco: &crate::modelo::Bloco,
+        formato: &Formatacao,
+    ) -> FontePronta {
+        let mut copia = bloco.clone();
+        copia.formato = *formato;
+        if let Some(pronta) = self.embutida(doc, formato) {
+            if pronta.codificador.cobre(&copia.texto) {
+                return pronta;
+            }
+        }
+        if let Some(pronta) = self.mundial(doc, formato) {
+            if pronta.codificador.cobre(&copia.texto) {
+                return pronta;
+            }
+        }
+        self.padrao(doc, formato)
     }
 
     /// Fonte pra campo preenchido: padrão quando cobre (leve);

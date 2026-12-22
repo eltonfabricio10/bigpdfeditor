@@ -54,6 +54,11 @@ fn vetorial_abaixo_desce_junto() {
         texto: format!("{} {} {}", paragrafo, paragrafo, paragrafo),
         formato: formato_bloco(),
         formato_original: formato_bloco(),
+        fonte_original: None,
+        fonte_recurso: None,
+        trechos: Vec::new(),
+        trechos_originais: Vec::new(),
+        deslocamento: (0.0, 0.0),
     });
     pdf_copia::salvar_copia(&original, &copia, &estado).unwrap();
 
@@ -106,6 +111,11 @@ fn vetorial_estoura_pra_pagina_nova_sem_duplicar() {
         texto: paragrafo.repeat(70),
         formato: formato_bloco(),
         formato_original: formato_bloco(),
+        fonte_original: None,
+        fonte_recurso: None,
+        trechos: Vec::new(),
+        trechos_originais: Vec::new(),
+        deslocamento: (0.0, 0.0),
     });
     let relatorio = pdf_copia::salvar_copia(&original, &copia, &estado).unwrap();
     assert!(relatorio.paginas_novas >= 1);
@@ -155,6 +165,11 @@ fn fonte_original_embutida_e_reutilizada() {
         texto: "Declaração refeita com coração, açúcar, informações, serviço e ação.".into(),
         formato,
         formato_original: formato,
+        fonte_original: None,
+        fonte_recurso: None,
+        trechos: Vec::new(),
+        trechos_originais: Vec::new(),
+        deslocamento: (0.0, 0.0),
     });
     let relatorio = pdf_copia::salvar_copia(&original, &copia, &estado).unwrap();
     assert!(
@@ -191,6 +206,11 @@ fn fonte_do_sistema_e_embutida_quando_precisa() {
         texto: "Declaro, com coração e açúcar, que as informações são verdadeiras.".into(),
         formato,
         formato_original: formato,
+        fonte_original: None,
+        fonte_recurso: None,
+        trechos: Vec::new(),
+        trechos_originais: Vec::new(),
+        deslocamento: (0.0, 0.0),
     });
     let relatorio = pdf_copia::salvar_copia(&original, &copia, &estado).unwrap();
     assert!(
@@ -393,6 +413,14 @@ fn imagem_original_move_pelo_objeto_sem_raster() {
         cobrir_original: None,
         substituir: false,
         apagada: false,
+        rotacao: 0,
+        brilho: 0.0,
+        contraste: 0.0,
+        saturacao: 1.0,
+        preto_branco: false,
+        transparencia: 0.0,
+        corte: None,
+        sombra: 0.0,
     });
     let relatorio = pdf_copia::salvar_copia(&original, &copia, &estado).unwrap();
     assert_eq!(relatorio.imagens_originais, 1);
@@ -435,6 +463,14 @@ fn imagem_original_apaga_e_substitui_pelo_objeto() {
         cobrir_original: None,
         substituir: false,
         apagada: true,
+        rotacao: 0,
+        brilho: 0.0,
+        contraste: 0.0,
+        saturacao: 1.0,
+        preto_branco: false,
+        transparencia: 0.0,
+        corte: None,
+        sombra: 0.0,
     });
     pdf_copia::salvar_copia(&original, &copia, &estado).unwrap();
     assert!(
@@ -457,6 +493,14 @@ fn imagem_original_apaga_e_substitui_pelo_objeto() {
         cobrir_original: None,
         substituir: true,
         apagada: false,
+        rotacao: 0,
+        brilho: 0.0,
+        contraste: 0.0,
+        saturacao: 1.0,
+        preto_branco: false,
+        transparencia: 0.0,
+        corte: None,
+        sombra: 0.0,
     });
     pdf_copia::salvar_copia(&original, &copia2, &estado).unwrap();
     let grupos = grupos_pagina(&copia2, 1);

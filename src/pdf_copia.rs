@@ -24,7 +24,7 @@ use crate::conteudo::{self, Grupo, Tipo};
 use crate::copia_desenho::{real, Fontes, LinhaDesenho, Tela};
 use crate::fonte::FontePronta;
 use crate::idioma::{preencher, Idioma, Textos};
-use crate::modelo::{Estado, Modo, Retangulo};
+use crate::modelo::{girar_retangulo, Estado, Modo, PaginaDoc, Retangulo};
 use crate::reflow;
 use lopdf::content::{Content, Operation};
 use lopdf::{Dictionary, Document, Object, ObjectId, Stream};
@@ -33,6 +33,10 @@ use std::path::Path;
 
 const MARGEM_BAIXO: f64 = 36.0;
 const MARGEM_TOPO_EXTRA: f64 = 36.0;
+
+/// Página em branco inserida: (índice final, ops, imagens).
+type PaginaBranca = (usize, ConteudoBranca);
+type ConteudoBranca = (Vec<Operation>, Vec<(String, ObjectId)>);
 
 #[derive(Debug, Default)]
 pub struct Relatorio {
@@ -205,6 +209,7 @@ pub fn salvar_copia_idioma(
 ) -> Result<Relatorio, String> {
     let modo = if estado.blocos.iter().any(|b| b.foi_editado())
         || estado.imagens.iter().any(|i| i.original.is_some())
+        || !estado.paginas.is_empty()
     {
         Modo::Editar
     } else {
@@ -269,7 +274,8 @@ pub fn salvar_copia_opcoes(
     if cifrado::eh_cifrado(&doc) {
         let protecao = cifrado::descriptografar(&mut doc, opcoes.senha.unwrap_or(""))?;
         let precisa_modificar = estado.blocos.iter().any(|b| b.foi_editado())
-            || estado.imagens.iter().any(|i| i.original.is_some());
+            || estado.imagens.iter().any(|i| i.original.is_some())
+            || estado.paginas_alteradas(doc.get_pages().len());
         protecao.conferir_permissao(opcoes.modo, precisa_modificar)?;
         if opcoes.protecao == EscolhaProtecao::SemSenha {
             protecao.conferir_remocao()?;
@@ -281,11 +287,43 @@ pub fn salvar_copia_opcoes(
     if total == 0 {
         return Err(ErroSalvar::Mensagem(textos.pagina_ilegivell.to_string()));
     }
+    // Páginas na ordem final (girar/apagar/inserir); vazio no
+    // estado = ordem original. Item aponta pra página final.
+    let finais: Vec<PaginaDoc> = if estado.paginas.is_empty() {
+        (0..total)
+            .map(|i| {
+                let id = paginas[&((i + 1) as u32)];
+                let caixa = conteudo::caixa_pagina(&doc, id);
+                let (w, h) = if caixa.rotacao == 90 || caixa.rotacao == 270 {
+                    (
+                        (caixa.crop.3 - caixa.crop.1).abs(),
+                        (caixa.crop.2 - caixa.crop.0).abs(),
+                    )
+                } else {
+                    (
+                        (caixa.crop.2 - caixa.crop.0).abs(),
+                        (caixa.crop.3 - caixa.crop.1).abs(),
+                    )
+                };
+                PaginaDoc::original(i, w, h)
+            })
+            .collect()
+    } else {
+        estado.paginas.clone()
+    };
+    if finais.is_empty()
+        || finais
+            .iter()
+            .any(|p| p.origem.map(|o| o >= total).unwrap_or(false))
+    {
+        return Err(ErroSalvar::Mensagem(textos.pagina_ilegivell.to_string()));
+    }
+    let total_final = finais.len();
     // Edição apontando pra página que não existe não some calada.
-    let fora = estado.campos.iter().any(|c| c.pagina >= total)
-        || estado.blocos.iter().any(|b| b.pagina >= total)
-        || estado.caixinhas.iter().any(|c| c.pagina >= total)
-        || estado.imagens.iter().any(|i| i.pagina >= total);
+    let fora = estado.campos.iter().any(|c| c.pagina >= total_final)
+        || estado.blocos.iter().any(|b| b.pagina >= total_final)
+        || estado.caixinhas.iter().any(|c| c.pagina >= total_final)
+        || estado.imagens.iter().any(|i| i.pagina >= total_final);
     if fora {
         return Err(ErroSalvar::Mensagem(textos.pagina_ilegivell.to_string()));
     }
@@ -303,44 +341,55 @@ pub fn salvar_copia_opcoes(
     // uma cópia do estado — página rotacionada/recortada desenha
     // no lugar certo, sem tocar no estado da interface.
     let mut estado_convertido = estado.clone();
-    for (numero, pagina_id) in &paginas {
-        let indice = (*numero - 1) as usize;
-        let caixa = conteudo::caixa_pagina(&doc, *pagina_id);
-        if caixa.rotacao == 0 && caixa.crop.0 == 0.0 && (caixa.media.1 - caixa.crop.3).abs() < 0.01
-        {
+    for (indice, pagina_doc) in finais.iter().enumerate() {
+        let Some(origem) = pagina_doc.origem else {
             continue;
-        }
+        };
+        let pagina_id = paginas[&((origem + 1) as u32)];
+        let caixa = conteudo::caixa_pagina(&doc, pagina_id);
+        // Desfaz o giro extra da página: item volta pra
+        // orientação exibida original, depois pro conteúdo.
+        let desfazer = |area: Retangulo| {
+            let area = girar_retangulo(
+                area,
+                pagina_doc.largura,
+                pagina_doc.altura,
+                -pagina_doc.rotacao,
+            );
+            caixa.para_conteudo(area)
+        };
         for campo in estado_convertido
             .campos
             .iter_mut()
             .filter(|c| c.pagina == indice)
         {
-            campo.area = caixa.para_conteudo(campo.area);
+            campo.area = desfazer(campo.area);
         }
         for bloco in estado_convertido
             .blocos
             .iter_mut()
             .filter(|b| b.pagina == indice)
         {
-            bloco.area = caixa.para_conteudo(bloco.area);
+            bloco.area = desfazer(bloco.area);
         }
         for caixinha in estado_convertido
             .caixinhas
             .iter_mut()
             .filter(|c| c.pagina == indice)
         {
-            caixinha.area = caixa.para_conteudo(caixinha.area);
+            caixinha.area = desfazer(caixinha.area);
         }
         for imagem in estado_convertido
             .imagens
             .iter_mut()
             .filter(|i| i.pagina == indice)
         {
-            imagem.area = caixa.para_conteudo(imagem.area);
-            imagem.cobrir_original = imagem.cobrir_original.map(|a| caixa.para_conteudo(a));
+            imagem.area = desfazer(imagem.area);
+            imagem.cobrir_original = imagem.cobrir_original.map(desfazer);
             if let Some(original) = &mut imagem.original {
-                original.area = caixa.para_conteudo(original.area);
+                original.area = desfazer(original.area);
             }
+            imagem.rotacao -= pagina_doc.rotacao + caixa.rotacao;
         }
     }
     let estado = &estado_convertido;
@@ -390,22 +439,30 @@ pub fn salvar_copia_opcoes(
     }
     let mut fontes = Fontes::new(estado, nomes_ocupados.clone());
     let mut extras: Vec<PaginaExtra> = Vec::new();
+    // Conteúdo desenhado sobre página em branco inserida:
+    // (índice final, ops, imagens registradas).
+    let mut brancas: Vec<PaginaBranca> = Vec::new();
     // Fluxos de conteúdo antigos das páginas reconstruídas: saem
     // do arquivo se ninguém mais apontar pra eles (senão os bytes
     // da página antiga — imagem inline apagada, por exemplo —
     // ficam órfãos na cópia).
     let mut fluxos_antigos: Vec<ObjectId> = Vec::new();
 
-    for indice in 0..total {
+    for (indice, pagina_doc) in finais.iter().enumerate() {
         if let Some(progresso) = &opcoes.progresso {
-            progresso(indice, total);
+            progresso(indice, total_final);
         }
-        let numero = (indice + 1) as u32;
-        let Some(&pagina_id) = paginas.get(&numero) else {
-            continue;
+        let pagina_id_opt = pagina_doc
+            .origem
+            .and_then(|origem| paginas.get(&((origem + 1) as u32)).copied());
+        let (largura_pag, altura_pag) = match pagina_id_opt {
+            Some(pagina_id) => conteudo::tamanho_pagina(&doc, pagina_id),
+            None => (pagina_doc.largura, pagina_doc.altura),
         };
-        let (largura_pag, altura_pag) = conteudo::tamanho_pagina(&doc, pagina_id);
-        let mut recursos = conteudo::recursos_pagina(&doc, pagina_id);
+        let mut recursos = match pagina_id_opt {
+            Some(pagina_id) => conteudo::recursos_pagina(&doc, pagina_id),
+            None => Dictionary::new(),
+        };
         let mut nomes_imagens: Vec<(String, ObjectId)> = Vec::new();
 
         let blocos_pagina: Vec<(usize, &crate::modelo::Bloco)> = estado
@@ -431,8 +488,11 @@ pub fn salvar_copia_opcoes(
         // Grupos do desenho original (parse uma vez por página mexida).
         let grupos = if reconstruir {
             // Fluxo ilegível: aborta sem apagar a página calado.
-            conteudo::grupos_da_pagina_resultado(&doc, pagina_id)
-                .map_err(|_| textos.pagina_ilegivell.to_string())?
+            match pagina_id_opt {
+                Some(pagina_id) => conteudo::grupos_da_pagina_resultado(&doc, pagina_id)
+                    .map_err(|_| textos.pagina_ilegivell.to_string())?,
+                None => Vec::new(),
+            }
         } else {
             Vec::new()
         };
@@ -517,7 +577,9 @@ pub fn salvar_copia_opcoes(
         struct Editado {
             indice: usize,
             fonte: FontePronta,
-            linhas: Vec<String>,
+            /// Fontes dos trechos com estilo próprio.
+            fontes_trechos: Vec<((bool, bool), FontePronta)>,
+            linhas: Vec<reflow::LinhaQuebrada>,
             delta: f64,
         }
         let mut editado_info: Vec<Editado> = Vec::new();
@@ -528,22 +590,39 @@ pub fn salvar_copia_opcoes(
                 .find(|g| g.tipo == Tipo::Texto && dentro(g, &bloco.area))
                 .and_then(|g| g.recurso.clone());
             let fonte = fontes.para_bloco(&mut doc, &recursos, recurso_original.as_deref(), bloco);
-            let linhas =
-                reflow::quebrar_medido(&bloco.texto, bloco.area.largura, &bloco.formato, &|t| {
-                    fonte.largura(t, &bloco.formato)
-                });
-            // Delta pela diferença de linhas: corrigir uma letra
-            // sem mudar o nº de linhas não empurra o resto.
+            let linhas = reflow::quebrar_paragrafo_medido(
+                &bloco.texto,
+                bloco.area.largura,
+                &bloco.formato,
+                &|t| fonte.largura(t, &bloco.formato),
+            );
+            // Delta: altura nova (linhas × espaçamento escolhido)
+            // menos altura original (linhas originais × simples).
+            // Corrigir uma letra sem mudar linhas/espaçamento não
+            // empurra; espaçamento maior empurra mesmo sem linha nova.
             let altura_linha = bloco.formato.altura_linha();
-            let linhas_originais = (bloco.area.altura / altura_linha).round().max(1.0);
+            let altura_original = bloco.formato_original.altura_linha_simples();
+            let linhas_originais = (bloco.area.altura / altura_original).round().max(1.0);
             let delta = if bloco.texto.trim().is_empty() {
                 -bloco.area.altura
             } else {
-                (linhas.len() as f64 - linhas_originais) * altura_linha
+                linhas.len() as f64 * altura_linha - linhas_originais * altura_original
             };
+            let mut fontes_trechos: Vec<((bool, bool), FontePronta)> = Vec::new();
+            for trecho in &bloco.trechos {
+                let chave = (trecho.negrito, trecho.italico);
+                if !fontes_trechos.iter().any(|(c, _)| *c == chave) {
+                    let mut formato = bloco.formato;
+                    formato.negrito = trecho.negrito;
+                    formato.italico = trecho.italico;
+                    let pronta = fontes.para_trecho(&mut doc, bloco, &formato);
+                    fontes_trechos.push((chave, pronta));
+                }
+            }
             editado_info.push(Editado {
                 indice: i,
                 fonte,
+                fontes_trechos,
                 linhas,
                 delta,
             });
@@ -576,34 +655,68 @@ pub fn salvar_copia_opcoes(
             let altura_linha = bloco.formato.altura_linha();
             let mut base = Tela::new(altura_pag);
             for (n, linha) in info.linhas.iter().enumerate() {
-                let y = bloco.area.y + desloc + n as f64 * altura_linha;
+                let y = bloco.area.y + bloco.deslocamento.1 + desloc + n as f64 * altura_linha;
                 let (pagina_extra, y_destino) = destino_item(y, altura_linha, altura_pag);
                 let ultima = n + 1 == info.linhas.len();
-                if pagina_extra == 0 {
-                    base.texto(&LinhaDesenho {
-                        x: bloco.area.x,
-                        y_topo: y_destino,
-                        largura: bloco.area.largura,
-                        linha,
-                        formato: &bloco.formato,
-                        fonte: &info.fonte,
-                        ultima,
-                    });
+                let recuo = if linha.primeira {
+                    bloco
+                        .formato
+                        .recuo_primeira_linha
+                        .clamp(0.0, (bloco.area.largura * 0.8).max(0.0))
                 } else {
-                    let mut t = Tela::new(altura_pag);
-                    t.texto(&LinhaDesenho {
-                        x: bloco.area.x,
+                    0.0
+                };
+                // Segmentos de estilo: negrito/itálico do meio
+                // continua na cópia, cada um com sua fonte.
+                let segmentos = crate::modelo::segmentos_linha(
+                    &linha.texto,
+                    linha.inicio,
+                    &bloco.trechos,
+                    &bloco.formato,
+                );
+                let largura_total: f64 = segmentos
+                    .iter()
+                    .map(|(texto, formato, _)| info.fonte.largura(texto, formato))
+                    .sum();
+                let dx = match bloco.formato.alinhamento {
+                    crate::modelo::Alinhamento::Centro => {
+                        ((bloco.area.largura - recuo - largura_total) / 2.0).max(0.0)
+                    }
+                    crate::modelo::Alinhamento::Direita => {
+                        (bloco.area.largura - recuo - largura_total).max(0.0)
+                    }
+                    _ => 0.0,
+                };
+                let mut desloc_x = 0.0;
+                for (texto, formato, _) in &segmentos {
+                    let fonte_segmento = info
+                        .fontes_trechos
+                        .iter()
+                        .find(|(chave, _)| *chave == (formato.negrito, formato.italico))
+                        .map(|(_, f)| f)
+                        .unwrap_or(&info.fonte);
+                    let mut formato_desenho = *formato;
+                    formato_desenho.alinhamento = crate::modelo::Alinhamento::Esquerda;
+                    let desenho = LinhaDesenho {
+                        x: bloco.area.x + bloco.deslocamento.0 + recuo + dx + desloc_x,
                         y_topo: y_destino,
-                        largura: bloco.area.largura,
-                        linha,
-                        formato: &bloco.formato,
-                        fonte: &info.fonte,
+                        largura: bloco.area.largura - recuo - dx - desloc_x,
+                        linha: texto,
+                        formato: &formato_desenho,
+                        fonte: fonte_segmento,
                         ultima,
-                    });
-                    itens_extra
-                        .entry(pagina_extra)
-                        .or_default()
-                        .push((y, t.ops));
+                    };
+                    if pagina_extra == 0 {
+                        base.texto(&desenho);
+                    } else {
+                        let mut t = Tela::new(altura_pag);
+                        t.texto(&desenho);
+                        itens_extra
+                            .entry(pagina_extra)
+                            .or_default()
+                            .push((y, t.ops));
+                    }
+                    desloc_x += fonte_segmento.largura(texto, formato);
                 }
             }
             base.ops
@@ -618,6 +731,9 @@ pub fn salvar_copia_opcoes(
                 }
             }
             let mut imagens_tratadas: Vec<usize> = Vec::new();
+            // Imagem mexida é edição por cima da página: vai pro
+            // fim, depois do conteúdo original (linha não corta).
+            let mut ops_imagens_por_cima: Vec<Operation> = Vec::new();
 
             for grupo in &grupos {
                 // Grupo dentro de um bloco editado: sai (será redesenhado).
@@ -670,11 +786,18 @@ pub fn salvar_copia_opcoes(
                                 || (alvo.y - area_original.y).abs() > 0.5
                                 || (alvo.largura - area_original.largura).abs() > 0.5
                                 || (alvo.altura - area_original.altura).abs() > 0.5
+                                || ((imagem.rotacao % 360) + 360) % 360 != 0
                             {
-                                ops = transformar_ops(ops, area_original, alvo, altura_pag);
+                                ops = transformar_ops(
+                                    ops,
+                                    area_original,
+                                    alvo,
+                                    altura_pag,
+                                    imagem.rotacao,
+                                );
                             }
                         }
-                        ops_base.extend(ops);
+                        ops_imagens_por_cima.extend(ops);
                         continue;
                     }
                 }
@@ -702,6 +825,7 @@ pub fn salvar_copia_opcoes(
                         .push((y_deslocado, grupo.ops_deslocadas(dy)));
                 }
             }
+            ops_base.extend(ops_imagens_por_cima);
             // Bloco editado sem grupo correspondente (ex. texto não
             // detectado no fluxo): cobre e redesenha por cima.
             for info in &editado_info {
@@ -734,11 +858,12 @@ pub fn salvar_copia_opcoes(
                     );
                     if let Some(id) = adicionar_imagem(&mut doc, imagem) {
                         nomes_imagens.push((nome.clone(), id));
-                        tela.imagem(
+                        tela.imagem_rotacionada(
                             &nome,
                             imagem
                                 .area
                                 .deslocado(0.0, deslocamento_antes(imagem.area.y, None)),
+                            imagem.rotacao,
                         );
                     }
                 }
@@ -766,6 +891,23 @@ pub fn salvar_copia_opcoes(
                 }
             };
 
+        // Campo apagado/mudado que veio preenchido: cobre o
+        // valor original (sem fantasma na cópia).
+        for campo in estado.campos.iter().filter(|c| {
+            c.pagina == indice && c.texto != c.texto_original && !c.texto_original.is_empty()
+        }) {
+            let y = campo.area.y + desloc_overlay(campo.area.y);
+            let area = campo.area;
+            rotear(
+                y,
+                area.altura,
+                &|t: &mut Tela, y_destino: f64| {
+                    t.cobrir(Retangulo::new(area.x, y_destino, area.largura, area.altura));
+                },
+                &mut tela,
+                &mut itens_extra,
+            );
+        }
         // --- Preencher: campos ---
         for campo in estado
             .campos
@@ -817,21 +959,23 @@ pub fn salvar_copia_opcoes(
                 &|t: &mut Tela, y_destino: f64| {
                     let a = Retangulo::new(area.x, y_destino, area.largura, area.altura);
                     let cor = crate::modelo::Cor::AZUL_CANETA;
+                    let folga = (a.largura.min(a.altura) * 0.16).max(0.6);
+                    let espessura = (a.largura.min(a.altura) * 0.14).clamp(1.0, 2.2);
                     t.linha(
-                        a.x + 1.0,
-                        a.y + 1.0,
-                        a.direita() - 1.0,
-                        a.baixo() - 1.0,
+                        a.x + folga,
+                        a.y + folga,
+                        a.direita() - folga,
+                        a.baixo() - folga,
                         cor,
-                        1.6,
+                        espessura,
                     );
                     t.linha(
-                        a.x + 1.0,
-                        a.baixo() - 1.0,
-                        a.direita() - 1.0,
-                        a.y + 1.0,
+                        a.x + folga,
+                        a.baixo() - folga,
+                        a.direita() - folga,
+                        a.y + folga,
                         cor,
-                        1.6,
+                        espessura,
                     );
                 },
                 &mut tela,
@@ -857,15 +1001,16 @@ pub fn salvar_copia_opcoes(
             };
             nomes_imagens.push((nome.clone(), id));
             let area = imagem.area.deslocado(0.0, desloc_overlay(imagem.area.y));
+            let rotacao = imagem.rotacao;
+            let sombra = imagem.sombra;
             let y = area.y;
             rotear(
                 y,
                 area.altura,
                 &|t: &mut Tela, y_destino: f64| {
-                    t.imagem(
-                        &nome,
-                        Retangulo::new(area.x, y_destino, area.largura, area.altura),
-                    )
+                    let destino = Retangulo::new(area.x, y_destino, area.largura, area.altura);
+                    t.sombra(destino, sombra);
+                    t.imagem_rotacionada(&nome, destino, rotacao)
                 },
                 &mut tela,
                 &mut itens_extra,
@@ -889,49 +1034,67 @@ pub fn salvar_copia_opcoes(
                 ops,
                 largura: largura_pag,
                 altura: altura_pag,
-                caixa: conteudo::caixa_pagina(&doc, pagina_id),
+                caixa: match pagina_id_opt {
+                    Some(pagina_id) => conteudo::caixa_pagina(&doc, pagina_id),
+                    None => conteudo::CaixaPagina {
+                        media: (largura_pag, altura_pag),
+                        crop: (0.0, 0.0, largura_pag, altura_pag),
+                        rotacao: 0,
+                    },
+                },
                 recursos_base: recursos.clone(),
                 nomes_imagens: nomes_imagens.clone(),
             });
         }
 
-        if reconstruir {
-            // Anotações abaixo do bloco editado descem junto;
-            // widget de campo preenchido sai (o overlay já é o valor).
-            ajustar_anotacoes(
-                &mut doc,
-                pagina_id,
-                altura_pag,
-                &|y| deslocamento_antes(y, None),
-                estado,
-                indice,
-            );
-            ops_base.extend(tela.ops);
-            fluxos_antigos.extend(doc.get_page_contents(pagina_id));
-            substituir_conteudo(
-                &mut doc,
-                pagina_id,
-                &recursos,
-                ops_base,
-                &fontes,
-                &nomes_imagens,
-                textos,
-            )?;
-        } else if !tela.ops.is_empty() || !nomes_imagens.is_empty() {
-            anexar_conteudo(
-                &mut doc,
-                pagina_id,
-                &recursos,
-                tela.ops,
-                &fontes,
-                &nomes_imagens,
-                textos,
-            )?;
+        match pagina_id_opt {
+            Some(pagina_id) if reconstruir => {
+                // Anotações abaixo do bloco editado descem junto;
+                // widget de campo preenchido sai (o overlay já é o valor).
+                ajustar_anotacoes(
+                    &mut doc,
+                    pagina_id,
+                    altura_pag,
+                    &|y| deslocamento_antes(y, None),
+                    estado,
+                    indice,
+                );
+                ops_base.extend(tela.ops);
+                fluxos_antigos.extend(doc.get_page_contents(pagina_id));
+                substituir_conteudo(
+                    &mut doc,
+                    pagina_id,
+                    &recursos,
+                    ops_base,
+                    &fontes,
+                    &nomes_imagens,
+                    textos,
+                )?;
+            }
+            Some(pagina_id) if !tela.ops.is_empty() || !nomes_imagens.is_empty() => {
+                anexar_conteudo(
+                    &mut doc,
+                    pagina_id,
+                    &recursos,
+                    tela.ops,
+                    &fontes,
+                    &nomes_imagens,
+                    textos,
+                )?;
+            }
+            Some(_) => {}
+            None => {
+                if !tela.ops.is_empty() || !nomes_imagens.is_empty() {
+                    brancas.push((indice, (tela.ops, nomes_imagens)));
+                }
+            }
         }
     }
 
-    if !extras.is_empty() {
-        inserir_extras(&mut doc, &paginas, extras, &fontes, textos)?;
+    if !extras.is_empty() || estado.paginas_alteradas(total) {
+        montar_paginas(
+            &mut doc, &paginas, &finais, extras, brancas, &fontes, textos,
+        )?;
     }
     relatorio.fontes = fontes.descricoes.clone();
 
@@ -988,18 +1151,37 @@ fn transformar_ops(
     de: Retangulo,
     para: Retangulo,
     altura_pagina: f64,
+    rotacao: i64,
 ) -> Vec<Operation> {
-    let sx = para.largura / de.largura.max(0.01);
-    let sy = para.altura / de.altura.max(0.01);
-    let de_y_pdf = altura_pagina - de.baixo();
-    let para_y_pdf = altura_pagina - para.baixo();
-    let e = para.x - sx * de.x;
-    let f = para_y_pdf - sy * de_y_pdf;
+    // Cantos em coordenadas do PDF (y pra cima). A rotação é
+    // horária na folha: canto inferior-esquerdo da imagem vai
+    // pro superior-esquerdo da caixa girada, e assim por diante.
+    let de_bl = (de.x, altura_pagina - de.baixo());
+    let de_br = (de.direita(), altura_pagina - de.baixo());
+    let de_tl = (de.x, altura_pagina - de.y);
+    let para_tl = (para.x, altura_pagina - para.y);
+    let para_tr = (para.direita(), altura_pagina - para.y);
+    let para_br = (para.direita(), altura_pagina - para.baixo());
+    let para_bl = (para.x, altura_pagina - para.baixo());
+    let (alvo_bl, alvo_br, alvo_tl) = match rotacao.rem_euclid(360) {
+        90 => (para_tl, para_bl, para_tr),
+        180 => (para_tr, para_tl, para_br),
+        270 => (para_br, para_tr, para_bl),
+        _ => (para_bl, para_br, para_tl),
+    };
+    let a = (alvo_br.0 - alvo_bl.0) / de.largura.max(0.01);
+    let b = (alvo_br.1 - alvo_bl.1) / de.largura.max(0.01);
+    let c = (alvo_tl.0 - alvo_bl.0) / de.altura.max(0.01);
+    let d = (alvo_tl.1 - alvo_bl.1) / de.altura.max(0.01);
+    let e = alvo_bl.0 - a * de_bl.0 - c * de_bl.1;
+    let f = alvo_bl.1 - b * de_bl.0 - d * de_bl.1;
+    let _ = de_br;
+    let _ = de_tl;
     let mut novas = Vec::with_capacity(ops.len() + 3);
     novas.push(Operation::new("q", vec![]));
     novas.push(Operation::new(
         "cm",
-        vec![real(sx), real(0.0), real(0.0), real(sy), real(e), real(f)],
+        vec![real(a), real(b), real(c), real(d), real(e), real(f)],
     ));
     novas.extend(ops);
     novas.push(Operation::new("Q", vec![]));
@@ -1018,14 +1200,16 @@ fn nome_livre(ocupados: &mut std::collections::HashSet<String>, base: &str) -> S
 }
 
 fn adicionar_imagem(doc: &mut Document, imagem: &crate::modelo::Imagem) -> Option<ObjectId> {
-    let total = (imagem.largura_px as usize).checked_mul(imagem.altura_px as usize)?;
-    if total == 0 || imagem.rgba.len() < total.checked_mul(4)? {
+    // Ajustes/corte aplicados sem perda (Flate RGB + SMask).
+    let (largura_px, altura_px, rgba) = imagem.pixels_ajustados();
+    let total = (largura_px as usize).checked_mul(altura_px as usize)?;
+    if total == 0 || rgba.len() < total.checked_mul(4)? {
         return None;
     }
     let mut rgb = Vec::with_capacity(total * 3);
     let mut alfa = Vec::with_capacity(total);
     let mut tem_alfa = false;
-    for px in imagem.rgba.as_chunks::<4>().0 {
+    for px in rgba.as_chunks::<4>().0 {
         rgb.extend_from_slice(&px[..3]);
         alfa.push(px[3]);
         if px[3] < 250 {
@@ -1035,16 +1219,16 @@ fn adicionar_imagem(doc: &mut Document, imagem: &crate::modelo::Imagem) -> Optio
     let mut dict = Dictionary::new();
     dict.set("Type", Object::Name(b"XObject".to_vec()));
     dict.set("Subtype", Object::Name(b"Image".to_vec()));
-    dict.set("Width", Object::Integer(imagem.largura_px as i64));
-    dict.set("Height", Object::Integer(imagem.altura_px as i64));
+    dict.set("Width", Object::Integer(largura_px as i64));
+    dict.set("Height", Object::Integer(altura_px as i64));
     dict.set("ColorSpace", Object::Name(b"DeviceRGB".to_vec()));
     dict.set("BitsPerComponent", Object::Integer(8));
     if tem_alfa {
         let mut mascara = Dictionary::new();
         mascara.set("Type", Object::Name(b"XObject".to_vec()));
         mascara.set("Subtype", Object::Name(b"Image".to_vec()));
-        mascara.set("Width", Object::Integer(imagem.largura_px as i64));
-        mascara.set("Height", Object::Integer(imagem.altura_px as i64));
+        mascara.set("Width", Object::Integer(largura_px as i64));
+        mascara.set("Height", Object::Integer(altura_px as i64));
         mascara.set("ColorSpace", Object::Name(b"DeviceGray".to_vec()));
         mascara.set("BitsPerComponent", Object::Integer(8));
         let mut fluxo = Stream::new(mascara, alfa);
@@ -1159,10 +1343,16 @@ fn substituir_conteudo(
     Ok(())
 }
 
-fn inserir_extras(
+/// Monta a lista final de páginas: ordem do estado (girar =
+/// /Rotate somado, apagar = fora da lista, em branco = página
+/// nova do mesmo tamanho), com as páginas de estouro logo depois
+/// da página que estourou. Árvore achatada consistente.
+fn montar_paginas(
     doc: &mut Document,
     paginas: &BTreeMap<u32, ObjectId>,
+    finais: &[PaginaDoc],
     extras: Vec<PaginaExtra>,
+    brancas: Vec<PaginaBranca>,
     fontes: &Fontes,
     textos: &Textos,
 ) -> Result<(), String> {
@@ -1180,11 +1370,9 @@ fn inserir_extras(
         .and_then(|o| o.as_reference())
         .map_err(|_| textos.pdf_sem_paginas.to_string())?;
 
-    let mut novas_por_indice: BTreeMap<usize, Vec<ObjectId>> = BTreeMap::new();
+    let mut extras_por_indice: BTreeMap<usize, Vec<ObjectId>> = BTreeMap::new();
     for extra in extras {
         let fluxo_id = fluxo_de(doc, extra.ops, textos)?;
-        // Recursos originais da página (fontes/XObjects do conteúdo
-        // deslocado) + fontes novas registradas.
         let recursos = recursos_com(doc, &extra.recursos_base, fontes, &extra.nomes_imagens);
         let mut pagina = Dictionary::new();
         pagina.set("Type", Object::Name(b"Page".to_vec()));
@@ -1198,8 +1386,6 @@ fn inserir_extras(
                 real(extra.altura),
             ]),
         );
-        // Página de estouro com a mesma rotação/recorte da original:
-        // o conteúdo continua alinhado com a folha.
         if extra.caixa.rotacao != 0 {
             pagina.set("Rotate", Object::Integer(extra.caixa.rotacao));
         }
@@ -1215,25 +1401,75 @@ fn inserir_extras(
         pagina.set("Resources", Object::Dictionary(recursos));
         pagina.set("Contents", Object::Reference(fluxo_id));
         let pagina_id = doc.add_object(Object::Dictionary(pagina));
-        novas_por_indice
+        extras_por_indice
             .entry(extra.apos_indice)
             .or_default()
             .push(pagina_id);
     }
 
+    let mut brancas_por_indice: BTreeMap<usize, ConteudoBranca> = BTreeMap::new();
+    for (indice, (ops, imagens)) in brancas {
+        brancas_por_indice.insert(indice, (ops, imagens));
+    }
+
     let mut kids: Vec<Object> = Vec::new();
-    for (numero, id) in paginas {
-        kids.push(Object::Reference(*id));
-        let indice = (*numero - 1) as usize;
-        if let Some(novas) = novas_por_indice.get(&indice) {
+    for (indice, pagina_doc) in finais.iter().enumerate() {
+        match pagina_doc.origem {
+            Some(origem) => {
+                let pagina_id = paginas[&((origem + 1) as u32)];
+                // Giro extra soma no /Rotate que a página já tinha.
+                if pagina_doc.rotacao != 0 {
+                    let caixa = conteudo::caixa_pagina(doc, pagina_id);
+                    let giro = ((caixa.rotacao + pagina_doc.rotacao) % 360 + 360) % 360;
+                    if let Ok(pagina) = doc.get_object_mut(pagina_id).and_then(|o| o.as_dict_mut())
+                    {
+                        pagina.set("Rotate", Object::Integer(giro));
+                    }
+                }
+                kids.push(Object::Reference(pagina_id));
+            }
+            None => {
+                let mut pagina = Dictionary::new();
+                pagina.set("Type", Object::Name(b"Page".to_vec()));
+                pagina.set("Parent", Object::Reference(pages_id));
+                pagina.set(
+                    "MediaBox",
+                    Object::Array(vec![
+                        real(0.0),
+                        real(0.0),
+                        real(pagina_doc.largura),
+                        real(pagina_doc.altura),
+                    ]),
+                );
+                pagina.set(
+                    "CropBox",
+                    Object::Array(vec![
+                        real(0.0),
+                        real(0.0),
+                        real(pagina_doc.largura),
+                        real(pagina_doc.altura),
+                    ]),
+                );
+                if pagina_doc.rotacao != 0 {
+                    pagina.set("Rotate", Object::Integer(pagina_doc.rotacao));
+                }
+                if let Some((ops, imagens)) = brancas_por_indice.remove(&indice) {
+                    let fluxo_id = fluxo_de(doc, ops, textos)?;
+                    let recursos = recursos_com(doc, &Dictionary::new(), fontes, &imagens);
+                    pagina.set("Resources", Object::Dictionary(recursos));
+                    pagina.set("Contents", Object::Reference(fluxo_id));
+                }
+                let pagina_id = doc.add_object(Object::Dictionary(pagina));
+                kids.push(Object::Reference(pagina_id));
+            }
+        }
+        if let Some(novas) = extras_por_indice.get(&indice) {
             for nova in novas {
                 kids.push(Object::Reference(*nova));
             }
         }
     }
     let total = kids.len() as i64;
-    // Árvore achatada de forma consistente: toda página aponta
-    // pra raiz, que lista todas (nenhuma some).
     for kid in &kids {
         if let Object::Reference(id) = kid {
             if let Ok(pagina) = doc.get_object_mut(*id).and_then(|o| o.as_dict_mut()) {

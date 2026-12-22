@@ -19,7 +19,7 @@ macro_rules! icone {
 const ICONES: &[(&str, &str)] = &[
     icone!("folder-open"),
     icone!("file-upload"),
-    icone!("copy-plus"),
+    icone!("device-floppy"),
     icone!("arrow-back-up"),
     icone!("arrow-forward-up"),
     icone!("forms"),
@@ -43,6 +43,14 @@ const ICONES: &[(&str, &str)] = &[
     icone!("typography"),
     icone!("palette"),
     icone!("file-text"),
+    icone!("minus"),
+    icone!("plus"),
+    icone!("rotate"),
+    icone!("rotate-clockwise"),
+    icone!("file-plus"),
+    icone!("trash"),
+    icone!("eraser"),
+    icone!("layout-sidebar"),
 ];
 
 thread_local! {

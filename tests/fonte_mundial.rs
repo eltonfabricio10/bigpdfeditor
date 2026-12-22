@@ -561,6 +561,7 @@ fn campo_texto_mundial_sem_interrogacao() {
         rotulo: "Mundial".into(),
         area: Retangulo::new(56.0, 200.0, 483.0, 28.0),
         texto: texto.into(),
+        texto_original: String::new(),
         formato: Formatacao {
             tamanho: 16.0,
             ..Formatacao::default()
@@ -626,6 +627,11 @@ fn bloco_acentos_subset_extraivel() {
         texto: "Declaro, com coração e açúcar, que as informações são verdadeiras.".into(),
         formato,
         formato_original: formato,
+        fonte_original: None,
+        fonte_recurso: None,
+        trechos: Vec::new(),
+        trechos_originais: Vec::new(),
+        deslocamento: (0.0, 0.0),
     });
     let relatorio = pdf_copia::salvar_copia(&original, &copia, &estado).unwrap();
     eprintln!("fontes do bloco: {:?}", relatorio.fontes);
@@ -726,6 +732,7 @@ fn campo_emoji_sequencias_coloridas() {
         rotulo: "Emoji".into(),
         area: Retangulo::new(56.0, 200.0, 483.0, 32.0),
         texto: texto.into(),
+        texto_original: String::new(),
         formato: Formatacao {
             tamanho: 20.0,
             ..Formatacao::default()

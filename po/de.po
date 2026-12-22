@@ -54,13 +54,17 @@ msgstr "Verkleinern"
 msgid "Zoom in"
 msgstr "Vergrößern"
 
+#. campo: zoom
+msgid "Zoom"
+msgstr "Zoom"
+
 #. campo: data_de_hoje
 msgid "Today's date"
 msgstr "Heutiges Datum"
 
-#. campo: assinatura_guardada
-msgid "Saved signature"
-msgstr "Gespeicherte Unterschrift"
+#. campo: assinatura
+msgid "Signature"
+msgstr "Unterschrift"
 
 #. campo: inserir_imagem
 msgid "Insert image"
@@ -95,8 +99,8 @@ msgid "Go to page"
 msgstr "Zu Seite gehen"
 
 #. campo: pagina_de
-msgid "/ {total} · {zoom}%"
-msgstr "/ {total} · {zoom}%"
+msgid "/ {total}"
+msgstr "/ {total}"
 
 #. campo: usar_valor
 msgid "Use: {valor}"
@@ -519,3 +523,203 @@ msgstr "Dokument"
 #. campo: substituir_imagem
 msgid "Replace image"
 msgstr "Bild ersetzen"
+
+#. campo: limpar_campo
+msgid "Clear field"
+msgstr "Feld leeren"
+
+#. campo: dados_guardados
+msgid "Saved details"
+msgstr "Gespeicherte Daten"
+
+#. campo: espacamento_linhas
+msgid "Line spacing"
+msgstr "Zeilenabstand"
+
+#. campo: recuo_primeira_linha
+msgid "First line indent"
+msgstr "Erstzeileneinzug"
+
+#. campo: girar_esquerda
+msgid "Rotate left"
+msgstr "Nach links drehen"
+
+#. campo: girar_direita
+msgid "Rotate right"
+msgstr "Nach rechts drehen"
+
+#. campo: centralizar_horizontal
+msgid "Center horizontally"
+msgstr "Horizontal zentrieren"
+
+#. campo: centralizar_vertical
+msgid "Center vertically"
+msgstr "Vertikal zentrieren"
+
+#. campo: largura_cm
+msgid "Width (cm)"
+msgstr "Breite (cm)"
+
+#. campo: altura_cm
+msgid "Height (cm)"
+msgstr "Höhe (cm)"
+
+#. campo: manter_proporcao
+msgid "Keep proportions"
+msgstr "Proportionen behalten"
+
+#. campo: girar_pagina
+msgid "Rotate page"
+msgstr "Seite drehen"
+
+#. campo: apagar_pagina
+msgid "Delete page"
+msgstr "Seite löschen"
+
+#. campo: inserir_pagina_branco
+msgid "Insert blank page"
+msgstr "Leere Seite einfügen"
+
+#. campo: apagar_pagina_titulo
+msgid "Delete this page?"
+msgstr "Diese Seite löschen?"
+
+#. campo: apagar_pagina_texto
+msgid "This page has changes. Delete it anyway?"
+msgstr "Diese Seite hat Änderungen. Trotzdem löschen?"
+
+#. campo: ultima_pagina
+msgid "The document needs at least one page."
+msgstr "Das Dokument braucht mindestens eine Seite."
+
+#. campo: fonte_original
+msgid "Original font: {nome}"
+msgstr "Originalschrift: {nome}"
+
+#. campo: cortar_imagem
+msgid "Crop image"
+msgstr "Bild zuschneiden"
+
+#. campo: confirmar_corte
+msgid "Apply crop"
+msgstr "Zuschnitt bestätigen"
+
+#. campo: cancelar_corte
+msgid "Cancel crop"
+msgstr "Zuschnitt abbrechen"
+
+#. campo: brilho
+msgid "Brightness"
+msgstr "Helligkeit"
+
+#. campo: contraste
+msgid "Contrast"
+msgstr "Kontrast"
+
+#. campo: saturacao
+msgid "Saturation"
+msgstr "Sättigung"
+
+#. campo: preto_branco
+msgid "Black and white"
+msgstr "Schwarzweiß"
+
+#. campo: transparencia
+msgid "Transparency"
+msgstr "Transparenz"
+
+#. campo: sombra
+msgid "Shadow"
+msgstr "Schatten"
+
+#. campo: voltar_original
+msgid "Back to original"
+msgstr "Zurück zum Original"
+
+#. campo: propriedades
+msgid "Properties"
+msgstr "Eigenschaften"
+
+#. campo: posicao_x_cm
+msgid "Position X (cm)"
+msgstr "Position X (cm)"
+
+#. campo: posicao_y_cm
+msgid "Position Y (cm)"
+msgstr "Position Y (cm)"
+
+#. campo: dimensoes_px
+msgid "{largura} × {altura} pixels"
+msgstr "{largura} × {altura} Pixel"
+
+#. campo: rotacao_graus
+msgid "Rotation: {graus}°"
+msgstr "Drehung: {graus}°"
+
+#. campo: alinhar_na_folha
+msgid "Align on page"
+msgstr "Auf Seite ausrichten"
+
+#. campo: centro_horizontal
+msgid "Horizontal center"
+msgstr "Horizontal zentriert"
+
+#. campo: centro_vertical
+msgid "Vertical center"
+msgstr "Vertikal zentriert"
+
+#. campo: margem_esquerda
+msgid "Left margin"
+msgstr "Linker Rand"
+
+#. campo: margem_direita
+msgid "Right margin"
+msgstr "Rechter Rand"
+
+#. campo: topo_folha
+msgid "Top of page"
+msgstr "Seitenanfang"
+
+#. campo: base_folha
+msgid "Bottom of page"
+msgstr "Seitenende"
+
+#. campo: layout_pagina
+msgid "Page layout"
+msgstr "Seitenlayout"
+
+#. campo: margem_superior_cm
+msgid "Top margin (cm)"
+msgstr "Oberer Rand (cm)"
+
+#. campo: margem_inferior_cm
+msgid "Bottom margin (cm)"
+msgstr "Unterer Rand (cm)"
+
+#. campo: margem_esquerda_cm
+msgid "Left margin (cm)"
+msgstr "Linker Rand (cm)"
+
+#. campo: margem_direita_cm
+msgid "Right margin (cm)"
+msgstr "Rechter Rand (cm)"
+
+#. campo: mostrar_lateral
+msgid "Show side panel"
+msgstr "Seitenleiste anzeigen"
+
+#. campo: ocultar_lateral
+msgid "Hide side panel"
+msgstr "Seitenleiste ausblenden"
+
+#. campo: posicao_lateral
+msgid "Side panel position"
+msgstr "Position der Seitenleiste"
+
+#. campo: lado_esquerdo
+msgid "Left"
+msgstr "Links"
+
+#. campo: lado_direito
+msgid "Right"
+msgstr "Rechts"

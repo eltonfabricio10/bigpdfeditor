@@ -8,10 +8,11 @@
 //! widgets são reutilizados, nunca recriados por clique.
 
 use super::acoes::{
-    abrir_configuracoes, apagar_imagem, escolher_imagem, escolher_salvar, inserir_assinatura,
-    inserir_data,
+    abrir_configuracoes, alinhar_na_folha, apagar_imagem, apagar_pagina, escolher_imagem,
+    escolher_salvar, girar_imagem, girar_pagina, inserir_assinatura, inserir_data,
+    inserir_pagina_branco, tamanho_imagem_cm,
 };
-use super::barra::{AcaoBarra, Barra, ContextoPainel};
+use super::barra::{AcaoBarra, Barra, ContextoPainel, PainelExtras, RECUO_PT};
 use super::clique::{atualizar_arrasto, clicar_folha, comecar_arrasto, proximo_campo};
 use super::dialogos::{abrir_com_confirmacao, confirmar_fechamento, confirmar_saida, pedir_senha};
 use super::tela::{desenhar, deslocamento_em, guardar_cache, renderizar_pagina};
@@ -78,6 +79,20 @@ pub(super) struct App {
     /// Tamanho (pt) de cada página, pra rolagem contínua:
     /// alturas certas desde a abertura, sem pulo de barra.
     pub(super) tamanhos: Vec<(f64, f64)>,
+    /// Tamanhos na ordem original (antes de girar/apagar/inserir).
+    pub(super) tamanhos_originais: Vec<(f64, f64)>,
+    /// Fonte de tela resolvida por nome original (cache do documento).
+    pub(super) fontes_tela: HashMap<String, bigpdfeditor::fonte_tela::FonteTela>,
+    /// Arquivos temporários de fonte embutida (apagados ao fechar).
+    pub(super) fontes_temp: Vec<PathBuf>,
+    pub(super) manter_proporcao: bool,
+    /// Modo cortar imagem: área do corte em pontos da página.
+    pub(super) cortando: Option<Retangulo>,
+    /// Guia de encaixe ao arrastar: (página, x, y) em pt.
+    pub(super) guia: Option<(usize, Option<f64>, Option<f64>)>,
+    /// Demarcação só no hover: (tipo, índice) sob o mouse.
+    /// 0 campo, 1 caixinha, 2 parágrafo.
+    pub(super) hover: Option<(u8, usize)>,
     pub(super) zoom: f64,
     pub(super) selecao: Selecao,
     pub(super) paginas_detectadas: HashSet<usize>,
@@ -103,6 +118,8 @@ pub(super) struct App {
 pub(super) struct Arrasto {
     pub(super) area_inicial: Retangulo,
     pub(super) redimensionando: bool,
+    /// Alça pega: direção (x, y) em -1/0/1 (canto ou lateral).
+    pub(super) alca: (i8, i8),
     pub(super) mexeu: bool,
 }
 
@@ -114,6 +131,9 @@ pub(super) struct Widgets {
     pub(super) rolagem: gtk4::ScrolledWindow,
     pub(super) provedor_editor: gtk4::CssProvider,
     pub(super) painel: gtk4::ScrolledWindow,
+    pub(super) divisoria: gtk4::Paned,
+    /// Debounce da geometria: fonte do timeout pendente.
+    pub(super) geometria_agendada: Cell<Option<gtk4::glib::SourceId>>,
     pub(super) barra: Rc<Barra>,
     pub(super) entrada: gtk4::Entry,
     pub(super) texto: gtk4::TextView,
@@ -131,11 +151,13 @@ pub(super) struct Widgets {
     pub(super) anterior: gtk4::Button,
     pub(super) proxima: gtk4::Button,
     pub(super) zoom_menos: gtk4::Button,
+    pub(super) rotulo_zoom: gtk4::Label,
     pub(super) zoom_mais: gtk4::Button,
     pub(super) menu: gtk4::MenuButton,
     pub(super) acao_salvar: gtk4::gio::SimpleAction,
     pub(super) acao_fechar: gtk4::gio::SimpleAction,
     pub(super) acao_apagar: gtk4::gio::SimpleAction,
+    pub(super) botao_lateral: gtk4::ToggleButton,
     /// Camada absoluta sobre a folha (editores, barra flutuante
     /// e sugestão): posição em coordenadas do documento, sem o
     /// Overlay encolher o editor pro tamanho natural nem
@@ -217,6 +239,9 @@ impl App {
         self.historico.registrar(&estado);
         self.alterado = true;
     }
+    pub(super) fn retrato_publico(&mut self) {
+        self.retrato();
+    }
     fn retrato(&mut self) {
         if !self.retrato_pendente {
             self.historico.registrar(&self.estado);
@@ -233,6 +258,68 @@ impl App {
             Selecao::Bloco(i) => self.estado.blocos.get(i).map(|b| b.formato),
             _ => None,
         }
+    }
+    pub(super) fn total_paginas(&self) -> usize {
+        self.tamanhos.len()
+    }
+    /// Garante a lista de páginas finais no estado (pra girar/
+    /// apagar/inserir); identidade vira lista vazia de novo.
+    pub(super) fn garantir_paginas(&mut self) {
+        if self.estado.paginas.is_empty() {
+            self.estado.paginas = self
+                .tamanhos_originais
+                .iter()
+                .enumerate()
+                .map(|(i, t)| PaginaDoc::original(i, t.0, t.1))
+                .collect();
+        }
+    }
+    pub(super) fn sincronizar_paginas(&mut self) {
+        if self.estado.paginas.is_empty() {
+            self.tamanhos = self.tamanhos_originais.clone();
+        } else {
+            self.tamanhos = self
+                .estado
+                .paginas
+                .iter()
+                .map(|p| (p.largura, p.altura))
+                .collect();
+        }
+        if self.pagina >= self.tamanhos.len() {
+            self.pagina = self.tamanhos.len().saturating_sub(1);
+        }
+    }
+    pub(super) fn normalizar_paginas(&mut self) {
+        let identidade = self.estado.paginas.len() == self.tamanhos_originais.len()
+            && self
+                .estado
+                .paginas
+                .iter()
+                .enumerate()
+                .all(|(i, p)| p.origem == Some(i) && ((p.rotacao % 360) + 360) % 360 == 0);
+        if identidade {
+            self.estado.paginas.clear();
+        }
+        self.sincronizar_paginas();
+    }
+    pub(super) fn pode_modificar(&self) -> bool {
+        self.documento
+            .as_ref()
+            .map(|d| d.pode_modificar)
+            .unwrap_or(false)
+    }
+    pub(super) fn pode_preencher(&self) -> bool {
+        self.documento
+            .as_ref()
+            .map(|d| d.pode_preencher)
+            .unwrap_or(false)
+    }
+    /// Apaga fontes temporárias e limpa o cache de fonte de tela.
+    pub(super) fn limpar_fontes_tela(&mut self) {
+        for caminho in self.fontes_temp.drain(..) {
+            let _ = std::fs::remove_file(caminho);
+        }
+        self.fontes_tela.clear();
     }
 }
 
@@ -271,6 +358,13 @@ pub fn construir(
         caminho: None,
         pagina: 0,
         tamanhos: Vec::new(),
+        tamanhos_originais: Vec::new(),
+        fontes_tela: HashMap::new(),
+        fontes_temp: Vec::new(),
+        manter_proporcao: true,
+        cortando: None,
+        guia: None,
+        hover: None,
         zoom: 1.0,
         selecao: Selecao::Nenhuma,
         paginas_detectadas: HashSet::new(),
@@ -293,12 +387,39 @@ pub fn construir(
     // Ícone da janela/taskbar: casa com o .desktop instalado
     // (Wayland usa o application_id; X11, o nome do ícone).
     janela.set_icon_name(Some("br.bigpdfeditor.Editor"));
-    janela.set_default_size(1100, 800);
+    // Geometria guardada do programa, restaurada antes de
+    // mostrar pra não piscar nem pular. Posição é do
+    // compositor (Wayland): tamanho e maximizada são nossos.
+    let (geo_largura, geo_altura, geo_maximizada, geo_painel) = {
+        let a = app.borrow();
+        (
+            if a.config.janela_largura > 0 {
+                a.config.janela_largura
+            } else {
+                1100
+            },
+            if a.config.janela_altura > 0 {
+                a.config.janela_altura
+            } else {
+                800
+            },
+            a.config.janela_maximizada,
+            if a.config.painel_largura > 0 {
+                a.config.painel_largura
+            } else {
+                238
+            },
+        )
+    };
+    janela.set_default_size(geo_largura, geo_altura);
+    if geo_maximizada {
+        janela.maximize();
+    }
 
     // --- Barra superior ---
     let cabecalho = libadwaita::HeaderBar::new();
     let abrir = icones::botao("folder-open", textos.abrir_pdf_dica);
-    let salvar = icones::botao("copy-plus", textos.salvar_copia_dica);
+    let salvar = icones::botao("device-floppy", textos.salvar_copia_dica);
     let desfazer = icones::botao("arrow-back-up", textos.desfazer_dica);
     let refazer = icones::botao("arrow-forward-up", textos.refazer_dica);
     cabecalho.pack_start(&abrir);
@@ -312,6 +433,11 @@ pub fn construir(
 
     let configuracoes = icones::botao("settings", textos.configuracoes);
     cabecalho.pack_end(&configuracoes);
+    // Mostrar/ocultar a lateral (F9), com nome na dica.
+    let botao_lateral = gtk4::ToggleButton::new();
+    botao_lateral.set_child(Some(&icones::imagem("layout-sidebar", 18)));
+    botao_lateral.set_tooltip_text(Some(textos.ocultar_lateral));
+    cabecalho.pack_end(&botao_lateral);
     // Menu simples dos recursos, com nome em cada item: botão
     // só-ícone sem identificação (o X de apagar imagem) saiu.
     let menu = gtk4::MenuButton::new();
@@ -338,10 +464,15 @@ pub fn construir(
     let rotulo_pagina = gtk4::Label::new(Some(textos.sem_documento));
     let proxima = icones::botao("chevron-right", textos.proxima_pagina);
     let zoom_menos = icones::botao("zoom-out", textos.diminuir_zoom);
+    // Percentual entre as lupas, agrupado: lupa-, 100%, lupa+.
+    // Largura fixa pra barra não dançar quando o número muda.
+    let rotulo_zoom = gtk4::Label::new(Some("100%"));
+    rotulo_zoom.set_width_chars(5);
+    rotulo_zoom.set_xalign(0.5);
+    rotulo_zoom.set_tooltip_text(Some(textos.zoom));
     let zoom_mais = icones::botao("zoom-in", textos.aumentar_zoom);
     let (botao_data, rotulo_data) = botao_texto("calendar", textos.data_de_hoje);
-    let (botao_assinatura, rotulo_assinatura) =
-        botao_texto("signature", textos.assinatura_guardada);
+    let (botao_assinatura, rotulo_assinatura) = botao_texto("signature", textos.assinatura);
     let (botao_imagem, rotulo_imagem) = botao_texto("photo", textos.inserir_imagem);
     linha2.append(&anterior);
     linha2.append(&entrada_pagina);
@@ -349,6 +480,7 @@ pub fn construir(
     linha2.append(&proxima);
     linha2.append(&gtk4::Separator::new(gtk4::Orientation::Vertical));
     linha2.append(&zoom_menos);
+    linha2.append(&rotulo_zoom);
     linha2.append(&zoom_mais);
     linha2.append(&gtk4::Separator::new(gtk4::Orientation::Vertical));
     linha2.append(&botao_data);
@@ -471,12 +603,38 @@ pub fn construir(
     painel.set_policy(gtk4::PolicyType::Never, gtk4::PolicyType::Automatic);
     painel.set_child(Some(&barra.caixa));
     painel.set_visible(false);
-    let meio = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
+    // Divisória ajustável: folha cresce, painel guarda a
+    // largura dele (restaurada da geometria do programa).
+    let meio = gtk4::Paned::new(gtk4::Orientation::Horizontal);
+    // Lado escolhido manda, mesmo em árabe/hebraico.
+    meio.set_direction(gtk4::TextDirection::Ltr);
     sobreposicao.set_hexpand(true);
-    meio.append(&sobreposicao);
-    meio.append(&gtk4::Separator::new(gtk4::Orientation::Vertical));
-    meio.append(&painel);
+    painel.set_size_request(180, -1);
+    let (geo_esquerda, geo_oculto) = {
+        let a = app.borrow();
+        (a.config.painel_esquerda, a.config.painel_oculto)
+    };
+    if geo_esquerda {
+        meio.set_start_child(Some(&painel));
+        meio.set_end_child(Some(&sobreposicao));
+        meio.set_resize_start_child(false);
+        meio.set_resize_end_child(true);
+        meio.set_position(geo_painel);
+    } else {
+        meio.set_start_child(Some(&sobreposicao));
+        meio.set_end_child(Some(&painel));
+        meio.set_resize_start_child(true);
+        meio.set_resize_end_child(false);
+        meio.set_position((geo_largura - geo_painel).max(320));
+    }
+    // Divisor arrastável de verdade: filhos podem encolher até
+    // o mínimo deles (folha 320, painel 180).
+    meio.set_shrink_start_child(true);
+    meio.set_shrink_end_child(true);
+    sobreposicao.set_size_request(320, -1);
+    botao_lateral.set_active(!geo_oculto);
     let conteudo = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
+    meio.set_vexpand(true);
     conteudo.append(&rolagem_linha2);
     conteudo.append(&meio);
     conteudo.append(&status);
@@ -487,12 +645,13 @@ pub fn construir(
     janela.set_content(Some(&visao));
 
     let provedor_editor = gtk4::CssProvider::new();
-    texto
-        .style_context()
-        .add_provider(&provedor_editor, gtk4::STYLE_PROVIDER_PRIORITY_APPLICATION);
-    entrada
-        .style_context()
-        .add_provider(&provedor_editor, gtk4::STYLE_PROVIDER_PRIORITY_APPLICATION);
+    if let Some(tela) = gtk4::gdk::Display::default() {
+        gtk4::style_context_add_provider_for_display(
+            &tela,
+            &provedor_editor,
+            gtk4::STYLE_PROVIDER_PRIORITY_APPLICATION,
+        );
+    }
     let widgets: Tela = Rc::new(Widgets {
         cabecalho: cabecalho.clone(),
         linha2: linha2.clone(),
@@ -502,11 +661,13 @@ pub fn construir(
         anterior: anterior.clone(),
         proxima: proxima.clone(),
         zoom_menos: zoom_menos.clone(),
+        rotulo_zoom,
         zoom_mais: zoom_mais.clone(),
         menu,
         acao_salvar,
         acao_fechar,
         acao_apagar,
+        botao_lateral: botao_lateral.clone(),
         camada,
         rotulo_data,
         rotulo_assinatura,
@@ -523,6 +684,8 @@ pub fn construir(
         rolagem,
         provedor_editor,
         painel,
+        divisoria: meio.clone(),
+        geometria_agendada: Cell::new(None),
         barra,
         entrada,
         texto,
@@ -640,6 +803,7 @@ pub(super) fn retraduzir(app: &Compartilhado, widgets: &Tela) {
     widgets
         .zoom_mais
         .set_tooltip_text(Some(textos.aumentar_zoom));
+    widgets.rotulo_zoom.set_tooltip_text(Some(textos.zoom));
     widgets.menu.set_tooltip_text(Some(textos.menu));
     widgets.menu.set_menu_model(Some(&modelo_menu(textos)));
     widgets
@@ -647,7 +811,7 @@ pub(super) fn retraduzir(app: &Compartilhado, widgets: &Tela) {
         .set_tooltip_text(Some(textos.data_de_hoje));
     widgets
         .botao_assinatura
-        .set_tooltip_text(Some(textos.assinatura_guardada));
+        .set_tooltip_text(Some(textos.assinatura));
     widgets
         .botao_imagem
         .set_tooltip_text(Some(textos.inserir_imagem));
@@ -662,9 +826,7 @@ pub(super) fn retraduzir(app: &Compartilhado, widgets: &Tela) {
         18,
     )));
     widgets.rotulo_data.set_text(textos.data_de_hoje);
-    widgets
-        .rotulo_assinatura
-        .set_text(textos.assinatura_guardada);
+    widgets.rotulo_assinatura.set_text(textos.assinatura);
     widgets.rotulo_imagem.set_text(textos.inserir_imagem);
     widgets.vazio.set_title(textos.tela_vazia_titulo);
     widgets.vazio.set_description(Some(textos.tela_vazia_texto));
@@ -723,6 +885,7 @@ fn instalar_css() {
         // `@popover_bg_color` é sólido nos dois temas.
         provedor.load_from_data(
         ".painel-lateral { background-color: @sidebar_bg_color; color: @sidebar_fg_color; } \
+         paned > separator { min-width: 6px; background-color: alpha(@window_fg_color, 0.18); } \
          scrollbar.vertical { min-width: 14px; } \
          scrollbar.vertical slider { min-width: 10px; } \
          .campo-folha { background: rgba(120,170,255,0.15); border: 1px solid rgba(60,110,220,0.7); \
@@ -752,11 +915,12 @@ fn ligar(app: &Compartilhado, widgets: &Tela, botoes: Botoes) {
     // só-ícone pra adivinhar.
     {
         let grupo = gtk4::gio::SimpleActionGroup::new();
-        let acoes: [(&str, AcaoJanela); 4] = [
+        let acoes: [(&str, AcaoJanela); 5] = [
             ("abrir", escolher_abrir),
             ("configuracoes", abrir_configuracoes),
             ("sobre", mostrar_sobre),
             ("fechar", fechar_documento),
+            ("lateral", alternar_lateral),
         ];
         for (nome, funcao) in acoes {
             let acao = if nome == "fechar" {
@@ -794,6 +958,25 @@ fn ligar(app: &Compartilhado, widgets: &Tela, botoes: Botoes) {
             desenhar(&app, contexto, origem_visual(&app, &widgets2));
         });
     }
+    // Hover: demarcação aparece só sob o mouse (selecionado
+    // continua demarcado). Só redesenha quando o alvo muda.
+    {
+        let app_hover = app.clone();
+        let widgets_hover = widgets.clone();
+        let movimento = gtk4::EventControllerMotion::new();
+        movimento.connect_motion(move |_, x, y| {
+            let (ox, oy) = origem_visual(&app_hover, &widgets_hover);
+            super::clique::atualizar_hover(&app_hover, &widgets_hover, x - ox, y - oy);
+        });
+        let app = app.clone();
+        let widgets2 = widgets.clone();
+        movimento.connect_leave(move |_| {
+            if app.borrow_mut().hover.take().is_some() {
+                widgets2.area.queue_draw();
+            }
+        });
+        widgets.area.add_controller(movimento);
+    }
     // Clique na folha.
     {
         let app = app.clone();
@@ -821,6 +1004,7 @@ fn ligar(app: &Compartilhado, widgets: &Tela, botoes: Botoes) {
         let app3 = app.clone();
         arrasto.connect_drag_end(move |_, _, _| {
             let mut a = app3.borrow_mut();
+            a.guia = None;
             if let Some(arr) = a.arrasto.take() {
                 if arr.mexeu {
                     a.retrato_pendente = false;
@@ -831,7 +1015,9 @@ fn ligar(app: &Compartilhado, widgets: &Tela, botoes: Botoes) {
         });
         let app4 = app.clone();
         arrasto.connect_cancel(move |_, _| {
-            app4.borrow_mut().arrasto = None;
+            let mut a = app4.borrow_mut();
+            a.arrasto = None;
+            a.guia = None;
         });
         widgets.area.add_controller(arrasto);
     }
@@ -842,11 +1028,36 @@ fn ligar(app: &Compartilhado, widgets: &Tela, botoes: Botoes) {
             icones::atualizar_tema(widgets2.janela.upcast_ref::<gtk4::Widget>());
         });
     }
+    // Geometria: redimensionar/maximizar/arrastar a divisória
+    // guarda com debounce leve (nunca a cada pixel).
+    {
+        let app2 = app.clone();
+        let widgets2 = widgets.clone();
+        widgets.janela.connect_default_width_notify(move |_| {
+            agendar_geometria(&app2, &widgets2);
+        });
+        let app2 = app.clone();
+        let widgets2 = widgets.clone();
+        widgets.janela.connect_default_height_notify(move |_| {
+            agendar_geometria(&app2, &widgets2);
+        });
+        let app2 = app.clone();
+        let widgets2 = widgets.clone();
+        widgets.janela.connect_maximized_notify(move |_| {
+            agendar_geometria(&app2, &widgets2);
+        });
+        let app2 = app.clone();
+        let widgets2 = widgets.clone();
+        widgets.divisoria.connect_position_notify(move |_| {
+            agendar_geometria(&app2, &widgets2);
+        });
+    }
     // Fechar com edição não salva: pergunta antes de perder.
     {
         let app = app.clone();
         let widgets2 = widgets.clone();
         widgets.janela.connect_close_request(move |_| {
+            guardar_geometria(&app, &widgets2);
             if app.borrow().alterado {
                 confirmar_saida(&app, &widgets2);
                 gtk4::glib::Propagation::Stop
@@ -1097,6 +1308,13 @@ fn ligar(app: &Compartilhado, widgets: &Tela, botoes: Botoes) {
             atualizar(&app, &widgets2);
         });
     }
+    {
+        let app2 = app.clone();
+        let widgets2 = widgets.clone();
+        widgets.botao_lateral.connect_clicked(move |_| {
+            alternar_lateral(&app2, &widgets2);
+        });
+    }
     ligar_botao!(botoes.salvar, escolher_salvar);
     ligar_botao!(botoes.configuracoes, abrir_configuracoes);
     ligar_botao!(botoes.botao_data, inserir_data);
@@ -1144,6 +1362,20 @@ fn ligar(app: &Compartilhado, widgets: &Tela, botoes: Botoes) {
             // Digitando num editor, Delete/PageUp são do texto.
             let digitando = widgets2.entrada.has_focus() || widgets2.texto.has_focus();
             match tecla {
+                gtk4::gdk::Key::F9 => {
+                    alternar_lateral(&app, &widgets2);
+                    gtk4::glib::Propagation::Stop
+                }
+                gtk4::gdk::Key::Return | gtk4::gdk::Key::KP_Enter
+                    if app.borrow().cortando.is_some() =>
+                {
+                    super::acoes::confirmar_corte(&app, &widgets2);
+                    gtk4::glib::Propagation::Stop
+                }
+                gtk4::gdk::Key::Escape if app.borrow().cortando.is_some() => {
+                    super::acoes::cancelar_corte(&app, &widgets2);
+                    gtk4::glib::Propagation::Stop
+                }
                 gtk4::gdk::Key::Escape => {
                     flush_editor(&app, &widgets2);
                     app.borrow_mut().selecao = Selecao::Nenhuma;
@@ -1170,6 +1402,119 @@ fn ligar(app: &Compartilhado, widgets: &Tela, botoes: Botoes) {
     }
 }
 
+/// Lateral: lado (esquerda/direita), oculta ou não, largura.
+/// Sem documento some sempre; oculta, a folha ganha o espaço.
+pub(super) fn aplicar_lateral(app: &Compartilhado, widgets: &Tela, tem_doc: bool) {
+    let (esquerda, oculto, largura_painel) = {
+        let a = app.borrow();
+        (
+            a.config.painel_esquerda,
+            a.config.painel_oculto,
+            if a.config.painel_largura > 0 {
+                a.config.painel_largura
+            } else {
+                238
+            },
+        )
+    };
+    let painel_eh_inicio = widgets
+        .divisoria
+        .start_child()
+        .map(|f| f == widgets.painel.clone().upcast::<gtk4::Widget>())
+        .unwrap_or(false);
+    if esquerda != painel_eh_inicio {
+        // Troca de lado sem perder documento nem edição: só
+        // reparenta os dois filhos do divisor.
+        let largura = if widgets.painel.width() > 0 {
+            widgets.painel.width()
+        } else {
+            largura_painel
+        };
+        widgets.divisoria.set_start_child(None::<&gtk4::Widget>);
+        widgets.divisoria.set_end_child(None::<&gtk4::Widget>);
+        if esquerda {
+            widgets.divisoria.set_start_child(Some(&widgets.painel));
+            widgets.divisoria.set_end_child(Some(&widgets.sobreposicao));
+            widgets.divisoria.set_resize_start_child(false);
+            widgets.divisoria.set_resize_end_child(true);
+            widgets.divisoria.set_position(largura);
+        } else {
+            widgets
+                .divisoria
+                .set_start_child(Some(&widgets.sobreposicao));
+            widgets.divisoria.set_end_child(Some(&widgets.painel));
+            widgets.divisoria.set_resize_start_child(true);
+            widgets.divisoria.set_resize_end_child(false);
+            let total = widgets.divisoria.width().max(640);
+            widgets.divisoria.set_position((total - largura).max(320));
+        }
+    }
+    widgets.painel.set_visible(tem_doc && !oculto);
+    widgets.botao_lateral.set_sensitive(tem_doc);
+    let textos = app.borrow().textos();
+    widgets.botao_lateral.set_tooltip_text(Some(if oculto {
+        textos.mostrar_lateral
+    } else {
+        textos.ocultar_lateral
+    }));
+    if widgets.botao_lateral.is_active() == oculto {
+        widgets.botao_lateral.set_active(!oculto);
+    }
+}
+
+fn alternar_lateral(app: &Compartilhado, widgets: &Tela) {
+    {
+        let mut a = app.borrow_mut();
+        if a.documento.is_none() {
+            return;
+        }
+        a.config.painel_oculto = !a.config.painel_oculto;
+        let _ = a.config.salvar();
+    }
+    atualizar(app, widgets);
+}
+
+/// Guarda tamanho/maximizada/largura do painel nas
+/// configurações do programa. Escrita pequena e rara.
+fn guardar_geometria(app: &Compartilhado, widgets: &Tela) {
+    if let Some(fonte) = widgets.geometria_agendada.replace(None) {
+        fonte.remove();
+    }
+    let (largura, altura) = widgets.janela.default_size();
+    let maximizada = widgets.janela.is_maximized();
+    let painel = if widgets.painel.is_visible() && widgets.painel.width() > 0 {
+        widgets.painel.width()
+    } else {
+        0
+    };
+    let mut a = app.borrow_mut();
+    if (640..=7680).contains(&largura) {
+        a.config.janela_largura = largura;
+    }
+    if (480..=4320).contains(&altura) {
+        a.config.janela_altura = altura;
+    }
+    a.config.janela_maximizada = maximizada;
+    if (180..=640).contains(&painel) {
+        a.config.painel_largura = painel;
+    }
+    let _ = a.config.salvar();
+}
+
+fn agendar_geometria(app: &Compartilhado, widgets: &Tela) {
+    if let Some(fonte) = widgets.geometria_agendada.replace(None) {
+        fonte.remove();
+    }
+    let app = app.clone();
+    let widgets2 = widgets.clone();
+    let fonte =
+        gtk4::glib::timeout_add_local_once(std::time::Duration::from_millis(600), move || {
+            widgets2.geometria_agendada.set(None);
+            guardar_geometria(&app, &widgets2);
+        });
+    widgets.geometria_agendada.set(Some(fonte));
+}
+
 fn desfazer(app: &Compartilhado, widgets: &Tela) {
     flush_editor(app, widgets);
     let mut a = app.borrow_mut();
@@ -1179,11 +1524,23 @@ fn desfazer(app: &Compartilhado, widgets: &Tela) {
         let atual = a.estado.clone();
         a.historico.desfazer(&atual)
     } {
+        let paginas_antes = a.estado.paginas.clone();
         a.estado = anterior;
         a.selecao = Selecao::Nenhuma;
         a.superficies_imagem.clear();
+        if a.estado.paginas != paginas_antes {
+            // Página voltou/saiu: detecção e cache por índice
+            // final não valem mais; redetecta a atual sem duplicar.
+            a.sincronizar_paginas();
+            a.cache.clear();
+            a.cache_ordem.clear();
+            a.paginas_detectadas.clear();
+            a.imagens_originais.clear();
+            a.caminhos.clear();
+        }
     }
     drop(a);
+    detectar_pagina(app, Some(widgets), false);
     atualizar(app, widgets);
 }
 
@@ -1195,11 +1552,21 @@ fn refazer(app: &Compartilhado, widgets: &Tela) {
         let atual = a.estado.clone();
         a.historico.refazer(&atual)
     } {
+        let paginas_antes = a.estado.paginas.clone();
         a.estado = proximo;
         a.selecao = Selecao::Nenhuma;
         a.superficies_imagem.clear();
+        if a.estado.paginas != paginas_antes {
+            a.sincronizar_paginas();
+            a.cache.clear();
+            a.cache_ordem.clear();
+            a.paginas_detectadas.clear();
+            a.imagens_originais.clear();
+            a.caminhos.clear();
+        }
     }
     drop(a);
+    detectar_pagina(app, Some(widgets), false);
     atualizar(app, widgets);
 }
 
@@ -1213,7 +1580,7 @@ pub(super) fn ir_para_pagina(app: &Compartilhado, widgets: &Tela, destino: i64) 
     flush_editor(app, widgets);
     let (nova, origem_y) = {
         let mut a = app.borrow_mut();
-        let total = a.documento.as_ref().map(|d| d.paginas).unwrap_or(0);
+        let total = a.total_paginas();
         if total == 0 {
             return;
         }
@@ -1324,15 +1691,84 @@ fn rolagem_ancorada(cursor: f64, ponto_pt: f64, zoom: f64, centro: f64) -> f64 {
 /// Texto digitado entra no estado agora, sem esperar o debounce:
 /// salvar/trocar de modo/página/desfazer nunca perdem as últimas
 /// letras.
+/// Tags de negrito/itálico do editor de parágrafo: trecho com
+/// estilo próprio continua com o estilo digitando.
+fn tag_editor(buffer: &gtk4::TextBuffer, nome: &str) -> gtk4::TextTag {
+    if let Some(tag) = buffer.tag_table().lookup(nome) {
+        return tag;
+    }
+    let tag = gtk4::TextTag::new(Some(nome));
+    if nome == "bpe-negrito" {
+        tag.set_weight(700);
+    } else {
+        tag.set_style(gtk4::pango::Style::Italic);
+    }
+    buffer.tag_table().add(&tag);
+    tag
+}
+
+fn aplicar_trechos_editor(buffer: &gtk4::TextBuffer, trechos: &[TrechoEstilo]) {
+    let (inicio, fim) = buffer.bounds();
+    buffer.remove_all_tags(&inicio, &fim);
+    for trecho in trechos {
+        let de = buffer.iter_at_offset(trecho.inicio as i32);
+        let ate = buffer.iter_at_offset(trecho.fim as i32);
+        if trecho.negrito {
+            buffer.apply_tag(&tag_editor(buffer, "bpe-negrito"), &de, &ate);
+        }
+        if trecho.italico {
+            buffer.apply_tag(&tag_editor(buffer, "bpe-italico"), &de, &ate);
+        }
+    }
+}
+
+fn ler_trechos_editor(buffer: &gtk4::TextBuffer) -> Vec<TrechoEstilo> {
+    let total = buffer.char_count().max(0) as usize;
+    let mut trechos = Vec::new();
+    let mut atual: Option<TrechoEstilo> = None;
+    for i in 0..total {
+        let iter = buffer.iter_at_offset(i as i32);
+        let negrito = iter.has_tag(&tag_editor(buffer, "bpe-negrito"));
+        let italico = iter.has_tag(&tag_editor(buffer, "bpe-italico"));
+        match atual {
+            Some(mut trecho) if trecho.negrito == negrito && trecho.italico == italico => {
+                trecho.fim = i + 1;
+                atual = Some(trecho);
+            }
+            _ => {
+                if let Some(trecho) = atual.take() {
+                    if trecho.negrito || trecho.italico {
+                        trechos.push(trecho);
+                    }
+                }
+                atual = Some(TrechoEstilo {
+                    inicio: i,
+                    fim: i + 1,
+                    negrito,
+                    italico,
+                });
+            }
+        }
+    }
+    if let Some(trecho) = atual {
+        if trecho.negrito || trecho.italico {
+            trechos.push(trecho);
+        }
+    }
+    trechos
+}
+
 pub(super) fn flush_editor(app: &Compartilhado, widgets: &Tela) {
     // Lê o editor sem segurar borrow: ler widget pode emitir
     // sinal, e sinal com borrow segurado é o panic de
     // reentrância que derrubava o app rolando.
     let selecao = app.borrow().selecao;
+    let mut trechos_editor: Vec<TrechoEstilo> = Vec::new();
     let texto_editor = match selecao {
         Selecao::Bloco(_) => {
             let buffer = widgets.texto.buffer();
             let (inicio, fim) = buffer.bounds();
+            trechos_editor = ler_trechos_editor(&buffer);
             Some(buffer.text(&inicio, &fim, false).to_string())
         }
         Selecao::Campo(_) => Some(widgets.entrada.text().to_string()),
@@ -1341,10 +1777,14 @@ pub(super) fn flush_editor(app: &Compartilhado, widgets: &Tela) {
     let Some(texto) = texto_editor else { return };
     let mut a = app.borrow_mut();
     match selecao {
-        Selecao::Bloco(i) if a.estado.blocos.get(i).map(|b| &b.texto) != Some(&texto) => {
+        Selecao::Bloco(i)
+            if a.estado.blocos.get(i).map(|b| &b.texto) != Some(&texto)
+                || a.estado.blocos.get(i).map(|b| &b.trechos) != Some(&trechos_editor) =>
+        {
             a.retrato();
             if let Some(bloco) = a.estado.blocos.get_mut(i) {
                 bloco.texto = texto;
+                bloco.trechos = trechos_editor;
             }
             a.retrato_pendente = false;
         }
@@ -1364,6 +1804,7 @@ pub(super) fn flush_editor(app: &Compartilhado, widgets: &Tela) {
 // ---------------------------------------------------------------------
 
 pub(super) fn atualizar(app: &Compartilhado, widgets: &Tela) {
+    resolver_fonte_tela(app, widgets);
     // Fotografia do estado e solta o borrow ANTES de mexer em
     // widget: set_size_request/set_text emitem sinais na hora
     // (rolagem muda, foco muda) e callback com borrow segurado
@@ -1371,15 +1812,9 @@ pub(super) fn atualizar(app: &Compartilhado, widgets: &Tela) {
     let foto = {
         let a = app.borrow();
         let (largura_tela, altura_tela) = a.tamanho_conteudo();
-        let total = a.documento.as_ref().map(|d| d.paginas).unwrap_or(0);
+        let total = a.total_paginas();
         let rotulo = if a.documento.is_some() {
-            preencher(
-                a.textos().pagina_de,
-                &[
-                    ("total", &total.to_string()),
-                    ("zoom", &((a.zoom * 100.0).round() as i64).to_string()),
-                ],
-            )
+            preencher(a.textos().pagina_de, &[("total", &total.to_string())])
         } else {
             a.textos().sem_documento.to_string()
         };
@@ -1403,6 +1838,84 @@ pub(super) fn atualizar(app: &Compartilhado, widgets: &Tela) {
             _ => None,
         };
         let textos = a.textos();
+        let extras = {
+            let dados = [
+                (0usize, textos.nome_guardado, &a.config.nome),
+                (1, textos.endereco_guardado, &a.config.endereco),
+                (2, textos.telefone_guardado, &a.config.telefone),
+                (3, textos.cidade_guardada, &a.config.cidade),
+            ]
+            .into_iter()
+            .filter(|(_, _, valor)| !valor.trim().is_empty())
+            .map(|(i, rotulo, valor)| (i, rotulo.to_string(), valor.clone()))
+            .collect();
+            let (campo_tem_texto, imagem_area, fonte_original) = match a.selecao {
+                Selecao::Campo(i) => (
+                    a.estado
+                        .campos
+                        .get(i)
+                        .map(|c| !c.texto.is_empty())
+                        .unwrap_or(false),
+                    None,
+                    None,
+                ),
+                Selecao::Bloco(i) => (
+                    false,
+                    None,
+                    a.estado
+                        .blocos
+                        .get(i)
+                        .and_then(|b| b.fonte_original.clone()),
+                ),
+                Selecao::Imagem(i) => (false, a.estado.imagens.get(i).map(|img| img.area), None),
+                Selecao::ImagemOriginal(i) => {
+                    (false, a.imagens_originais.get(i).map(|o| o.area), None)
+                }
+                Selecao::Nenhuma => (false, None, None),
+            };
+            let imagem_ajustes = match a.selecao {
+                Selecao::Imagem(i) => a.estado.imagens.get(i).map(|img| {
+                    (
+                        img.brilho,
+                        img.contraste,
+                        img.saturacao,
+                        img.preto_branco,
+                        img.transparencia,
+                        img.sombra,
+                        img.largura_px,
+                        img.altura_px,
+                        img.rotacao,
+                        a.cortando.is_some(),
+                    )
+                }),
+                Selecao::ImagemOriginal(_) => Some((
+                    0.0,
+                    0.0,
+                    1.0,
+                    false,
+                    0.0,
+                    0.0,
+                    0,
+                    0,
+                    0,
+                    a.cortando.is_some(),
+                )),
+                _ => None,
+            };
+            PainelExtras {
+                dados,
+                campo_tem_texto,
+                imagem_area,
+                imagem_ajustes,
+                fonte_original,
+                margens: (
+                    a.estado.margens.cima,
+                    a.estado.margens.baixo,
+                    a.estado.margens.esquerda,
+                    a.estado.margens.direita,
+                ),
+            }
+        };
         (
             largura_tela,
             altura_tela,
@@ -1410,6 +1923,7 @@ pub(super) fn atualizar(app: &Compartilhado, widgets: &Tela) {
             total,
             a.pagina,
             rotulo,
+            format!("{}%", (a.zoom * 100.0).round() as i64),
             a.historico.pode_desfazer(),
             a.historico.pode_refazer(),
             a.salvando,
@@ -1418,6 +1932,7 @@ pub(super) fn atualizar(app: &Compartilhado, widgets: &Tela) {
             contexto,
             dado_guardado,
             textos,
+            extras,
         )
     };
     let (
@@ -1427,6 +1942,7 @@ pub(super) fn atualizar(app: &Compartilhado, widgets: &Tela) {
         total,
         pagina,
         rotulo,
+        rotulo_zoom,
         pode_desfazer,
         pode_refazer,
         salvando,
@@ -1435,6 +1951,7 @@ pub(super) fn atualizar(app: &Compartilhado, widgets: &Tela) {
         contexto,
         dado_guardado,
         textos,
+        extras,
     ) = foto;
     widgets
         .fixo
@@ -1445,16 +1962,20 @@ pub(super) fn atualizar(app: &Compartilhado, widgets: &Tela) {
         widgets.entrada_pagina.set_text(&(pagina + 1).to_string());
     }
     widgets.rotulo_pagina.set_text(&rotulo);
+    widgets.rotulo_zoom.set_text(&rotulo_zoom);
     widgets.vazio.set_visible(!tem_doc);
     widgets.desfazer.set_sensitive(pode_desfazer);
     widgets.refazer.set_sensitive(pode_refazer);
     widgets.salvar.set_sensitive(tem_doc && !salvando);
-    widgets.botao_data.set_sensitive(tem_doc);
+    widgets
+        .botao_data
+        .set_sensitive(tem_doc && contexto == ContextoPainel::Campo);
     widgets.botao_assinatura.set_sensitive(tem_doc);
     widgets.botao_imagem.set_sensitive(tem_doc);
     widgets.anterior.set_sensitive(tem_doc && pagina > 0);
     widgets.proxima.set_sensitive(tem_doc && pagina + 1 < total);
     widgets.zoom_menos.set_sensitive(tem_doc);
+    widgets.rotulo_zoom.set_sensitive(tem_doc);
     widgets.zoom_mais.set_sensitive(tem_doc);
     widgets.acao_salvar.set_enabled(tem_doc && !salvando);
     widgets.acao_fechar.set_enabled(tem_doc);
@@ -1462,10 +1983,14 @@ pub(super) fn atualizar(app: &Compartilhado, widgets: &Tela) {
     // Painel lateral só com documento; sem documento, tela
     // vazia limpa. Seção e valores sempre do que está
     // selecionado.
-    widgets.painel.set_visible(tem_doc);
-    widgets
-        .barra
-        .mostrar(textos, &formato, contexto, dado_guardado.as_deref());
+    aplicar_lateral(app, widgets, tem_doc);
+    widgets.barra.mostrar(
+        textos,
+        &formato,
+        contexto,
+        dado_guardado.as_deref(),
+        &extras,
+    );
     posicionar_editores(app, widgets);
     widgets.area.queue_draw();
 }
@@ -1487,9 +2012,17 @@ pub(super) fn origem_visual(app: &Compartilhado, widgets: &Tela) -> (f64, f64) {
 /// CSS do editor sobre a folha: fonte, tamanho, cor e peso reais
 /// do que vai salvar — inclusive no tema escuro, onde o texto
 /// herdaria branco sobre a folha branca.
-fn css_editor(formato: &Formatacao, zoom: f64) -> String {
-    // Mesma fonte que a cópia embute (Liberation); genérica só
-    // de reserva se ela não existir no sistema.
+fn css_editor(
+    formato: &Formatacao,
+    zoom: f64,
+    fonte_tela: Option<&bigpdfeditor::fonte_tela::FonteTela>,
+) -> String {
+    // Prioridade é do PDF: fonte embutida/exata primeiro,
+    // equivalente de reserva pro caractere sem glifo.
+    let familias = match fonte_tela {
+        Some(fonte) => fonte.familias_css(formato.familia),
+        None => format!("\"{}\"", formato.familia.nome_tela()),
+    };
     let reserva = match formato.familia {
         Familia::SemSerifa => "Sans",
         Familia::ComSerifa => "Serif",
@@ -1497,16 +2030,177 @@ fn css_editor(formato: &Formatacao, zoom: f64) -> String {
     };
     format!(
         ".bloco-folha, .bloco-folha text, .campo-folha {{ \
-         font-family: \"{}\", {}; font-size: {}px; line-height: {}px; \
-         color: {}; font-weight: {}; font-style: {}; padding: 0; }}",
-        formato.familia.nome_tela(),
+         font-family: {}, {}; font-size: {}px; line-height: {}px; \
+         color: {}; font-weight: {}; font-style: {}; \
+         text-decoration: {}; padding: 0; }}",
+        familias,
         reserva,
-        (formato.tamanho * zoom).max(8.0),
-        (formato.altura_linha() * zoom).max(10.0),
+        (formato.tamanho * zoom).max(1.0),
+        (formato.altura_linha() * zoom).max(1.0),
         formato.cor.para_hex(),
         if formato.negrito { "bold" } else { "normal" },
         if formato.italico { "italic" } else { "normal" },
+        if formato.sublinhado {
+            "underline"
+        } else {
+            "none"
+        },
     )
+}
+
+/// Resolve a fonte de tela do parágrafo selecionado, uma vez
+/// por fonte/documento (cache): embutida do PDF primeiro,
+/// família exata do sistema depois, equivalente por último.
+fn resolver_fonte_tela(app: &Compartilhado, widgets: &Tela) {
+    let pedido = {
+        let a = app.borrow();
+        let Selecao::Bloco(i) = a.selecao else {
+            return;
+        };
+        let Some(bloco) = a.estado.blocos.get(i) else {
+            return;
+        };
+        let Some(nome) = bloco.fonte_original.clone() else {
+            return;
+        };
+        if a.fontes_tela.contains_key(&nome) {
+            return;
+        }
+        let origem = a
+            .estado
+            .paginas
+            .get(bloco.pagina)
+            .and_then(|p| p.origem)
+            .unwrap_or(bloco.pagina);
+        (
+            nome,
+            bloco.fonte_recurso.clone(),
+            origem,
+            bloco.texto_original.clone(),
+            bloco.formato.negrito,
+            bloco.formato.italico,
+            a.caminho.clone(),
+            a.senha.as_ref().map(|s| s.copia()),
+        )
+    };
+    let (nome, recurso, origem, texto, negrito, italico, caminho, mut senha) = pedido;
+    // 1) Embutida no PDF, se aproveitável e a licença permitir.
+    let mut embutida_nome: Option<String> = None;
+    if let (Some(caminho), Some(recurso)) = (&caminho, &recurso) {
+        let senha_texto = senha
+            .as_ref()
+            .and_then(|b| std::str::from_utf8(b).ok().map(|s| s.to_string()));
+        if let Some(embutida) = bigpdfeditor::fonte_tela::extrair_embutida(
+            caminho,
+            senha_texto.as_deref(),
+            origem,
+            recurso,
+            &texto,
+        ) {
+            // Arquivo temporário seguro, fora do projeto, só pra
+            // edição; apagado ao fechar/trocar de documento.
+            let temporario = std::env::temp_dir().join(format!(
+                "bigpdfeditor-fonte-{}-{}.{}",
+                std::process::id(),
+                nome.chars()
+                    .filter(|c| c.is_alphanumeric())
+                    .collect::<String>(),
+                embutida.extensao
+            ));
+            let escreveu = std::fs::write(&temporario, &embutida.bytes).is_ok();
+            if escreveu {
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::PermissionsExt;
+                    let _ = std::fs::set_permissions(
+                        &temporario,
+                        std::fs::Permissions::from_mode(0o600),
+                    );
+                }
+                // Nome da família como o sistema lê do arquivo.
+                let familia = std::process::Command::new("fc-query")
+                    .args(["-f", "%{family}", temporario.to_string_lossy().as_ref()])
+                    .output()
+                    .ok()
+                    .and_then(|saida| {
+                        let texto = String::from_utf8_lossy(&saida.stdout)
+                            .trim()
+                            .split(',')
+                            .next()
+                            .unwrap_or("")
+                            .trim()
+                            .to_string();
+                        (!texto.is_empty()).then_some(texto)
+                    });
+                let carregou = familia.is_some()
+                    && widgets
+                        .texto
+                        .pango_context()
+                        .font_map()
+                        .map(|mapa| {
+                            // FFI fontconfig+PangoFT2: registra a
+                            // fonte embutida só neste processo
+                            // (pango_font_map_add_font_file só
+                            // existe no Pango >= 1.56).
+                            use gtk4::glib::translate::ToGlibPtr;
+                            let caminho =
+                                std::ffi::CString::new(temporario.to_string_lossy().as_bytes());
+                            match caminho {
+                                Ok(caminho) => unsafe {
+                                    #[link(name = "fontconfig")]
+                                    extern "C" {
+                                        fn FcConfigAppFontAddFile(
+                                            config: *mut std::ffi::c_void,
+                                            file: *const u8,
+                                        ) -> i32;
+                                    }
+                                    #[link(name = "pangoft2-1.0")]
+                                    extern "C" {
+                                        fn pango_fc_font_map_config_changed(
+                                            map: *mut std::ffi::c_void,
+                                        );
+                                    }
+                                    let ok = FcConfigAppFontAddFile(
+                                        std::ptr::null_mut(),
+                                        caminho.as_ptr() as *const u8,
+                                    ) != 0;
+                                    if ok {
+                                        pango_fc_font_map_config_changed(
+                                            <gtk4::pango::FontMap as ToGlibPtr<
+                                                *mut gtk4::pango::ffi::PangoFontMap,
+                                            >>::to_glib_none(
+                                                &mapa
+                                            )
+                                            .0
+                                                as *mut std::ffi::c_void,
+                                        );
+                                    }
+                                    ok
+                                },
+                                Err(_) => false,
+                            }
+                        })
+                        .unwrap_or(false);
+                if carregou {
+                    embutida_nome = familia;
+                    app.borrow_mut().fontes_temp.push(temporario);
+                } else {
+                    let _ = std::fs::remove_file(&temporario);
+                }
+            }
+        }
+    }
+    if let Some(bytes) = &mut senha {
+        bytes.fill(0);
+    }
+    // 2) Família exata do sistema (fontconfig é o banco).
+    let sistema = if embutida_nome.is_none() {
+        bigpdfeditor::fonte_tela::sistema_exata(&nome, negrito, italico)
+    } else {
+        None
+    };
+    let escolhida = bigpdfeditor::fonte_tela::escolher(sistema, embutida_nome);
+    app.borrow_mut().fontes_tela.insert(nome, escolhida);
 }
 
 /// Alocação do editor sobre a folha: x/y podem ser negativos
@@ -1563,12 +2257,16 @@ fn posicionar_editores(app: &Compartilhado, widgets: &Tela) {
             pos: (i32, i32, i32, i32),
             texto: String,
             css: String,
+            alinhamento: f32,
         },
         Bloco {
             pos: (i32, i32, i32, i32),
             texto: String,
             css: String,
             margem_direita: i32,
+            recuo_px: i32,
+            justificacao: gtk4::Justification,
+            trechos: Vec<TrechoEstilo>,
         },
         Nenhum,
     }
@@ -1581,45 +2279,79 @@ fn posicionar_editores(app: &Compartilhado, widgets: &Tela) {
                     let area = campo
                         .area
                         .deslocado(0.0, deslocamento_em(&a, campo.pagina, campo.area.y));
-                    let altura = (area.altura * a.zoom).max(22.0);
-                    let area = Retangulo::new(area.x, area.y, area.largura, altura / a.zoom);
+                    // Linha de base igual digitando e depois de
+                    // sair: o desenho final põe a base em
+                    // campo.y + 0,9*tamanho; o Entry centra o
+                    // texto na caixa, então a caixa do editor é
+                    // a altura da linha, deslocada pra base cair
+                    // no mesmo lugar (sem pulo ao sair).
+                    let formato = campo.formato;
+                    // Altura da linha do campo, nada vazando
+                    // abaixo da linha do formulário; base do
+                    // texto no mesmo lugar digitando e depois.
+                    let area = Retangulo::new(
+                        area.x,
+                        area.y + formato.tamanho * 0.05 - 1.0,
+                        area.largura,
+                        area.altura,
+                    );
                     Foto::Campo {
                         pos: posicao_editor(a.origem_pagina(campo.pagina), (ox, oy), area, a.zoom),
                         texto: campo.texto.clone(),
-                        css: css_editor(&campo.formato, a.zoom),
+                        css: css_editor(&campo.formato, a.zoom, None),
+                        alinhamento: match campo.formato.alinhamento {
+                            Alinhamento::Centro => 0.5,
+                            Alinhamento::Direita => 1.0,
+                            _ => 0.0,
+                        },
                     }
                 }
                 None => Foto::Nenhum,
             },
             Selecao::Bloco(i) => match a.estado.blocos.get(i) {
                 Some(bloco) => {
-                    let altura_texto =
-                        reflow::altura(&bloco.texto, bloco.area.largura, &bloco.formato);
-                    // Bloco editado: o editor tem a altura do texto
-                    // novo. Manter a altura original ao encolher
-                    // cobriria, com o fundo translúcido do editor, o
-                    // conteúdo que a prévia já puxou pra cima.
-                    let altura_editor = if bloco.foi_editado() {
-                        altura_texto.max(bloco.formato.altura_linha())
-                    } else {
-                        altura_texto.max(bloco.area.altura)
-                    };
+                    // Clicar pra editar não aumenta o campo
+                    // demarcado: abre do tamanho do bloco
+                    // original; só cresce com linha nova de
+                    // verdade no texto editado.
+                    let altura_editor = reflow::altura_editor(
+                        &bloco.texto,
+                        bloco.area.largura,
+                        &bloco.formato,
+                        bloco.area.altura,
+                        bloco.foi_editado(),
+                    );
                     let area = Retangulo::new(
-                        bloco.area.x,
-                        bloco.area.y + deslocamento_em(&a, bloco.pagina, bloco.area.y),
+                        bloco.area.x + bloco.deslocamento.0,
+                        bloco.area.y
+                            + bloco.deslocamento.1
+                            + deslocamento_em(&a, bloco.pagina, bloco.area.y),
                         bloco.area.largura,
                         altura_editor,
                     );
-                    let area =
-                        Retangulo::new(area.x, area.y, area.largura, area.altura + 12.0 / a.zoom);
                     Foto::Bloco {
                         pos: posicao_editor(a.origem_pagina(bloco.pagina), (ox, oy), area, a.zoom),
                         texto: bloco.texto.clone(),
-                        css: css_editor(&bloco.formato, a.zoom),
+                        css: css_editor(
+                            &bloco.formato,
+                            a.zoom,
+                            bloco
+                                .fonte_original
+                                .as_ref()
+                                .and_then(|nome| a.fontes_tela.get(nome)),
+                        ),
+                        recuo_px: (bloco.formato.recuo_primeira_linha * a.zoom).round() as i32,
+                        justificacao: match bloco.formato.alinhamento {
+                            Alinhamento::Centro => gtk4::Justification::Center,
+                            Alinhamento::Direita => gtk4::Justification::Right,
+                            Alinhamento::Justificado => gtk4::Justification::Fill,
+                            Alinhamento::Esquerda => gtk4::Justification::Left,
+                        },
                         // Quebra igual ao reflow: limite de 98% da
                         // largura (+1px da borda de cada lado já
                         // está fora da área de texto do GTK).
                         margem_direita: (bloco.area.largura * 0.02 * a.zoom).ceil() as i32,
+                        trechos: bloco.trechos.clone(),
                     }
                 }
                 None => Foto::Nenhum,
@@ -1628,8 +2360,14 @@ fn posicionar_editores(app: &Compartilhado, widgets: &Tela) {
         }
     };
     match foto {
-        Foto::Campo { pos, texto, css } => {
+        Foto::Campo {
+            pos,
+            texto,
+            css,
+            alinhamento,
+        } => {
             posicionar_na_camada(widgets, &widgets.entrada, pos);
+            gtk4::prelude::EditableExt::set_alignment(&widgets.entrada, alinhamento);
             if widgets.entrada.text() != texto {
                 widgets.sincronizando.set(true);
                 widgets.entrada.set_text(&texto);
@@ -1645,15 +2383,21 @@ fn posicionar_editores(app: &Compartilhado, widgets: &Tela) {
             texto,
             css,
             margem_direita,
+            recuo_px,
+            justificacao,
+            trechos,
         } => {
             posicionar_na_camada(widgets, &widgets.texto, pos);
             widgets.texto.set_right_margin(margem_direita);
+            widgets.texto.set_indent(recuo_px);
+            widgets.texto.set_justification(justificacao);
             let buffer = widgets.texto.buffer();
             let (inicio, fim) = buffer.bounds();
             if buffer.text(&inicio, &fim, false) != texto {
                 widgets.sincronizando.set(true);
                 buffer.set_text(&texto);
                 widgets.sincronizando.set(false);
+                aplicar_trechos_editor(&buffer, &trechos);
             }
             widgets.provedor_editor.load_from_data(&css);
             widgets.entrada.set_visible(false);
@@ -1780,6 +2524,7 @@ fn modelo_menu(textos: &Textos) -> gtk4::gio::Menu {
     ));
     menu.append_section(None, &edicao);
     let programa = gtk4::gio::Menu::new();
+    programa.append_item(&item(textos.mostrar_lateral, "win.lateral", Some("F9")));
     programa.append_item(&item(textos.configuracoes, "win.configuracoes", None));
     programa.append_item(&item(textos.sobre, "win.sobre", None));
     menu.append_section(None, &programa);
@@ -1809,6 +2554,8 @@ pub(super) fn limpar_documento(app: &Compartilhado, widgets: &Tela) {
         a.historico.limpar();
         a.pagina = 0;
         a.tamanhos.clear();
+        a.tamanhos_originais.clear();
+        a.limpar_fontes_tela();
         a.selecao = Selecao::Nenhuma;
         a.paginas_detectadas.clear();
         a.detectando.clear();
@@ -1837,6 +2584,7 @@ fn mostrar_sobre(app: &Compartilhado, widgets: &Tela) {
         .application_icon("br.bigpdfeditor.Editor")
         .version(env!("CARGO_PKG_VERSION"))
         .comments(textos.sobre_texto)
+        .license_type(gtk4::License::Gpl20)
         .build();
     sobre.present();
 }
@@ -1850,39 +2598,40 @@ pub(super) fn status(widgets: &Tela, mensagem: &str) {
 // ---------------------------------------------------------------------
 
 fn escolher_abrir(app: &Compartilhado, widgets: &Tela) {
-    let dialogo = gtk4::FileChooserDialog::new(
-        Some(
-            app.borrow()
-                .textos()
-                .abrir_pdf_dica
-                .split(" (")
-                .next()
-                .unwrap_or("PDF")
-                .trim(),
-        ),
-        Some(&widgets.janela),
-        gtk4::FileChooserAction::Open,
-        &[
-            (app.borrow().textos().cancelar, gtk4::ResponseType::Cancel),
-            (app.borrow().textos().abrir, gtk4::ResponseType::Accept),
-        ],
-    );
-    let filtro = gtk4::FileFilter::new();
-    filtro.set_name(Some(app.borrow().textos().documentos_pdf));
-    filtro.add_mime_type("application/pdf");
-    dialogo.add_filter(&filtro);
-    let app = app.clone();
+    let textos = app.borrow().textos();
+    let titulo = textos
+        .abrir_pdf_dica
+        .split(" (")
+        .next()
+        .unwrap_or("PDF")
+        .trim()
+        .to_string();
+    let pasta = app
+        .borrow()
+        .caminho
+        .as_ref()
+        .and_then(|c| c.parent().map(|p| p.to_path_buf()));
+    let app2 = app.clone();
     let widgets2 = widgets.clone();
-    dialogo.connect_response(move |dialogo, resposta| {
-        if resposta == gtk4::ResponseType::Accept {
-            if let Some(caminho) = dialogo.file().and_then(|f| f.path()) {
-                abrir_com_confirmacao(&app, &widgets2, caminho);
-            }
-        }
-        dialogo.close();
-    });
-    dialogo.set_modal(true);
-    dialogo.present();
+    let app3 = app.clone();
+    let widgets3 = widgets.clone();
+    super::dialogos::abrir_arquivo(
+        &widgets.janela,
+        &titulo,
+        textos.abrir,
+        &[(textos.documentos_pdf, &["application/pdf"])],
+        pasta.as_deref(),
+        move |caminho| abrir_com_confirmacao(&app2, &widgets2, caminho),
+        move |erro| {
+            status(
+                &widgets3,
+                &preencher(
+                    app3.borrow().textos().nao_consegui_abrir_pdf,
+                    &[("mensagem", &erro)],
+                ),
+            )
+        },
+    );
 }
 
 pub(super) fn abrir_documento(app: &Compartilhado, widgets: &Tela, caminho: PathBuf) {
@@ -1903,6 +2652,8 @@ pub(super) fn abrir_documento_senha(
             let tamanhos: Vec<(f64, f64)> =
                 (0..paginas).map(|i| documento.tamanho_pagina(i)).collect();
             let mut a = app.borrow_mut();
+            a.limpar_fontes_tela();
+            a.tamanhos_originais = tamanhos.clone();
             a.tamanhos = tamanhos;
             a.documento = Some(documento);
             a.caminho = Some(caminho.clone());
@@ -2001,20 +2752,45 @@ pub(super) fn detectar_pagina_em(
     pagina: usize,
     forcar_sync: bool,
 ) -> bool {
-    let (pagina, linhas, largura, imagens_poppler, formato, caminho, senha) = {
-        let a = app.borrow();
+    let (
+        pagina,
+        origem,
+        rotacao,
+        tamanho_origem,
+        linhas,
+        largura,
+        imagens_poppler,
+        formato,
+        caminho,
+        senha,
+    ) = {
+        let mut a = app.borrow_mut();
         if a.documento.is_none() || a.paginas_detectadas.contains(&pagina) {
             return false;
         }
         if a.detectando.contains(&pagina) && !forcar_sync {
             return true;
         }
+        // Página final -> original; em branco não detecta nada.
+        let (origem, rotacao) = match a.estado.paginas.get(pagina) {
+            Some(doc) => match doc.origem {
+                Some(origem) => (origem, doc.rotacao),
+                None => {
+                    a.paginas_detectadas.insert(pagina);
+                    return false;
+                }
+            },
+            None => (pagina, 0),
+        };
         let documento = a.documento.as_ref().unwrap();
         (
             pagina,
-            documento.linhas(pagina),
-            documento.tamanho_pagina(pagina).0,
-            documento.imagens(pagina),
+            origem,
+            rotacao,
+            documento.tamanho_pagina(origem),
+            documento.linhas(origem),
+            documento.tamanho_pagina(origem).0,
+            documento.imagens(origem),
             a.config.formato_padrao,
             a.caminho.clone(),
             a.senha.as_ref().map(|s| s.copia()),
@@ -2034,15 +2810,22 @@ pub(super) fn detectar_pagina_em(
                 let senha_texto = senha
                     .as_ref()
                     .and_then(|b| std::str::from_utf8(b).ok().map(|s| s.to_string()));
-                let mut blocos = deteccao::blocos(pagina, &linhas);
-                let detectados = deteccao_pdf::detectar_completo(
+                let mut blocos = deteccao::blocos(origem, &linhas);
+                let mut detectados = deteccao_pdf::detectar_completo(
                     &caminho,
                     senha_texto.as_deref(),
-                    pagina,
+                    origem,
                     &linhas,
                     largura,
                     formato,
                     &mut blocos,
+                );
+                transformar_deteccao(
+                    &mut detectados,
+                    &mut blocos,
+                    pagina,
+                    rotacao,
+                    tamanho_origem,
                 );
                 if let Some(bytes) = &mut senha {
                     for byte in bytes.iter_mut() {
@@ -2061,6 +2844,17 @@ pub(super) fn detectar_pagina_em(
                             let mut a = app.borrow_mut();
                             a.detectando.remove(&pagina);
                             if a.caminho.as_ref() == Some(&caminho) {
+                                let imagens_poppler: Vec<Retangulo> = imagens_poppler
+                                    .iter()
+                                    .map(|area| {
+                                        girar_retangulo(
+                                            *area,
+                                            tamanho_origem.0,
+                                            tamanho_origem.1,
+                                            rotacao,
+                                        )
+                                    })
+                                    .collect();
                                 aplicar_deteccao(
                                     &mut a,
                                     pagina,
@@ -2096,21 +2890,28 @@ pub(super) fn detectar_pagina_em(
         .and_then(|b| std::str::from_utf8(b).ok().map(|s| s.to_string()));
     let (detectados, blocos) = match &caminho {
         Some(caminho) => {
-            let mut blocos = deteccao::blocos(pagina, &linhas);
-            let detectados = deteccao_pdf::detectar_completo(
+            let mut blocos = deteccao::blocos(origem, &linhas);
+            let mut detectados = deteccao_pdf::detectar_completo(
                 caminho,
                 senha_texto.as_deref(),
-                pagina,
+                origem,
                 &linhas,
                 largura,
                 formato,
                 &mut blocos,
             );
+            transformar_deteccao(
+                &mut detectados,
+                &mut blocos,
+                pagina,
+                rotacao,
+                tamanho_origem,
+            );
             (detectados, blocos)
         }
         None => {
             let (campos, caixinhas) =
-                deteccao::campos_e_caixinhas(pagina, &linhas, largura, formato);
+                deteccao::campos_e_caixinhas(origem, &linhas, largura, formato);
             (
                 deteccao_pdf::Detectados {
                     campos,
@@ -2119,10 +2920,20 @@ pub(super) fn detectar_pagina_em(
                     caminhos: Vec::new(),
                     cifrado: false,
                 },
-                deteccao::blocos(pagina, &linhas),
+                deteccao::blocos(origem, &linhas),
             )
         }
     };
+    let (mut detectados, mut blocos) = (detectados, blocos);
+    if caminho.is_none() {
+        transformar_deteccao(
+            &mut detectados,
+            &mut blocos,
+            pagina,
+            rotacao,
+            tamanho_origem,
+        );
+    }
     if let Some(bytes) = &mut senha {
         for byte in bytes.iter_mut() {
             *byte = 0;
@@ -2130,8 +2941,48 @@ pub(super) fn detectar_pagina_em(
     }
     let mut a = app.borrow_mut();
     a.detectando.remove(&pagina);
+    let imagens_poppler: Vec<Retangulo> = imagens_poppler
+        .iter()
+        .map(|area| girar_retangulo(*area, tamanho_origem.0, tamanho_origem.1, rotacao))
+        .collect();
     aplicar_deteccao(&mut a, pagina, detectados, blocos, &imagens_poppler);
     false
+}
+
+/// Detecção roda na orientação original; itens entram na
+/// página final, girados junto com ela.
+fn transformar_deteccao(
+    detectados: &mut deteccao_pdf::Detectados,
+    blocos: &mut [Bloco],
+    pagina_final: usize,
+    rotacao: i64,
+    tamanho_origem: (f64, f64),
+) {
+    let girar =
+        |area: Retangulo| girar_retangulo(area, tamanho_origem.0, tamanho_origem.1, rotacao);
+    for campo in &mut detectados.campos {
+        campo.pagina = pagina_final;
+        campo.area = girar(campo.area);
+    }
+    for caixinha in &mut detectados.caixinhas {
+        caixinha.pagina = pagina_final;
+        caixinha.area = girar(caixinha.area);
+    }
+    for imagem in &mut detectados.imagens {
+        imagem.pagina = pagina_final;
+        imagem.area = girar(imagem.area);
+    }
+    for caminho in &mut detectados.caminhos {
+        caminho.pagina = pagina_final;
+        caminho.area = girar(caminho.area);
+        for faixa in &mut caminho.faixas {
+            *faixa = girar(*faixa);
+        }
+    }
+    for bloco in blocos.iter_mut() {
+        bloco.pagina = pagina_final;
+        bloco.area = girar(bloco.area);
+    }
 }
 
 /// Aplica o resultado da detecção sem duplicar o que o usuário
@@ -2147,7 +2998,9 @@ fn aplicar_deteccao(
         return;
     }
     a.cifrado = detectados.cifrado;
-    a.caminhos.extend(detectados.caminhos);
+    if !a.caminhos.iter().any(|c| c.pagina == pagina) {
+        a.caminhos.extend(detectados.caminhos);
+    }
     for campo in detectados.campos {
         let sobrepoe = a.estado.campos.iter().any(|existente| {
             existente.pagina == pagina
@@ -2174,7 +3027,17 @@ fn aplicar_deteccao(
             a.estado.caixinhas.push(caixinha);
         }
     }
-    a.estado.blocos.extend(blocos);
+    for bloco in blocos {
+        let existe = a.estado.blocos.iter().any(|existente| {
+            existente.pagina == pagina
+                && existente.texto_original == bloco.texto_original
+                && existente.area.sobreposicao(&bloco.area)
+                    > 0.5 * existente.area.area().min(bloco.area.area())
+        });
+        if !existe {
+            a.estado.blocos.push(bloco);
+        }
+    }
     if detectados.imagens.is_empty() {
         // Reserva: imagem que o fluxo não expõe (inline, por exemplo).
         for area in imagens_poppler {
@@ -2186,13 +3049,25 @@ fn aplicar_deteccao(
             });
         }
     } else {
-        a.imagens_originais.extend(detectados.imagens);
+        for imagem in detectados.imagens {
+            let existe = a.imagens_originais.iter().any(|existente| {
+                existente.pagina == pagina && existente.ocorrencia == imagem.ocorrencia
+            });
+            if !existe {
+                a.imagens_originais.push(imagem);
+            }
+        }
     }
     a.paginas_detectadas.insert(pagina);
 }
 
 /// Pré-renderiza páginas vizinhas em outra thread (cache quente).
 fn pre_renderizar_vizinhas(app: &Compartilhado, widgets: &Tela) {
+    if !app.borrow().estado.paginas.is_empty() {
+        // Ordem final difere da original: cache é por índice
+        // final e só a visível renderiza (arquivo grande leve).
+        return;
+    }
     let (caminho, pagina, zoom, total, senha) = {
         let a = app.borrow();
         match (&a.caminho, &a.documento) {
@@ -2276,19 +3151,65 @@ fn aplicar_barra(app: &Compartilhado, widgets: &Tela, acao: AcaoBarra) {
     // Ações nomeadas do painel lateral, cada uma no seu tipo de
     // seleção — sem misturar preencher com editar texto.
     match acao {
-        AcaoBarra::DataHoje => return inserir_data(app, widgets),
-        AcaoBarra::Assinatura => return inserir_assinatura(app, widgets),
         AcaoBarra::InserirImagem | AcaoBarra::SubstituirImagem => {
             return escolher_imagem(app, widgets)
         }
         AcaoBarra::ApagarImagem => return apagar_imagem(app, widgets),
-        AcaoBarra::DadoGuardado => {
+        AcaoBarra::GirarImagem(graus) => return girar_imagem(app, widgets, graus),
+        AcaoBarra::AlinharFolha(tipo) => return alinhar_na_folha(app, widgets, tipo),
+        AcaoBarra::MargemCm(qual, cm) => {
+            return super::acoes::margem_layout(app, widgets, qual, cm)
+        }
+        AcaoBarra::TamanhoImagemCm(largura, cm) => {
+            return tamanho_imagem_cm(app, widgets, largura, cm)
+        }
+        AcaoBarra::AjusteImagem(tipo, valor) => {
+            return super::acoes::ajustar_imagem(app, widgets, tipo, valor)
+        }
+        AcaoBarra::PretoBranco(ligado) => {
+            return super::acoes::preto_branco_imagem(app, widgets, ligado)
+        }
+        AcaoBarra::VoltarOriginal => return super::acoes::voltar_original_imagem(app, widgets),
+        AcaoBarra::CortarImagem => return super::acoes::iniciar_corte(app, widgets),
+        AcaoBarra::ConfirmarCorte => return super::acoes::confirmar_corte(app, widgets),
+        AcaoBarra::CancelarCorte => return super::acoes::cancelar_corte(app, widgets),
+        AcaoBarra::PosicaoImagemCm(x, cm) => {
+            return super::acoes::posicao_imagem_cm(app, widgets, x, cm)
+        }
+        AcaoBarra::ManterProporcao(manter) => {
+            app.borrow_mut().manter_proporcao = manter;
+            return;
+        }
+        AcaoBarra::GirarPagina => return girar_pagina(app, widgets),
+        AcaoBarra::ApagarPagina => return apagar_pagina(app, widgets),
+        AcaoBarra::InserirPaginaBranco => return inserir_pagina_branco(app, widgets),
+        AcaoBarra::DadoGuardado | AcaoBarra::DadoNomeado(_) | AcaoBarra::LimparCampo => {
             flush_editor(app, widgets);
             let mut a = app.borrow_mut();
+            if !a.pode_preencher() {
+                status(widgets, a.textos().pdf_nao_permite_alteracao);
+                return;
+            }
             if let Selecao::Campo(i) = a.selecao {
-                if let Some(campo) = a.estado.campos.get(i).cloned() {
-                    if let Some(valor) = a.config.sugestao(&campo.rotulo).map(|v| v.to_string()) {
-                        a.retrato();
+                let valor =
+                    match acao {
+                        AcaoBarra::LimparCampo => Some(String::new()),
+                        AcaoBarra::DadoNomeado(indice) => {
+                            let valor = match indice {
+                                0 => &a.config.nome,
+                                1 => &a.config.endereco,
+                                2 => &a.config.telefone,
+                                _ => &a.config.cidade,
+                            };
+                            (!valor.trim().is_empty()).then(|| valor.clone())
+                        }
+                        _ => a.estado.campos.get(i).and_then(|campo| {
+                            a.config.sugestao(&campo.rotulo).map(|v| v.to_string())
+                        }),
+                    };
+                if let Some(valor) = valor {
+                    if a.estado.campos.get(i).map(|c| &c.texto) != Some(&valor) {
+                        a.registrar();
                         a.estado.campos[i].texto = valor;
                         a.retrato_pendente = false;
                     }
@@ -2308,6 +3229,16 @@ fn aplicar_barra(app: &Compartilhado, widgets: &Tela, acao: AcaoBarra) {
         atualizar(app, widgets);
         return;
     }
+    // Permissão por ação: campo exige preencher, parágrafo exige modificar.
+    let permitido = match a.selecao {
+        Selecao::Campo(_) => a.pode_preencher(),
+        Selecao::Bloco(_) => a.pode_modificar(),
+        _ => false,
+    };
+    if !permitido {
+        status(widgets, a.textos().pdf_nao_permite_alteracao);
+        return;
+    }
     a.registrar();
     let aplicar = |formato: &mut Formatacao| match acao {
         AcaoBarra::Fonte(familia) => formato.familia = familia,
@@ -2317,6 +3248,10 @@ fn aplicar_barra(app: &Compartilhado, widgets: &Tela, acao: AcaoBarra) {
         AcaoBarra::Italico => formato.italico = !formato.italico,
         AcaoBarra::Sublinhado => formato.sublinhado = !formato.sublinhado,
         AcaoBarra::Alinhamento(alinhamento) => formato.alinhamento = alinhamento,
+        AcaoBarra::Espacamento(valor) => formato.espacamento_linhas = valor,
+        AcaoBarra::RecuoPrimeiraLinha(ligado) => {
+            formato.recuo_primeira_linha = if ligado { RECUO_PT } else { 0.0 }
+        }
         _ => {}
     };
     match acao {

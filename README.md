@@ -51,13 +51,41 @@ modo. O clique decide pelo que está embaixo dele.
 - **Rolagem contínua:** as páginas ficam empilhadas e rolar
   atravessa de uma pra outra, sem botão de trocar página.
 - **Painel lateral de edição**, à direita da folha, com nome em
-  cada opção: campo selecionado mostra o de preencher (fonte,
-  tamanho, cor, negrito, aplicar em todos, data de hoje,
-  assinatura, dado guardado); parágrafo mostra o de reescrever
-  (também itálico, sublinhado e alinhamento); imagem mostra
-  substituir/apagar. Sem documento, painel nenhum na tela vazia.
+  cada opção: campo selecionado mostra o de preencher (Fonte,
+  Tamanho, Cor, negrito/itálico/sublinhado, alinhamento,
+  aplicar em todos, dados guardados nomeados e limpar campo);
+  parágrafo mostra o de reescrever (também espaçamento entre
+  linhas, recuo da primeira linha e o nome real da fonte
+  original); imagem mostra girar, tamanho exato em cm, cortar,
+  brilho/contraste/saturação, preto e branco, transparência,
+  sombra, propriedades, substituir e apagar; sem seleção, o
+  documento (inserir imagem, girar página, inserir página em
+  branco, apagar página e as margens do layout em cm).
+  **Alinhar na folha** (centro, margens, topo e base) vale pra
+  imagem e parágrafo, com guias de encaixe ao arrastar. Sem
+  documento, painel nenhum na tela vazia. A lateral pode ser
+  ocultada (botão na barra de cima, menu ou **F9**) e ficar à
+  esquerda ou à direita (Configurações).
+  **Data de hoje** e **Assinatura** ficam na barra de cima, com
+  nome visível, ao lado do zoom (lupa−, percentual, lupa+).
+  Lupa é só zoom: tamanho de fonte é o controle **Tamanho**,
+  com −/+ nomeados na lateral.
+- **Fonte do documento na tela:** ao editar um parágrafo, a
+  prioridade é do PDF — fonte embutida aproveitável (e com
+  licença que permite) é usada na edição; senão, a família
+  exata instalada no sistema; caractere sem glifo cai pra
+  equivalente só nele. Sem banco de fontes no app: quem guarda
+  as fontes do sistema é o fontconfig.
 - **Barra de rolagem vertical visível**, mostrando onde você
   está no documento inteiro; arrastar rola até lá.
+- **Janela do seu jeito:** tamanho, maximizada, largura, lado
+  e visibilidade do painel lateral (divisória arrastável)
+  ficam guardados nas configurações do programa e voltam na
+  próxima abertura.
+- **Diálogo de arquivo novo** (GtkFileDialog): abrir, salvar
+  cópia e escolher imagem usam o diálogo atual do GTK — pelo
+  portal quando ele existe, pelo diálogo do próprio GTK
+  quando não.
 - **Desfazer/refazer** e **salvar cópia achatada**, pronta pra
   imprimir ou mandar.
 
@@ -141,6 +169,7 @@ Nada é baixado ao abrir o app.
 | Ctrl+roda do mouse | Zoom onde o cursor está |
 | Ctrl+`+` / Ctrl+`-` / Ctrl+`0` | Zoom |
 | PageUp / PageDown | Página anterior / próxima |
+| F9 | Mostrar/ocultar barra lateral |
 
 ## Arquivos grandes
 
@@ -183,8 +212,9 @@ relação com o documento:
 
 ## Licença
 
-Licença do app **em definição** pelo autor. Os ícones Tabler
-são MIT — ver `THIRD-PARTY-LICENSES.md`.
+O BigPDFEditor é software livre: **GPL-2.0 ou posterior**
+(GPL-2.0-or-later) — texto completo em [`LICENSE`](LICENSE).
+Os ícones Tabler são MIT — ver `THIRD-PARTY-LICENSES.md`.
 
 ---
 
@@ -210,5 +240,5 @@ The interface is fully translated into 12 languages via gettext
 daily limit, no watermark. **Status: alpha, in real-world
 testing.** Build on Arch Linux with
 `sudo pacman -S --needed rust gtk4 libadwaita poppler-glib librsvg gettext`
-and `cargo run --release`. App license still to be defined by
-the author; Tabler icons are MIT.
+and `cargo run --release`. Licensed under GPL-2.0-or-later
+(see `LICENSE`); Tabler icons are MIT.

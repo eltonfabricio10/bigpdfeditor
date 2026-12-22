@@ -3,7 +3,9 @@
 //! nada: editor só abre onde já tem campo, texto ou imagem.
 
 use super::janela::{atualizar, focar_selecao, status, App, Arrasto, Compartilhado, Selecao, Tela};
-use super::tela::{deslocamento_em, deslocamentos_blocos, renderizar_pagina, y_original};
+use super::tela::{
+    deslocamento_em, deslocamentos_blocos, girar_superficie, renderizar_pagina, y_original,
+};
 use bigpdfeditor::modelo::*;
 use bigpdfeditor::reflow;
 use gtk4::prelude::*;
@@ -162,8 +164,8 @@ pub(super) fn clicar_folha(app: &Compartilhado, widgets: &Tela, x_tela: f64, y_t
                 bloco.area.altura
             };
             Retangulo::new(
-                bloco.area.x - 2.0,
-                bloco.area.y + desloc - 2.0,
+                bloco.area.x + bloco.deslocamento.0 - 2.0,
+                bloco.area.y + bloco.deslocamento.1 + desloc - 2.0,
                 bloco.area.largura + 4.0,
                 altura + 4.0,
             )
@@ -223,6 +225,71 @@ pub(super) fn clicar_folha(app: &Compartilhado, widgets: &Tela, x_tela: f64, y_t
             drop(a);
             atualizar(app, widgets);
         }
+    }
+}
+
+/// Hover da folha: mesmo alvo do clique, sem selecionar.
+/// Só muda (e redesenha) quando o alvo troca — sem piscar.
+pub(super) fn atualizar_hover(app: &Compartilhado, widgets: &Tela, x_tela: f64, y_tela: f64) {
+    let mut a = app.borrow_mut();
+    if a.documento.is_none() || a.arrasto.is_some() {
+        return;
+    }
+    let (pagina, x, y) = para_pdf(&a, x_tela, y_tela);
+    let caixinha = a
+        .estado
+        .caixinhas
+        .iter()
+        .enumerate()
+        .find(|(_, c)| {
+            c.pagina == pagina
+                && c.area
+                    .deslocado(0.0, deslocamento_em(&a, pagina, c.area.y))
+                    .contem(x, y)
+        })
+        .map(|(i, _)| (1u8, i));
+    let campo = a
+        .estado
+        .campos
+        .iter()
+        .enumerate()
+        .find(|(_, c)| {
+            c.pagina == pagina
+                && c.area
+                    .deslocado(0.0, deslocamento_em(&a, pagina, c.area.y))
+                    .contem(x, y)
+        })
+        .map(|(i, _)| (0u8, i));
+    let deslocamentos = deslocamentos_blocos(&a);
+    let paragrafo = a
+        .estado
+        .blocos
+        .iter()
+        .enumerate()
+        .find(|(i, bloco)| {
+            if bloco.pagina != pagina {
+                return false;
+            }
+            let desloc = deslocamentos.get(i).copied().unwrap_or(0.0);
+            let altura = if bloco.foi_editado() {
+                reflow::altura(&bloco.texto, bloco.area.largura, &bloco.formato)
+            } else {
+                bloco.area.altura
+            };
+            Retangulo::new(
+                bloco.area.x + bloco.deslocamento.0 - 2.0,
+                bloco.area.y + bloco.deslocamento.1 + desloc - 2.0,
+                bloco.area.largura + 4.0,
+                altura + 4.0,
+            )
+            .contem(x, y)
+        })
+        .map(|(i, _)| (2u8, i));
+    let novo = caixinha.or(campo).or(paragrafo);
+    if novo != a.hover {
+        a.hover = novo;
+        drop(a);
+        widgets.area.queue_draw();
     }
 }
 
@@ -318,22 +385,43 @@ pub(super) fn comecar_arrasto(app: &Compartilhado, x_tela: f64, y_tela: f64) {
         }
     }
     let area = match a.selecao {
-        Selecao::Imagem(i) => a.estado.imagens.get(i).map(|img| img.area),
+        Selecao::Imagem(i) => a
+            .cortando
+            .or_else(|| a.estado.imagens.get(i).map(|img| img.area)),
         Selecao::ImagemOriginal(i) => a.imagens_originais.get(i).map(|o| o.area),
         _ => None,
     };
     if let Some(area) = area {
         // Colocada e original: as duas estão deslocadas na prévia.
         let na_tela = area.deslocado(0.0, deslocamento_em(&a, pagina, area.y));
-        if na_tela.contem(x, y) {
-            // Alça em pixels de tela, não em pontos: em zoom pequeno
-            // ela continua pegável.
-            let alcance = 14.0 / a.zoom.max(0.1);
-            let redimensionando =
-                (x - na_tela.direita()).abs() < alcance && (y - na_tela.baixo()).abs() < alcance;
+        // Alças em pixels de tela, não em pontos: em zoom
+        // pequeno continuam pegáveis. Cantos e laterais.
+        let alcance = 12.0 / a.zoom.max(0.1);
+        let expandida = Retangulo::new(
+            na_tela.x - alcance,
+            na_tela.y - alcance,
+            na_tela.largura + alcance * 2.0,
+            na_tela.altura + alcance * 2.0,
+        );
+        if expandida.contem(x, y) {
+            let dir_x = if (x - na_tela.x).abs() < alcance {
+                -1
+            } else if (x - na_tela.direita()).abs() < alcance {
+                1
+            } else {
+                0
+            };
+            let dir_y = if (y - na_tela.y).abs() < alcance {
+                -1
+            } else if (y - na_tela.baixo()).abs() < alcance {
+                1
+            } else {
+                0
+            };
             a.arrasto = Some(Arrasto {
                 area_inicial: area,
-                redimensionando,
+                redimensionando: dir_x != 0 || dir_y != 0,
+                alca: (dir_x, dir_y),
                 mexeu: false,
             });
         }
@@ -342,7 +430,19 @@ pub(super) fn comecar_arrasto(app: &Compartilhado, x_tela: f64, y_tela: f64) {
 
 pub(super) fn atualizar_arrasto(app: &Compartilhado, widgets: &Tela, dx_tela: f64, dy_tela: f64) {
     let mut a = app.borrow_mut();
-    let Some(arrasto) = &a.arrasto else { return };
+    let Some(arrasto) = a
+        .arrasto
+        .as_ref()
+        .map(|x| (x.area_inicial, x.redimensionando, x.alca, x.mexeu))
+    else {
+        return;
+    };
+    let arrasto = &Arrasto {
+        area_inicial: arrasto.0,
+        redimensionando: arrasto.1,
+        alca: arrasto.2,
+        mexeu: arrasto.3,
+    };
     let (dx, dy) = (dx_tela / a.zoom, dy_tela / a.zoom);
     if dx.abs() < 0.5 && dy.abs() < 0.5 && !arrasto.mexeu {
         return;
@@ -353,29 +453,78 @@ pub(super) fn atualizar_arrasto(app: &Compartilhado, widgets: &Tela, dx_tela: f6
     // original que, deslocada, cai onde o mouse soltou.
     let pagina_arrasto = a.pagina;
     let nova = if arrasto.redimensionando {
-        // Mantém a proporção (assinatura não pode esticar torta).
-        let proporcao = if inicial.altura > 0.0 {
-            inicial.largura / inicial.altura
-        } else {
-            1.0
-        };
-        let largura = (inicial.largura + dx)
-            .max(16.0)
-            .min((largura_pag - inicial.x).max(16.0));
-        let altura = (largura / proporcao)
-            .max(8.0)
-            .min((altura_pag - inicial.y).max(8.0));
-        Retangulo::new(inicial.x, inicial.y, altura * proporcao, altura)
+        let (dir_x, dir_y) = arrasto.alca;
+        let mut x = inicial.x;
+        let mut y = inicial.y;
+        let mut largura = inicial.largura;
+        let mut altura = inicial.altura;
+        if dir_x == 1 {
+            largura = (inicial.largura + dx).max(16.0);
+        } else if dir_x == -1 {
+            largura = (inicial.largura - dx).max(16.0);
+            x = inicial.direita() - largura;
+        }
+        if dir_y == 1 {
+            altura = (inicial.altura + dy).max(8.0);
+        } else if dir_y == -1 {
+            altura = (inicial.altura - dy).max(8.0);
+            y = inicial.baixo() - altura;
+        }
+        if a.manter_proporcao && inicial.altura > 0.0 {
+            // Proporção travada (assinatura não estica torta):
+            // o lado mexido manda, o outro acompanha.
+            let proporcao = inicial.largura / inicial.altura;
+            if dir_x != 0 {
+                altura = (largura / proporcao).max(8.0);
+                if dir_y == -1 {
+                    y = inicial.baixo() - altura;
+                }
+            } else if dir_y != 0 {
+                largura = (altura * proporcao).max(16.0);
+            }
+        }
+        x = x.clamp(0.0, (largura_pag - largura).max(0.0));
+        y = y.clamp(0.0, (altura_pag - altura).max(0.0));
+        Retangulo::new(x, y, largura.min(largura_pag), altura.min(altura_pag))
     } else {
-        // Nunca some pra fora da página.
+        // Nunca some pra fora da página. Encaixe suave no
+        // centro e nas margens do layout, com guia na tela.
         let y_visual = inicial.y + deslocamento_em(&a, pagina_arrasto, inicial.y) + dy;
-        Retangulo::new(
-            (inicial.x + dx).clamp(0.0, (largura_pag - inicial.largura).max(0.0)),
-            y_original(&a, pagina_arrasto, y_visual)
-                .clamp(0.0, (altura_pag - inicial.altura).max(0.0)),
-            inicial.largura,
-            inicial.altura,
-        )
+        let mut x = (inicial.x + dx).clamp(0.0, (largura_pag - inicial.largura).max(0.0));
+        let mut y = y_original(&a, pagina_arrasto, y_visual)
+            .clamp(0.0, (altura_pag - inicial.altura).max(0.0));
+        let margens = a.estado.margens;
+        let tolerancia = 6.0 / a.zoom.max(0.25);
+        let mut guia_x = None;
+        for alvo in [
+            (largura_pag - inicial.largura) / 2.0,
+            margens.esquerda,
+            largura_pag - margens.direita - inicial.largura,
+        ] {
+            if (x - alvo).abs() <= tolerancia {
+                x = alvo.max(0.0);
+                guia_x = Some(x + inicial.largura / 2.0);
+                break;
+            }
+        }
+        let mut guia_y = None;
+        for alvo in [
+            (altura_pag - inicial.altura) / 2.0,
+            margens.cima,
+            altura_pag - margens.baixo - inicial.altura,
+        ] {
+            if (y - alvo).abs() <= tolerancia {
+                y = alvo.max(0.0);
+                guia_y = Some(y + inicial.altura / 2.0);
+                break;
+            }
+        }
+        a.guia = if guia_x.is_some() || guia_y.is_some() {
+            Some((pagina_arrasto, guia_x, guia_y))
+        } else {
+            None
+        };
+        Retangulo::new(x, y, inicial.largura, inicial.altura)
     };
     if !a.arrasto.as_ref().map(|x| x.mexeu).unwrap_or(false) {
         // Só registra no histórico quando mexeu de verdade.
@@ -383,6 +532,12 @@ pub(super) fn atualizar_arrasto(app: &Compartilhado, widgets: &Tela, dx_tela: f6
         if let Some(arrasto) = &mut a.arrasto {
             arrasto.mexeu = true;
         }
+    }
+    if a.cortando.is_some() && arrasto.redimensionando {
+        a.cortando = Some(nova);
+        drop(a);
+        widgets.area.queue_draw();
+        return;
     }
     match a.selecao {
         Selecao::Imagem(i) => {
@@ -413,6 +568,14 @@ pub(super) fn atualizar_arrasto(app: &Compartilhado, widgets: &Tela, dx_tela: f6
                         cobrir_original: Some(original.area),
                         substituir: false,
                         apagada: false,
+                        rotacao: 0,
+                        brilho: 0.0,
+                        contraste: 0.0,
+                        saturacao: 1.0,
+                        preto_branco: false,
+                        transparencia: 0.0,
+                        corte: None,
+                        sombra: 0.0,
                     },
                 };
                 a.estado.imagens.push(imagem);
@@ -427,7 +590,7 @@ pub(super) fn atualizar_arrasto(app: &Compartilhado, widgets: &Tela, dx_tela: f6
 
 /// Recorta a região da imagem original da página renderizada em
 /// alta resolução, pra poder mover/redimensionar/substituir.
-fn recortar_imagem_original(
+pub(super) fn recortar_imagem_original(
     a: &App,
     pagina: usize,
     area_original: Retangulo,
@@ -435,7 +598,13 @@ fn recortar_imagem_original(
 ) -> Option<Imagem> {
     let documento = a.documento.as_ref()?;
     let zoom = 2.0;
-    let mut superficie = renderizar_pagina(documento, pagina, zoom)?;
+    // Página final pode estar girada/inserida: renderiza a
+    // original e gira igual à folha.
+    let (origem, rotacao) = match a.estado.paginas.get(pagina) {
+        Some(doc) => (doc.origem?, doc.rotacao),
+        None => (pagina, 0),
+    };
+    let mut superficie = girar_superficie(renderizar_pagina(documento, origem, zoom)?, rotacao);
     let (x0, y0) = (
         (area_original.x * zoom) as i32,
         (area_original.y * zoom) as i32,
@@ -471,6 +640,14 @@ fn recortar_imagem_original(
         cobrir_original: Some(area_original),
         substituir: false,
         apagada: false,
+        rotacao: 0,
+        brilho: 0.0,
+        contraste: 0.0,
+        saturacao: 1.0,
+        preto_branco: false,
+        transparencia: 0.0,
+        corte: None,
+        sombra: 0.0,
     })
 }
 

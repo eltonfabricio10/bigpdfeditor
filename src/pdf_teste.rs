@@ -755,3 +755,51 @@ pub fn criar_confianca_desenho(destino: &Path) -> Result<(), String> {
     let recursos = recursos_f1(&mut doc);
     finalizar(&mut doc, d, recursos, Vec::new(), None, destino)
 }
+
+/// Lista numerada com palavra em negrito por item (caso real
+/// do Elton, dados fictícios): cada item na sua linha.
+pub fn criar_lista_negrito(destino: &Path) -> Result<(), String> {
+    let mut doc = Document::with_version("1.5");
+    let itens: [(&str, &str, &str); 5] = [
+        ("1. Quando ouvir ", "Nossa Senhora", ", junte as mãos."),
+        (
+            "2. Quando ouvir ",
+            "auxílio",
+            ", abra as mãos como quem pede ajuda.",
+        ),
+        ("3. Quando ouvir ", "Mãe", ", leve a mão ao peito."),
+        (
+            "4. Quando ouvir ",
+            "proteção",
+            ", abrace os ombros com suavidade.",
+        ),
+        (
+            "5. Quando ouvir ",
+            "rezar",
+            ", abaixe a cabeça por um instante.",
+        ),
+    ];
+    let mut d = Desenho { ops: Vec::new() };
+    for (i, (antes, negrito, depois)) in itens.iter().enumerate() {
+        let y = 120.0 + i as f64 * 18.0;
+        let formato = crate::modelo::Formatacao {
+            tamanho: 12.0,
+            ..crate::modelo::Formatacao::default()
+        };
+        let x_negrito = 56.0 + crate::reflow::largura_texto(antes, &formato);
+        let mut formato_negrito = formato;
+        formato_negrito.negrito = true;
+        let x_depois = x_negrito + crate::reflow::largura_texto(negrito, &formato_negrito);
+        d.texto(56.0, y, 12.0, "F1", antes);
+        d.texto(x_negrito, y, 12.0, "F2", negrito);
+        d.texto(x_depois, y, 12.0, "F1", depois);
+    }
+    let f1 = fonte_padrao(&mut doc, "Helvetica");
+    let f2 = fonte_padrao(&mut doc, "Helvetica-Bold");
+    let mut fontes = Dictionary::new();
+    fontes.set("F1", Object::Reference(f1));
+    fontes.set("F2", Object::Reference(f2));
+    let mut recursos = Dictionary::new();
+    recursos.set("Font", Object::Dictionary(fontes));
+    finalizar(&mut doc, d, recursos, Vec::new(), None, destino)
+}

@@ -6,11 +6,10 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 fn main() -> gtk4::glib::ExitCode {
-    // Arquivo local é o caso do app: sem depender do gvfs, a caixa
-    // de abrir/salvar funciona mesmo em sistema enxuto sem ele.
-    if std::env::var_os("GIO_USE_VFS").is_none() {
-        std::env::set_var("GIO_USE_VFS", "local");
-    }
+    // Diálogo de arquivo novo (GtkFileDialog): com portal ele
+    // usa o diálogo do sistema; sem portal/gvfs (Arch enxuto)
+    // cai pro diálogo do próprio GTK. Não forçar
+    // GIO_USE_VFS=local, que atrapalhava o caminho do portal.
     let aplicativo = libadwaita::Application::builder()
         .application_id("br.bigpdfeditor.Editor")
         .flags(gtk4::gio::ApplicationFlags::HANDLES_OPEN)

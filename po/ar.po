@@ -54,13 +54,17 @@ msgstr "تصغير"
 msgid "Zoom in"
 msgstr "تكبير"
 
+#. campo: zoom
+msgid "Zoom"
+msgstr "التكبير"
+
 #. campo: data_de_hoje
 msgid "Today's date"
 msgstr "تاريخ اليوم"
 
-#. campo: assinatura_guardada
-msgid "Saved signature"
-msgstr "التوقيع المحفوظ"
+#. campo: assinatura
+msgid "Signature"
+msgstr "التوقيع"
 
 #. campo: inserir_imagem
 msgid "Insert image"
@@ -95,8 +99,8 @@ msgid "Go to page"
 msgstr "الانتقال إلى صفحة"
 
 #. campo: pagina_de
-msgid "/ {total} · {zoom}%"
-msgstr "/ {total} · {zoom}%"
+msgid "/ {total}"
+msgstr "/ {total}"
 
 #. campo: usar_valor
 msgid "Use: {valor}"
@@ -519,3 +523,203 @@ msgstr "المستند"
 #. campo: substituir_imagem
 msgid "Replace image"
 msgstr "استبدال الصورة"
+
+#. campo: limpar_campo
+msgid "Clear field"
+msgstr "مسح الحقل"
+
+#. campo: dados_guardados
+msgid "Saved details"
+msgstr "البيانات المحفوظة"
+
+#. campo: espacamento_linhas
+msgid "Line spacing"
+msgstr "تباعد الأسطر"
+
+#. campo: recuo_primeira_linha
+msgid "First line indent"
+msgstr "مسافة السطر الأول"
+
+#. campo: girar_esquerda
+msgid "Rotate left"
+msgstr "تدوير لليسار"
+
+#. campo: girar_direita
+msgid "Rotate right"
+msgstr "تدوير لليمين"
+
+#. campo: centralizar_horizontal
+msgid "Center horizontally"
+msgstr "توسيط أفقي"
+
+#. campo: centralizar_vertical
+msgid "Center vertically"
+msgstr "توسيط عمودي"
+
+#. campo: largura_cm
+msgid "Width (cm)"
+msgstr "العرض (سم)"
+
+#. campo: altura_cm
+msgid "Height (cm)"
+msgstr "الارتفاع (سم)"
+
+#. campo: manter_proporcao
+msgid "Keep proportions"
+msgstr "الحفاظ على النسب"
+
+#. campo: girar_pagina
+msgid "Rotate page"
+msgstr "تدوير الصفحة"
+
+#. campo: apagar_pagina
+msgid "Delete page"
+msgstr "حذف الصفحة"
+
+#. campo: inserir_pagina_branco
+msgid "Insert blank page"
+msgstr "إدراج صفحة فارغة"
+
+#. campo: apagar_pagina_titulo
+msgid "Delete this page?"
+msgstr "حذف هذه الصفحة؟"
+
+#. campo: apagar_pagina_texto
+msgid "This page has changes. Delete it anyway?"
+msgstr "تحتوي هذه الصفحة على تغييرات. حذفها على أي حال؟"
+
+#. campo: ultima_pagina
+msgid "The document needs at least one page."
+msgstr "يحتاج المستند إلى صفحة واحدة على الأقل."
+
+#. campo: fonte_original
+msgid "Original font: {nome}"
+msgstr "الخط الأصلي: {nome}"
+
+#. campo: cortar_imagem
+msgid "Crop image"
+msgstr "قص الصورة"
+
+#. campo: confirmar_corte
+msgid "Apply crop"
+msgstr "تأكيد القص"
+
+#. campo: cancelar_corte
+msgid "Cancel crop"
+msgstr "إلغاء القص"
+
+#. campo: brilho
+msgid "Brightness"
+msgstr "السطوع"
+
+#. campo: contraste
+msgid "Contrast"
+msgstr "التباين"
+
+#. campo: saturacao
+msgid "Saturation"
+msgstr "التشبع"
+
+#. campo: preto_branco
+msgid "Black and white"
+msgstr "أبيض وأسود"
+
+#. campo: transparencia
+msgid "Transparency"
+msgstr "الشفافية"
+
+#. campo: sombra
+msgid "Shadow"
+msgstr "الظل"
+
+#. campo: voltar_original
+msgid "Back to original"
+msgstr "العودة إلى الأصل"
+
+#. campo: propriedades
+msgid "Properties"
+msgstr "الخصائص"
+
+#. campo: posicao_x_cm
+msgid "Position X (cm)"
+msgstr "الموضع X (سم)"
+
+#. campo: posicao_y_cm
+msgid "Position Y (cm)"
+msgstr "الموضع Y (سم)"
+
+#. campo: dimensoes_px
+msgid "{largura} × {altura} pixels"
+msgstr "{largura} × {altura} بكسل"
+
+#. campo: rotacao_graus
+msgid "Rotation: {graus}°"
+msgstr "الدوران: {graus}°"
+
+#. campo: alinhar_na_folha
+msgid "Align on page"
+msgstr "المحاذاة على الصفحة"
+
+#. campo: centro_horizontal
+msgid "Horizontal center"
+msgstr "المركز الأفقي"
+
+#. campo: centro_vertical
+msgid "Vertical center"
+msgstr "المركز العمودي"
+
+#. campo: margem_esquerda
+msgid "Left margin"
+msgstr "الهامش الأيسر"
+
+#. campo: margem_direita
+msgid "Right margin"
+msgstr "الهامش الأيمن"
+
+#. campo: topo_folha
+msgid "Top of page"
+msgstr "أعلى الصفحة"
+
+#. campo: base_folha
+msgid "Bottom of page"
+msgstr "أسفل الصفحة"
+
+#. campo: layout_pagina
+msgid "Page layout"
+msgstr "تخطيط الصفحة"
+
+#. campo: margem_superior_cm
+msgid "Top margin (cm)"
+msgstr "الهامش العلوي (سم)"
+
+#. campo: margem_inferior_cm
+msgid "Bottom margin (cm)"
+msgstr "الهامش السفلي (سم)"
+
+#. campo: margem_esquerda_cm
+msgid "Left margin (cm)"
+msgstr "الهامش الأيسر (سم)"
+
+#. campo: margem_direita_cm
+msgid "Right margin (cm)"
+msgstr "الهامش الأيمن (سم)"
+
+#. campo: mostrar_lateral
+msgid "Show side panel"
+msgstr "إظهار الشريط الجانبي"
+
+#. campo: ocultar_lateral
+msgid "Hide side panel"
+msgstr "إخفاء الشريط الجانبي"
+
+#. campo: posicao_lateral
+msgid "Side panel position"
+msgstr "موضع الشريط الجانبي"
+
+#. campo: lado_esquerdo
+msgid "Left"
+msgstr "اليسار"
+
+#. campo: lado_direito
+msgid "Right"
+msgstr "اليمين"

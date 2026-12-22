@@ -54,13 +54,17 @@ msgstr "Уменьшить масштаб"
 msgid "Zoom in"
 msgstr "Увеличить масштаб"
 
+#. campo: zoom
+msgid "Zoom"
+msgstr "Масштаб"
+
 #. campo: data_de_hoje
 msgid "Today's date"
 msgstr "Сегодняшняя дата"
 
-#. campo: assinatura_guardada
-msgid "Saved signature"
-msgstr "Сохранённая подпись"
+#. campo: assinatura
+msgid "Signature"
+msgstr "Подпись"
 
 #. campo: inserir_imagem
 msgid "Insert image"
@@ -95,8 +99,8 @@ msgid "Go to page"
 msgstr "Перейти к странице"
 
 #. campo: pagina_de
-msgid "/ {total} · {zoom}%"
-msgstr "/ {total} · {zoom}%"
+msgid "/ {total}"
+msgstr "/ {total}"
 
 #. campo: usar_valor
 msgid "Use: {valor}"
@@ -519,3 +523,203 @@ msgstr "Документ"
 #. campo: substituir_imagem
 msgid "Replace image"
 msgstr "Заменить изображение"
+
+#. campo: limpar_campo
+msgid "Clear field"
+msgstr "Очистить поле"
+
+#. campo: dados_guardados
+msgid "Saved details"
+msgstr "Сохранённые данные"
+
+#. campo: espacamento_linhas
+msgid "Line spacing"
+msgstr "Межстрочный интервал"
+
+#. campo: recuo_primeira_linha
+msgid "First line indent"
+msgstr "Отступ первой строки"
+
+#. campo: girar_esquerda
+msgid "Rotate left"
+msgstr "Повернуть влево"
+
+#. campo: girar_direita
+msgid "Rotate right"
+msgstr "Повернуть вправо"
+
+#. campo: centralizar_horizontal
+msgid "Center horizontally"
+msgstr "Центрировать по горизонтали"
+
+#. campo: centralizar_vertical
+msgid "Center vertically"
+msgstr "Центрировать по вертикали"
+
+#. campo: largura_cm
+msgid "Width (cm)"
+msgstr "Ширина (см)"
+
+#. campo: altura_cm
+msgid "Height (cm)"
+msgstr "Высота (см)"
+
+#. campo: manter_proporcao
+msgid "Keep proportions"
+msgstr "Сохранять пропорции"
+
+#. campo: girar_pagina
+msgid "Rotate page"
+msgstr "Повернуть страницу"
+
+#. campo: apagar_pagina
+msgid "Delete page"
+msgstr "Удалить страницу"
+
+#. campo: inserir_pagina_branco
+msgid "Insert blank page"
+msgstr "Вставить пустую страницу"
+
+#. campo: apagar_pagina_titulo
+msgid "Delete this page?"
+msgstr "Удалить эту страницу?"
+
+#. campo: apagar_pagina_texto
+msgid "This page has changes. Delete it anyway?"
+msgstr "На этой странице есть изменения. Всё равно удалить?"
+
+#. campo: ultima_pagina
+msgid "The document needs at least one page."
+msgstr "Документу нужна хотя бы одна страница."
+
+#. campo: fonte_original
+msgid "Original font: {nome}"
+msgstr "Исходный шрифт: {nome}"
+
+#. campo: cortar_imagem
+msgid "Crop image"
+msgstr "Обрезать изображение"
+
+#. campo: confirmar_corte
+msgid "Apply crop"
+msgstr "Подтвердить обрезку"
+
+#. campo: cancelar_corte
+msgid "Cancel crop"
+msgstr "Отменить обрезку"
+
+#. campo: brilho
+msgid "Brightness"
+msgstr "Яркость"
+
+#. campo: contraste
+msgid "Contrast"
+msgstr "Контраст"
+
+#. campo: saturacao
+msgid "Saturation"
+msgstr "Насыщенность"
+
+#. campo: preto_branco
+msgid "Black and white"
+msgstr "Чёрно-белое"
+
+#. campo: transparencia
+msgid "Transparency"
+msgstr "Прозрачность"
+
+#. campo: sombra
+msgid "Shadow"
+msgstr "Тень"
+
+#. campo: voltar_original
+msgid "Back to original"
+msgstr "Вернуть оригинал"
+
+#. campo: propriedades
+msgid "Properties"
+msgstr "Свойства"
+
+#. campo: posicao_x_cm
+msgid "Position X (cm)"
+msgstr "Позиция X (см)"
+
+#. campo: posicao_y_cm
+msgid "Position Y (cm)"
+msgstr "Позиция Y (см)"
+
+#. campo: dimensoes_px
+msgid "{largura} × {altura} pixels"
+msgstr "{largura} × {altura} пикселей"
+
+#. campo: rotacao_graus
+msgid "Rotation: {graus}°"
+msgstr "Поворот: {graus}°"
+
+#. campo: alinhar_na_folha
+msgid "Align on page"
+msgstr "Выровнять на странице"
+
+#. campo: centro_horizontal
+msgid "Horizontal center"
+msgstr "Центр по горизонтали"
+
+#. campo: centro_vertical
+msgid "Vertical center"
+msgstr "Центр по вертикали"
+
+#. campo: margem_esquerda
+msgid "Left margin"
+msgstr "Левое поле"
+
+#. campo: margem_direita
+msgid "Right margin"
+msgstr "Правое поле"
+
+#. campo: topo_folha
+msgid "Top of page"
+msgstr "Верх страницы"
+
+#. campo: base_folha
+msgid "Bottom of page"
+msgstr "Низ страницы"
+
+#. campo: layout_pagina
+msgid "Page layout"
+msgstr "Макет страницы"
+
+#. campo: margem_superior_cm
+msgid "Top margin (cm)"
+msgstr "Верхнее поле (см)"
+
+#. campo: margem_inferior_cm
+msgid "Bottom margin (cm)"
+msgstr "Нижнее поле (см)"
+
+#. campo: margem_esquerda_cm
+msgid "Left margin (cm)"
+msgstr "Левое поле (см)"
+
+#. campo: margem_direita_cm
+msgid "Right margin (cm)"
+msgstr "Правое поле (см)"
+
+#. campo: mostrar_lateral
+msgid "Show side panel"
+msgstr "Показать боковую панель"
+
+#. campo: ocultar_lateral
+msgid "Hide side panel"
+msgstr "Скрыть боковую панель"
+
+#. campo: posicao_lateral
+msgid "Side panel position"
+msgstr "Положение боковой панели"
+
+#. campo: lado_esquerdo
+msgid "Left"
+msgstr "Слева"
+
+#. campo: lado_direito
+msgid "Right"
+msgstr "Справа"

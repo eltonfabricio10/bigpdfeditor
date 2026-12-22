@@ -139,6 +139,10 @@ pub struct Formatacao {
     pub italico: bool,
     pub sublinhado: bool,
     pub alinhamento: Alinhamento,
+    /// Multiplicador do espaçamento entre linhas (1,0 = simples).
+    pub espacamento_linhas: f64,
+    /// Recuo da primeira linha do parágrafo, em pontos.
+    pub recuo_primeira_linha: f64,
 }
 
 impl Default for Formatacao {
@@ -151,12 +155,18 @@ impl Default for Formatacao {
             italico: false,
             sublinhado: false,
             alinhamento: Alinhamento::Esquerda,
+            espacamento_linhas: 1.0,
+            recuo_primeira_linha: 0.0,
         }
     }
 }
 
 impl Formatacao {
     pub fn altura_linha(&self) -> f64 {
+        self.tamanho * 1.25 * self.espacamento_linhas.clamp(0.5, 3.0)
+    }
+    /// Altura de linha sem o espaçamento escolhido (a do original).
+    pub fn altura_linha_simples(&self) -> f64 {
         self.tamanho * 1.25
     }
 }
@@ -168,6 +178,9 @@ pub struct Campo {
     pub rotulo: String,
     pub area: Retangulo,
     pub texto: String,
+    /// Valor como veio no documento (AcroForm preenchido):
+    /// apagar cobre o original na tela e na cópia.
+    pub texto_original: String,
     pub formato: Formatacao,
 }
 
@@ -178,6 +191,17 @@ pub struct Caixinha {
     pub rotulo: String,
     pub area: Retangulo,
     pub marcada: bool,
+}
+
+/// Trecho com estilo próprio dentro do parágrafo (negrito/
+/// itálico no meio da frase). Índices em caracteres sobre
+/// `Bloco::texto`; abrir pra editar não achata o estilo.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TrechoEstilo {
+    pub inicio: usize,
+    pub fim: usize,
+    pub negrito: bool,
+    pub italico: bool,
 }
 
 /// Bloco de texto do documento (parágrafo) no modo Editar.
@@ -191,11 +215,26 @@ pub struct Bloco {
     /// Formato como veio do documento: mudar só a formatação
     /// também é edição e tem que redesenhar na cópia.
     pub formato_original: Formatacao,
+    /// Nome real da fonte original no PDF (sem etiqueta de
+    /// subset), pra tela usar a mesma fonte quando der e pra
+    /// lateral mostrar o nome de verdade.
+    pub fonte_original: Option<String>,
+    /// Nome do recurso da fonte na página (ex. "F1").
+    pub fonte_recurso: Option<String>,
+    /// Trechos com negrito/itálico próprio, como vieram.
+    pub trechos: Vec<TrechoEstilo>,
+    pub trechos_originais: Vec<TrechoEstilo>,
+    /// Deslocamento do alinhamento na folha (dx, dy): a área
+    /// original fica pra remover o texto de onde ele estava.
+    pub deslocamento: (f64, f64),
 }
 
 impl Bloco {
     pub fn foi_editado(&self) -> bool {
-        self.texto != self.texto_original || self.formato != self.formato_original
+        self.texto != self.texto_original
+            || self.formato != self.formato_original
+            || self.trechos != self.trechos_originais
+            || self.deslocamento != (0.0, 0.0)
     }
 }
 
@@ -230,19 +269,159 @@ pub struct Imagem {
     /// Sem isso, pixels presentes são só prévia do arrasto.
     pub substituir: bool,
     pub apagada: bool,
+    /// Giro horário em graus: 0, 90, 180 ou 270. A `area` já é a
+    /// caixa envolvente girada; o desenho gira dentro dela.
+    pub rotacao: i64,
+    /// Ajustes de cor: brilho/contraste -1..1, saturação
+    /// 0..2 (1 = original), preto e branco, transparência
+    /// 0..1 (0 = opaca). Prévia e cópia aplicam igual.
+    pub brilho: f64,
+    pub contraste: f64,
+    pub saturacao: f64,
+    pub preto_branco: bool,
+    pub transparencia: f64,
+    /// Corte relativo (0..1) dentro da imagem; `None` = inteira.
+    pub corte: Option<Retangulo>,
+    /// Sombra: intensidade 0..1 (0 = sem sombra, padrão).
+    pub sombra: f64,
+}
+
+impl Imagem {
+    pub fn tem_ajustes(&self) -> bool {
+        self.brilho.abs() > 0.001
+            || self.contraste.abs() > 0.001
+            || (self.saturacao - 1.0).abs() > 0.001
+            || self.preto_branco
+            || self.transparencia > 0.001
+            || self.corte.is_some()
+            || self.sombra > 0.001
+    }
+    /// Pixels com ajustes e corte aplicados (RGBA).
+    pub fn pixels_ajustados(&self) -> (u32, u32, Vec<u8>) {
+        crate::imagem_ajustes::aplicar(self)
+    }
+}
+
+/// Margens da folha em pontos (layout): valem pros
+/// alinhamentos e pro refluxo do parágrafo editado. Padrão
+/// enxuto de 2 cm quando o conteúdo não diz outra coisa.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Margens {
+    pub cima: f64,
+    pub baixo: f64,
+    pub esquerda: f64,
+    pub direita: f64,
+}
+impl Default for Margens {
+    fn default() -> Self {
+        Self {
+            cima: 56.69,
+            baixo: 56.69,
+            esquerda: 56.69,
+            direita: 56.69,
+        }
+    }
+}
+
+/// Posição alinhada na folha: 0 centro horizontal, 1 centro
+/// vertical, 2 margem esquerda, 3 margem direita, 4 topo,
+/// 5 base. Conta pura, testável.
+pub fn alinhar_na_folha(
+    area: Retangulo,
+    pagina: (f64, f64),
+    margens: Margens,
+    tipo: u8,
+) -> Retangulo {
+    let mut nova = area;
+    match tipo {
+        0 => nova.x = ((pagina.0 - area.largura) / 2.0).max(0.0),
+        1 => nova.y = ((pagina.1 - area.altura) / 2.0).max(0.0),
+        2 => nova.x = margens.esquerda,
+        3 => nova.x = (pagina.0 - margens.direita - area.largura).max(0.0),
+        4 => nova.y = margens.cima,
+        _ => nova.y = (pagina.1 - margens.baixo - area.altura).max(0.0),
+    }
+    nova
 }
 
 /// Tudo que o usuário alterou. Pequeno de propósito: é isso que o
 /// histórico copia pra desfazer, nunca o documento inteiro.
+/// Uma página na ordem final do documento editado. `origem` é o
+/// índice no PDF original (`None` = página em branco inserida);
+/// `rotacao` é o giro extra horário (0/90/180/270) além do que o
+/// PDF já tinha. Largura/altura são as da página como exibida,
+/// já com o giro extra aplicado.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PaginaDoc {
+    pub origem: Option<usize>,
+    pub rotacao: i64,
+    pub largura: f64,
+    pub altura: f64,
+}
+
+impl PaginaDoc {
+    pub fn original(indice: usize, largura: f64, altura: f64) -> Self {
+        Self {
+            origem: Some(indice),
+            rotacao: 0,
+            largura,
+            altura,
+        }
+    }
+    pub fn em_branco(largura: f64, altura: f64) -> Self {
+        Self {
+            origem: None,
+            rotacao: 0,
+            largura,
+            altura,
+        }
+    }
+}
+
+/// Gira um retângulo `graus` no sentido horário dentro da página
+/// de `largura` × `altura` (origem no canto superior esquerdo).
+pub fn girar_retangulo(area: Retangulo, largura: f64, altura: f64, graus: i64) -> Retangulo {
+    match graus.rem_euclid(360) {
+        90 => Retangulo::new(altura - area.baixo(), area.x, area.altura, area.largura),
+        180 => Retangulo::new(
+            largura - area.direita(),
+            altura - area.baixo(),
+            area.largura,
+            area.altura,
+        ),
+        270 => Retangulo::new(area.y, largura - area.direita(), area.altura, area.largura),
+        _ => area,
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Estado {
     pub campos: Vec<Campo>,
     pub caixinhas: Vec<Caixinha>,
     pub blocos: Vec<Bloco>,
     pub imagens: Vec<Imagem>,
+    /// Páginas na ordem final. Vazio = ordem original, sem giro,
+    /// sem inserção nem remoção (o caso comum, sem custo).
+    pub paginas: Vec<PaginaDoc>,
+    pub margens: Margens,
 }
 
-impl Estado {}
+impl Estado {
+    /// A ordem final difere da original? (página girada, inserida
+    /// ou apagada — conta como modificação do documento).
+    pub fn paginas_alteradas(&self, total_original: usize) -> bool {
+        if self.paginas.is_empty() {
+            return false;
+        }
+        if self.paginas.len() != total_original {
+            return true;
+        }
+        self.paginas
+            .iter()
+            .enumerate()
+            .any(|(i, p)| p.origem != Some(i) || ((p.rotacao % 360) + 360) % 360 != 0)
+    }
+}
 
 /// Tipo de ação pra permissão do PDF (mesa única: preencher é
 /// função do editar; o clique decide, não há modos na tela).
@@ -258,4 +437,50 @@ pub struct LinhaTexto {
     pub texto: String,
     pub area: Retangulo,
     pub tamanho: f64,
+}
+
+/// Parte uma linha quebrada em segmentos de estilo, a partir
+/// do índice em caracteres do início da linha no texto todo.
+/// Devolve (texto, formato do segmento, deslocamento em
+/// caracteres dentro da linha).
+pub fn segmentos_linha(
+    linha: &str,
+    inicio_linha: usize,
+    trechos: &[TrechoEstilo],
+    formato: &Formatacao,
+) -> Vec<(String, Formatacao, usize)> {
+    let total = linha.chars().count();
+    let mut cortes: Vec<usize> = vec![0, total];
+    for trecho in trechos {
+        for limite in [trecho.inicio, trecho.fim] {
+            if limite > inicio_linha && limite < inicio_linha + total {
+                cortes.push(limite - inicio_linha);
+            }
+        }
+    }
+    cortes.sort_unstable();
+    cortes.dedup();
+    let chars: Vec<char> = linha.chars().collect();
+    let mut segmentos = Vec::new();
+    for janela in cortes.windows(2) {
+        let (de, ate) = (janela[0], janela[1]);
+        if de >= ate {
+            continue;
+        }
+        let meio = inicio_linha + de;
+        let mut formato_segmento = *formato;
+        if let Some(trecho) = trechos.iter().find(|t| meio >= t.inicio && meio < t.fim) {
+            formato_segmento.negrito = trecho.negrito;
+            formato_segmento.italico = trecho.italico;
+        }
+        segmentos.push((
+            chars[de..ate].iter().collect::<String>(),
+            formato_segmento,
+            de,
+        ));
+    }
+    if segmentos.is_empty() {
+        segmentos.push((linha.to_string(), *formato, 0));
+    }
+    segmentos
 }

@@ -69,6 +69,7 @@ fn saslprep_nfkc_autentica_equivalente() {
         rotulo: "Nome".into(),
         area: Retangulo::new(130.0, 115.0, 200.0, 18.0),
         texto: "Maria Fictícia".into(),
+        texto_original: String::new(),
         formato: Formatacao::default(),
     });
     let relatorio = pdf_copia::salvar_copia_opcoes(

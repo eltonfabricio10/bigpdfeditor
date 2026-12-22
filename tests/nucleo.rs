@@ -57,6 +57,7 @@ fn historico_desfaz_e_refaz() {
         rotulo: "Nome".into(),
         area: Retangulo::new(0.0, 0.0, 100.0, 14.0),
         texto: "Fulano".into(),
+        texto_original: String::new(),
         formato: formato(),
     });
     let anterior = historico.desfazer(&estado).unwrap();
@@ -162,6 +163,7 @@ fn copia_preenchida_sem_tocar_original() {
         rotulo: "Nome".into(),
         area: Retangulo::new(150.0, 124.0, 389.0, 18.0),
         texto: "Fulano de Tal".into(),
+        texto_original: String::new(),
         formato: formato(),
     });
     estado.caixinhas.push(Caixinha {
@@ -212,6 +214,11 @@ fn editar_empurra_e_estoura_pra_pagina_nova() {
         texto: format!("{} {}", declaracao.repeat(30), "palavragigante".repeat(30)),
         formato: formato_bloco,
         formato_original: formato_bloco,
+        fonte_original: None,
+        fonte_recurso: None,
+        trechos: Vec::new(),
+        trechos_originais: Vec::new(),
+        deslocamento: (0.0, 0.0),
     });
     estado.blocos.push(Bloco {
         pagina: 0,
@@ -220,6 +227,11 @@ fn editar_empurra_e_estoura_pra_pagina_nova() {
         texto: "Este parágrafo vem depois e deve ser empurrado.".into(),
         formato: formato_bloco,
         formato_original: formato_bloco,
+        fonte_original: None,
+        fonte_recurso: None,
+        trechos: Vec::new(),
+        trechos_originais: Vec::new(),
+        deslocamento: (0.0, 0.0),
     });
 
     let relatorio = pdf_copia::salvar_copia(&original, &copia, &estado).unwrap();

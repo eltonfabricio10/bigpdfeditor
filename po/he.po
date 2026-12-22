@@ -54,13 +54,17 @@ msgstr "הקטנה"
 msgid "Zoom in"
 msgstr "הגדלה"
 
+#. campo: zoom
+msgid "Zoom"
+msgstr "זום"
+
 #. campo: data_de_hoje
 msgid "Today's date"
 msgstr "התאריך היום"
 
-#. campo: assinatura_guardada
-msgid "Saved signature"
-msgstr "חתימה שמורה"
+#. campo: assinatura
+msgid "Signature"
+msgstr "חתימה"
 
 #. campo: inserir_imagem
 msgid "Insert image"
@@ -95,8 +99,8 @@ msgid "Go to page"
 msgstr "מעבר לעמוד"
 
 #. campo: pagina_de
-msgid "/ {total} · {zoom}%"
-msgstr "/ {total} · {zoom}%"
+msgid "/ {total}"
+msgstr "/ {total}"
 
 #. campo: usar_valor
 msgid "Use: {valor}"
@@ -519,3 +523,203 @@ msgstr "מסמך"
 #. campo: substituir_imagem
 msgid "Replace image"
 msgstr "החלפת תמונה"
+
+#. campo: limpar_campo
+msgid "Clear field"
+msgstr "ניקוי שדה"
+
+#. campo: dados_guardados
+msgid "Saved details"
+msgstr "נתונים שמורים"
+
+#. campo: espacamento_linhas
+msgid "Line spacing"
+msgstr "מרווח שורות"
+
+#. campo: recuo_primeira_linha
+msgid "First line indent"
+msgstr "כניסת שורה ראשונה"
+
+#. campo: girar_esquerda
+msgid "Rotate left"
+msgstr "סיבוב שמאלה"
+
+#. campo: girar_direita
+msgid "Rotate right"
+msgstr "סיבוב ימינה"
+
+#. campo: centralizar_horizontal
+msgid "Center horizontally"
+msgstr "מרכוז אופקי"
+
+#. campo: centralizar_vertical
+msgid "Center vertically"
+msgstr "מרכוז אנכי"
+
+#. campo: largura_cm
+msgid "Width (cm)"
+msgstr "רוחב (ס״מ)"
+
+#. campo: altura_cm
+msgid "Height (cm)"
+msgstr "גובה (ס״מ)"
+
+#. campo: manter_proporcao
+msgid "Keep proportions"
+msgstr "שמירה על יחס"
+
+#. campo: girar_pagina
+msgid "Rotate page"
+msgstr "סיבוב עמוד"
+
+#. campo: apagar_pagina
+msgid "Delete page"
+msgstr "מחיקת עמוד"
+
+#. campo: inserir_pagina_branco
+msgid "Insert blank page"
+msgstr "הוספת עמוד ריק"
+
+#. campo: apagar_pagina_titulo
+msgid "Delete this page?"
+msgstr "למחוק את העמוד הזה?"
+
+#. campo: apagar_pagina_texto
+msgid "This page has changes. Delete it anyway?"
+msgstr "בעמוד הזה יש שינויים. למחוק בכל זאת?"
+
+#. campo: ultima_pagina
+msgid "The document needs at least one page."
+msgstr "המסמך זקוק לעמוד אחד לפחות."
+
+#. campo: fonte_original
+msgid "Original font: {nome}"
+msgstr "גופן מקורי: {nome}"
+
+#. campo: cortar_imagem
+msgid "Crop image"
+msgstr "חיתוך תמונה"
+
+#. campo: confirmar_corte
+msgid "Apply crop"
+msgstr "אישור חיתוך"
+
+#. campo: cancelar_corte
+msgid "Cancel crop"
+msgstr "ביטול חיתוך"
+
+#. campo: brilho
+msgid "Brightness"
+msgstr "בהירות"
+
+#. campo: contraste
+msgid "Contrast"
+msgstr "ניגודיות"
+
+#. campo: saturacao
+msgid "Saturation"
+msgstr "רוויה"
+
+#. campo: preto_branco
+msgid "Black and white"
+msgstr "שחור-לבן"
+
+#. campo: transparencia
+msgid "Transparency"
+msgstr "שקיפות"
+
+#. campo: sombra
+msgid "Shadow"
+msgstr "צל"
+
+#. campo: voltar_original
+msgid "Back to original"
+msgstr "חזרה למקור"
+
+#. campo: propriedades
+msgid "Properties"
+msgstr "מאפיינים"
+
+#. campo: posicao_x_cm
+msgid "Position X (cm)"
+msgstr "מיקום X (ס\"מ)"
+
+#. campo: posicao_y_cm
+msgid "Position Y (cm)"
+msgstr "מיקום Y (ס\"מ)"
+
+#. campo: dimensoes_px
+msgid "{largura} × {altura} pixels"
+msgstr "{largura} × {altura} פיקסלים"
+
+#. campo: rotacao_graus
+msgid "Rotation: {graus}°"
+msgstr "סיבוב: {graus}°"
+
+#. campo: alinhar_na_folha
+msgid "Align on page"
+msgstr "יישור בדף"
+
+#. campo: centro_horizontal
+msgid "Horizontal center"
+msgstr "מרכז אופקי"
+
+#. campo: centro_vertical
+msgid "Vertical center"
+msgstr "מרכז אנכי"
+
+#. campo: margem_esquerda
+msgid "Left margin"
+msgstr "שוליים שמאליים"
+
+#. campo: margem_direita
+msgid "Right margin"
+msgstr "שוליים ימניים"
+
+#. campo: topo_folha
+msgid "Top of page"
+msgstr "ראש הדף"
+
+#. campo: base_folha
+msgid "Bottom of page"
+msgstr "תחתית הדף"
+
+#. campo: layout_pagina
+msgid "Page layout"
+msgstr "פריסת דף"
+
+#. campo: margem_superior_cm
+msgid "Top margin (cm)"
+msgstr "שוליים עליונים (ס\"מ)"
+
+#. campo: margem_inferior_cm
+msgid "Bottom margin (cm)"
+msgstr "שוליים תחתונים (ס\"מ)"
+
+#. campo: margem_esquerda_cm
+msgid "Left margin (cm)"
+msgstr "שוליים שמאליים (ס\"מ)"
+
+#. campo: margem_direita_cm
+msgid "Right margin (cm)"
+msgstr "שוליים ימניים (ס\"מ)"
+
+#. campo: mostrar_lateral
+msgid "Show side panel"
+msgstr "הצגת סרגל צד"
+
+#. campo: ocultar_lateral
+msgid "Hide side panel"
+msgstr "הסתרת סרגל צד"
+
+#. campo: posicao_lateral
+msgid "Side panel position"
+msgstr "מיקום סרגל הצד"
+
+#. campo: lado_esquerdo
+msgid "Left"
+msgstr "שמאל"
+
+#. campo: lado_direito
+msgid "Right"
+msgstr "ימין"

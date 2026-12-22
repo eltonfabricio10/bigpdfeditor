@@ -2,7 +2,7 @@
 //! Fica em ~/.config/bigpdfeditor/config.txt — só no computador dele.
 
 use crate::idioma::Idioma;
-use crate::modelo::{Cor, Familia, Formatacao};
+use crate::modelo::{Alinhamento, Cor, Familia, Formatacao};
 use std::path::PathBuf;
 
 #[derive(Clone, Debug, Default)]
@@ -17,6 +17,31 @@ pub struct Config {
     pub pasta_copia: String,  // vazio = mesma pasta do original
     /// `None` = automático, pelo idioma do sistema.
     pub idioma: Option<Idioma>,
+    /// Geometria da janela (propriedade do programa, não do
+    /// documento): 0 = nunca guardado, usa o padrão.
+    pub janela_largura: i32,
+    pub janela_altura: i32,
+    pub janela_maximizada: bool,
+    pub painel_largura: i32,
+    /// Lateral à esquerda (padrão: direita) e ocultada por ele.
+    pub painel_esquerda: bool,
+    pub painel_oculto: bool,
+}
+
+/// Valor de geometria guardado só vale dentro do são: NaN,
+/// negativo ou maior que qualquer tela cai no padrão (0).
+pub fn geometria_saneada(valor: &str, minimo: i32, maximo: i32) -> i32 {
+    match valor.trim().parse::<f64>() {
+        Ok(numero) if numero.is_finite() => {
+            let inteiro = numero.round() as i64;
+            if inteiro >= minimo as i64 && inteiro <= maximo as i64 {
+                inteiro as i32
+            } else {
+                0
+            }
+        }
+        _ => 0,
+    }
 }
 
 impl Config {
@@ -98,6 +123,21 @@ impl Config {
                     }
                 }
                 "negrito" => c.formato_padrao.negrito = valor == "sim",
+                "italico" => c.formato_padrao.italico = valor == "sim",
+                "sublinhado" => c.formato_padrao.sublinhado = valor == "sim",
+                "alinhamento" => {
+                    c.formato_padrao.alinhamento = match valor.as_str() {
+                        "centro" => Alinhamento::Centro,
+                        "direita" => Alinhamento::Direita,
+                        _ => Alinhamento::Esquerda,
+                    }
+                }
+                "janela_largura" => c.janela_largura = geometria_saneada(&valor, 640, 7680),
+                "janela_altura" => c.janela_altura = geometria_saneada(&valor, 480, 4320),
+                "janela_maximizada" => c.janela_maximizada = valor == "sim",
+                "painel_largura" => c.painel_largura = geometria_saneada(&valor, 180, 640),
+                "painel_esquerda" => c.painel_esquerda = valor == "sim",
+                "painel_oculto" => c.painel_oculto = valor == "sim",
                 "idioma" => {
                     c.idioma = if valor == "auto" {
                         None
@@ -123,8 +163,9 @@ impl Config {
         format!(
             "# BigPDFEditor — configurações locais\n\
              nome={}\nendereco={}\ntelefone={}\ncidade={}\nassinatura={}\n\
-             fonte={}\ntamanho={}\ncor={}\nnegrito={}\n\
-             formato_data={}\npasta_copia={}\nidioma={}\n",
+             fonte={}\ntamanho={}\ncor={}\nnegrito={}\nitalico={}\nsublinhado={}\nalinhamento={}\n\
+             formato_data={}\npasta_copia={}\nidioma={}\n\
+             janela_largura={}\njanela_altura={}\njanela_maximizada={}\npainel_largura={}\npainel_esquerda={}\npainel_oculto={}\n",
             escapar(&self.nome),
             escapar(&self.endereco),
             escapar(&self.telefone),
@@ -138,9 +179,30 @@ impl Config {
             } else {
                 "nao"
             },
+            if self.formato_padrao.italico {
+                "sim"
+            } else {
+                "nao"
+            },
+            if self.formato_padrao.sublinhado {
+                "sim"
+            } else {
+                "nao"
+            },
+            match self.formato_padrao.alinhamento {
+                Alinhamento::Centro => "centro",
+                Alinhamento::Direita => "direita",
+                _ => "esquerda",
+            },
             escapar(&self.formato_data),
             escapar(&self.pasta_copia),
             self.idioma.map(|i| i.codigo()).unwrap_or("auto"),
+            self.janela_largura,
+            self.janela_altura,
+            if self.janela_maximizada { "sim" } else { "nao" },
+            self.painel_largura,
+            if self.painel_esquerda { "sim" } else { "nao" },
+            if self.painel_oculto { "sim" } else { "nao" },
         )
     }
 

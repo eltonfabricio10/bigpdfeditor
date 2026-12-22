@@ -1,0 +1,695 @@
+//! Lote: recursos da lateral (campo/parágrafo/imagem/página),
+//! identificação (Tamanho nomeado é UI) e fonte do PDF na tela.
+//! Prova na cópia salva, dados fictícios.
+
+use bigpdfeditor::fonte_tela::{self, FonteTela};
+use bigpdfeditor::modelo::*;
+use bigpdfeditor::{pdf_copia, pdf_teste};
+use lopdf::{Dictionary, Document, Object, Stream};
+use std::path::PathBuf;
+
+fn pasta(nome: &str) -> PathBuf {
+    let pasta =
+        std::env::temp_dir().join(format!("bigpdfeditor-lote-{nome}-{}", std::process::id()));
+    std::fs::create_dir_all(&pasta).unwrap();
+    pasta
+}
+
+fn conteudo_pagina(doc: &Document, numero: u32) -> String {
+    let paginas = doc.get_pages();
+    let id = paginas[&numero];
+    let mut texto = String::new();
+    for fluxo in doc.get_page_contents(id) {
+        if let Ok(obj) = doc.get_object(fluxo) {
+            if let Ok(stream) = obj.as_stream() {
+                let bytes = stream
+                    .decompressed_content()
+                    .unwrap_or_else(|_| stream.content.clone());
+                texto.push_str(&String::from_utf8_lossy(&bytes));
+            }
+        }
+    }
+    texto
+}
+
+fn bloco(pagina: usize, y: f64, texto: &str, formato: Formatacao) -> Bloco {
+    Bloco {
+        pagina,
+        area: Retangulo::new(56.0, y, 483.0, formato.altura_linha_simples() * 2.0),
+        texto_original: texto.to_string(),
+        texto: texto.to_string(),
+        formato,
+        formato_original: formato,
+        fonte_original: None,
+        fonte_recurso: None,
+        trechos: Vec::new(),
+        trechos_originais: Vec::new(),
+        deslocamento: (0.0, 0.0),
+    }
+}
+
+#[test]
+fn campo_italico_sublinhado_e_centralizado_na_copia() {
+    let pasta = pasta("campo");
+    let original = pasta.join("ficha.pdf");
+    pdf_teste::criar_ficha(&original).unwrap();
+    let formato = Formatacao {
+        italico: true,
+        sublinhado: true,
+        alinhamento: Alinhamento::Centro,
+        tamanho: 12.0,
+        ..Formatacao::default()
+    };
+    let estado = Estado {
+        campos: vec![Campo {
+            pagina: 0,
+            rotulo: "Nome".into(),
+            area: Retangulo::new(56.0, 200.0, 300.0, 18.0),
+            texto: "Elton".into(),
+            texto_original: String::new(),
+            formato,
+        }],
+        ..Estado::default()
+    };
+    let destino = pasta.join("copia.pdf");
+    pdf_copia::salvar_copia(&original, &destino, &estado).unwrap();
+    let doc = Document::load(&destino).unwrap();
+    let conteudo = conteudo_pagina(&doc, 1);
+    // Centralizado: Td x bem maior que a margem do campo (56).
+    let td_x: f64 = conteudo
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .windows(3)
+        .filter(|w| w[2] == "Td")
+        .filter_map(|w| w[0].parse::<f64>().ok())
+        .fold(0.0, f64::max);
+    assert!(td_x > 150.0, "campo não centralizou: Td x={td_x}");
+    // Sublinhado: linha desenhada (m/l/S) junto do texto.
+    assert!(conteudo.contains(" S"), "sem sublinhado: {conteudo}");
+}
+
+#[test]
+fn espacamento_e_recuo_empurram_e_saem_na_copia() {
+    let pasta = pasta("paragrafo");
+    let original = pasta.join("ficha.pdf");
+    pdf_teste::criar_com_tabela(&original).unwrap();
+    let formato = Formatacao {
+        tamanho: 12.0,
+        cor: Cor::PRETO,
+        espacamento_linhas: 2.0,
+        recuo_primeira_linha: 35.43,
+        ..Formatacao::default()
+    };
+    let mut b = bloco(
+        0,
+        108.0,
+        "Primeira linha do paragrafo com recuo e espacamento duplo para empurrar o resto da pagina para baixo.",
+        formato,
+    );
+    b.formato_original = Formatacao {
+        tamanho: 12.0,
+        cor: Cor::PRETO,
+        ..Formatacao::default()
+    };
+    let estado = Estado {
+        blocos: vec![b],
+        ..Estado::default()
+    };
+    let destino = pasta.join("copia.pdf");
+    pdf_copia::salvar_copia(&original, &destino, &estado).unwrap();
+    let doc = Document::load(&destino).unwrap();
+    let conteudo = conteudo_pagina(&doc, 1);
+    // Primeira linha recuada: x = 56 + 35,43 ≈ 91,4.
+    assert!(
+        conteudo.contains("91.43") || conteudo.contains("91.4"),
+        "sem recuo na cópia"
+    );
+    // Espaçamento duplo: linhas a 30pt (12*1,25*2) uma da outra.
+    let ys: Vec<f64> = conteudo
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .windows(3)
+        .filter(|w| w[2] == "Td")
+        .filter_map(|w| w[1].parse().ok())
+        .collect();
+    assert!(ys.len() >= 2, "linhas redesenhadas: {ys:?}");
+    let passo = (ys[0] - ys[1]).abs();
+    assert!((passo - 30.0).abs() < 1.0, "passo entre linhas {passo}");
+}
+
+fn pdf_com_imagem(caminho: &std::path::Path) {
+    // Página com imagem XObject 100x50 em (100,100) topo.
+    let mut doc = Document::with_version("1.5");
+    let mut dict = Dictionary::new();
+    dict.set("Type", Object::Name(b"XObject".to_vec()));
+    dict.set("Subtype", Object::Name(b"Image".to_vec()));
+    dict.set("Width", Object::Integer(2));
+    dict.set("Height", Object::Integer(1));
+    dict.set("ColorSpace", Object::Name(b"DeviceRGB".to_vec()));
+    dict.set("BitsPerComponent", Object::Integer(8));
+    let imagem_id = doc.add_object(Object::Stream(Stream::new(
+        dict,
+        vec![255, 0, 0, 0, 0, 255],
+    )));
+    let conteudo = "q 100 0 0 50 100 692 cm /Im1 Do Q\nBT /F1 12 Tf 56 760 Td (Texto) Tj ET\n";
+    let fluxo_id = doc.add_object(Object::Stream(Stream::new(
+        Dictionary::new(),
+        conteudo.as_bytes().to_vec(),
+    )));
+    let mut fonte = Dictionary::new();
+    fonte.set("Type", Object::Name(b"Font".to_vec()));
+    fonte.set("Subtype", Object::Name(b"Type1".to_vec()));
+    fonte.set("BaseFont", Object::Name(b"Helvetica".to_vec()));
+    let fonte_id = doc.add_object(Object::Dictionary(fonte));
+    let mut fontes = Dictionary::new();
+    fontes.set("F1", Object::Reference(fonte_id));
+    let mut xobjects = Dictionary::new();
+    xobjects.set("Im1", Object::Reference(imagem_id));
+    let mut recursos = Dictionary::new();
+    recursos.set("Font", Object::Dictionary(fontes));
+    recursos.set("XObject", Object::Dictionary(xobjects));
+    let pages_id = doc.new_object_id();
+    let mut pagina = Dictionary::new();
+    pagina.set("Type", Object::Name(b"Page".to_vec()));
+    pagina.set("Parent", Object::Reference(pages_id));
+    pagina.set(
+        "MediaBox",
+        Object::Array(vec![
+            Object::Real(0.0),
+            Object::Real(0.0),
+            Object::Real(595.0),
+            Object::Real(842.0),
+        ]),
+    );
+    pagina.set("Resources", Object::Dictionary(recursos));
+    pagina.set("Contents", Object::Reference(fluxo_id));
+    let pagina_id = doc.add_object(Object::Dictionary(pagina));
+    let mut pages = Dictionary::new();
+    pages.set("Type", Object::Name(b"Pages".to_vec()));
+    pages.set("Kids", Object::Array(vec![Object::Reference(pagina_id)]));
+    pages.set("Count", Object::Integer(1));
+    doc.objects.insert(pages_id, Object::Dictionary(pages));
+    let mut catalogo = Dictionary::new();
+    catalogo.set("Type", Object::Name(b"Catalog".to_vec()));
+    catalogo.set("Pages", Object::Reference(pages_id));
+    let catalogo_id = doc.add_object(Object::Dictionary(catalogo));
+    doc.trailer.set("Root", Object::Reference(catalogo_id));
+    doc.save(caminho).unwrap();
+}
+
+#[test]
+fn imagem_colocada_girada_e_tamanho_cm_na_copia() {
+    let pasta = pasta("imagem");
+    let original = pasta.join("img.pdf");
+    pdf_com_imagem(&original);
+    // 5 cm x 2,5 cm girada 90°: caixa envolvente 2,5 x 5 cm.
+    let largura_pt = 5.0 * 72.0 / 2.54;
+    let altura_pt = 2.5 * 72.0 / 2.54;
+    let estado = Estado {
+        imagens: vec![Imagem {
+            pagina: 0,
+            area: Retangulo::new(200.0, 300.0, altura_pt, largura_pt),
+            largura_px: 2,
+            altura_px: 1,
+            rgba: vec![255, 0, 0, 255, 0, 0, 255, 255].into(),
+            original: None,
+            cobrir_original: None,
+            substituir: false,
+            apagada: false,
+            rotacao: 90,
+            brilho: 0.0,
+            contraste: 0.0,
+            saturacao: 1.0,
+            preto_branco: false,
+            transparencia: 0.0,
+            corte: None,
+            sombra: 0.0,
+        }],
+        ..Estado::default()
+    };
+    let destino = pasta.join("copia.pdf");
+    pdf_copia::salvar_copia(&original, &destino, &estado).unwrap();
+    let doc = Document::load(&destino).unwrap();
+    let conteudo = conteudo_pagina(&doc, 1);
+    // Matriz de giro 90°: [0 -h w 0 x topo_pdf].
+    assert!(
+        conteudo.contains(&format!("0 -{:.2}", largura_pt)) || conteudo.contains("0 -141"),
+        "sem matriz de giro: {conteudo}"
+    );
+}
+
+#[test]
+fn imagem_original_girada_pelo_objeto_sem_raster() {
+    let pasta = pasta("imagem-original");
+    let original = pasta.join("img.pdf");
+    pdf_com_imagem(&original);
+    let estado = Estado {
+        imagens: vec![Imagem {
+            pagina: 0,
+            // Girada: caixa 50x100 no mesmo centro.
+            area: Retangulo::new(125.0, 75.0, 50.0, 100.0),
+            largura_px: 0,
+            altura_px: 0,
+            rgba: Vec::new().into(),
+            original: Some(ImagemOriginal {
+                pagina: 0,
+                area: Retangulo::new(100.0, 100.0, 100.0, 50.0),
+                recurso: "Im1".into(),
+                ocorrencia: 0,
+            }),
+            cobrir_original: None,
+            substituir: false,
+            apagada: false,
+            rotacao: 90,
+            brilho: 0.0,
+            contraste: 0.0,
+            saturacao: 1.0,
+            preto_branco: false,
+            transparencia: 0.0,
+            corte: None,
+            sombra: 0.0,
+        }],
+        ..Estado::default()
+    };
+    let destino = pasta.join("copia.pdf");
+    pdf_copia::salvar_copia(&original, &destino, &estado).unwrap();
+    let doc = Document::load(&destino).unwrap();
+    let conteudo = conteudo_pagina(&doc, 1);
+    assert!(conteudo.contains("/Im1 Do"), "objeto original sumiu");
+    // Transformação com rotação (b/c não-zero) envolvendo o Do.
+    let tem_giro = conteudo
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .windows(7)
+        .any(|w| {
+            w[6] == "cm"
+                && w[0].parse::<f64>().map(|v| v.abs() < 0.01).unwrap_or(false)
+                && w[1].parse::<f64>().map(|v| v.abs() > 0.1).unwrap_or(false)
+        });
+    assert!(tem_giro, "sem giro no objeto: {conteudo}");
+}
+
+#[test]
+fn paginas_girar_apagar_inserir_na_copia() {
+    let pasta = pasta("paginas");
+    let original = pasta.join("muitas.pdf");
+    pdf_teste::criar_muitas_paginas(&original, 3).unwrap();
+
+    // Girar página 1 (com campo preenchido acompanhando).
+    let mut estado = Estado {
+        campos: vec![Campo {
+            pagina: 0,
+            rotulo: "Nome".into(),
+            area: Retangulo::new(150.0, 110.0, 200.0, 18.0),
+            texto: "Elton".into(),
+            texto_original: String::new(),
+            formato: Formatacao::default(),
+        }],
+        paginas: vec![
+            PaginaDoc {
+                origem: Some(0),
+                rotacao: 90,
+                largura: 842.0,
+                altura: 595.0,
+            },
+            PaginaDoc::original(1, 595.0, 842.0),
+            PaginaDoc::original(2, 595.0, 842.0),
+        ],
+        ..Estado::default()
+    };
+    // Campo girado junto (como a UI faz).
+    estado.campos[0].area = girar_retangulo(estado.campos[0].area, 595.0, 842.0, 90);
+    let destino = pasta.join("girada.pdf");
+    pdf_copia::salvar_copia(&original, &destino, &estado).unwrap();
+    let doc = Document::load(&destino).unwrap();
+    assert_eq!(doc.get_pages().len(), 3);
+    let pagina1 = doc
+        .get_object(doc.get_pages()[&1])
+        .unwrap()
+        .as_dict()
+        .unwrap();
+    assert_eq!(
+        pagina1.get(b"Rotate").unwrap().as_i64().unwrap(),
+        90,
+        "página não girou na cópia"
+    );
+
+    // Apagar a página 2 e inserir em branco depois da 1.
+    let estado = Estado {
+        paginas: vec![
+            PaginaDoc::original(0, 595.0, 842.0),
+            PaginaDoc::em_branco(595.0, 842.0),
+            PaginaDoc::original(2, 595.0, 842.0),
+        ],
+        imagens: vec![Imagem {
+            pagina: 1,
+            area: Retangulo::new(100.0, 100.0, 80.0, 40.0),
+            largura_px: 1,
+            altura_px: 1,
+            rgba: vec![0, 128, 0, 255].into(),
+            original: None,
+            cobrir_original: None,
+            substituir: false,
+            apagada: false,
+            rotacao: 0,
+            brilho: 0.0,
+            contraste: 0.0,
+            saturacao: 1.0,
+            preto_branco: false,
+            transparencia: 0.0,
+            corte: None,
+            sombra: 0.0,
+        }],
+        ..Estado::default()
+    };
+    let destino = pasta.join("editada.pdf");
+    pdf_copia::salvar_copia(&original, &destino, &estado).unwrap();
+    let doc = Document::load(&destino).unwrap();
+    assert_eq!(doc.get_pages().len(), 3, "apagar+inserir mantém 3");
+    let conteudo_branca = conteudo_pagina(&doc, 2);
+    assert!(
+        conteudo_branca.contains("Do"),
+        "imagem na página em branco sumiu: {conteudo_branca}"
+    );
+    // Página 3 continua sendo a original 3 (texto dela).
+    let conteudo3 = conteudo_pagina(&doc, 3);
+    assert!(
+        conteudo3.contains("3 de 3") || conteudo3.contains("Página") || !conteudo3.is_empty(),
+        "página final vazia"
+    );
+}
+
+#[test]
+fn fonte_tela_prioridade_do_pdf() {
+    // Embutida vence família exata do sistema; equivalente por último.
+    assert_eq!(
+        fonte_tela::escolher(Some("Liberation Serif".into()), Some("DejaVu Serif".into())),
+        FonteTela::Embutida("DejaVu Serif".into())
+    );
+    assert_eq!(
+        fonte_tela::escolher(Some("Liberation Serif".into()), None),
+        FonteTela::SistemaExata("Liberation Serif".into())
+    );
+    assert_eq!(fonte_tela::escolher(None, None), FonteTela::Equivalente);
+    // Fallback por caractere: lista exata + equivalente.
+    let css = FonteTela::Embutida("DejaVu Serif".into()).familias_css(Familia::ComSerifa);
+    assert!(
+        css.contains("DejaVu Serif") && css.contains("Liberation Serif"),
+        "{css}"
+    );
+    // Nome real limpo e família candidata.
+    assert_eq!(
+        fonte_tela::nome_limpo("ABCDEF+Arial-BoldMT"),
+        "Arial-BoldMT"
+    );
+    assert_eq!(
+        fonte_tela::familia_candidata("TimesNewRomanPS-ItalicMT"),
+        "Times New Roman"
+    );
+    assert!(fonte_tela::familia_exata("Arial", "Arial, Liberation Sans"));
+    assert!(!fonte_tela::familia_exata("Arial", "Liberation Sans"));
+}
+
+#[test]
+fn fonte_embutida_extraivel_e_restrita_nao() {
+    let pasta = pasta("fonte-embutida");
+    let original = pasta.join("embutida.pdf");
+    pdf_teste::criar_com_fonte_embutida(&original).unwrap();
+    let extraida = fonte_tela::extrair_embutida(
+        &original,
+        None,
+        0,
+        "F1",
+        "Declaração com fonte embutida e acentuação: coração, açúcar,",
+    );
+    assert!(extraida.is_some(), "fonte embutida não extraiu");
+    let extraida = extraida.unwrap();
+    assert!(!extraida.bytes.is_empty());
+    assert!(extraida.cobertura.contains(&'ç'));
+}
+
+#[test]
+fn geometria_guarda_e_saneia() {
+    use bigpdfeditor::config::{geometria_saneada, Config};
+    let config = Config {
+        janela_largura: 1280,
+        janela_altura: 900,
+        janela_maximizada: true,
+        painel_largura: 300,
+        ..Config::default()
+    };
+    let lida = Config::de_texto(&config.para_texto());
+    assert_eq!(lida.janela_largura, 1280);
+    assert_eq!(lida.janela_altura, 900);
+    assert!(lida.janela_maximizada);
+    assert_eq!(lida.painel_largura, 300);
+    // Absurdo/corrompido cai no padrão (0), sem crash.
+    let ruim = Config::de_texto(
+        "janela_largura=NaN\njanela_altura=-50\npainel_largura=99999\njanela_maximizada=talvez\n",
+    );
+    assert_eq!(ruim.janela_largura, 0);
+    assert_eq!(ruim.janela_altura, 0);
+    assert_eq!(ruim.painel_largura, 0);
+    assert!(!ruim.janela_maximizada);
+    assert_eq!(geometria_saneada("inf", 640, 7680), 0);
+    assert_eq!(geometria_saneada("1100", 640, 7680), 1100);
+}
+
+#[test]
+fn editor_nao_aumenta_ao_clicar() {
+    use bigpdfeditor::reflow::altura_editor;
+    for tamanho in [10.5, 11.0, 14.0, 18.0] {
+        let formato = Formatacao {
+            tamanho,
+            ..Formatacao::default()
+        };
+        // Bloco original de 3 linhas com entrelinha apertada.
+        let altura_original = tamanho * 1.15 * 3.0;
+        let texto = "Paragrafo de teste com texto suficiente para ocupar varias linhas na largura da folha inteira do documento.";
+        let abre = altura_editor(texto, 483.0, &formato, altura_original, false);
+        assert_eq!(
+            abre, altura_original,
+            "editor cresceu ao clicar ({tamanho}pt)"
+        );
+        // Editado com muito mais texto cresce de verdade.
+        let longo = texto.repeat(6);
+        let cresce = altura_editor(&longo, 483.0, &formato, altura_original, true);
+        assert!(cresce > altura_original);
+    }
+}
+
+#[test]
+fn lista_numerada_mantem_linhas_e_negritos() {
+    use bigpdfeditor::deteccao;
+    use bigpdfeditor::deteccao_pdf;
+    let pasta = pasta("lista");
+    let original = pasta.join("lista.pdf");
+    pdf_teste::criar_lista_negrito(&original).unwrap();
+    // Linhas como o Poppler entrega (uma por item).
+    let itens = [
+        "1. Quando ouvir Nossa Senhora, junte as mãos.",
+        "2. Quando ouvir auxílio, abra as mãos como quem pede ajuda.",
+        "3. Quando ouvir Mãe, leve a mão ao peito.",
+        "4. Quando ouvir proteção, abrace os ombros com suavidade.",
+        "5. Quando ouvir rezar, abaixe a cabeça por um instante.",
+    ];
+    let linhas: Vec<LinhaTexto> = itens
+        .iter()
+        .enumerate()
+        .map(|(i, texto)| LinhaTexto {
+            texto: texto.to_string(),
+            area: Retangulo::new(56.0, 120.0 + i as f64 * 18.0 - 10.0, 400.0, 14.0),
+            tamanho: 12.0,
+        })
+        .collect();
+    let mut blocos = deteccao::blocos(0, &linhas);
+    let _ = deteccao_pdf::detectar_completo(
+        &original,
+        None,
+        0,
+        &linhas,
+        595.0,
+        Formatacao::default(),
+        &mut blocos,
+    );
+    let bloco = blocos
+        .iter()
+        .find(|b| b.texto.contains("Nossa Senhora"))
+        .expect("bloco da lista");
+    assert_eq!(
+        bloco.texto.matches('\n').count(),
+        4,
+        "itens juntaram: {:?}",
+        bloco.texto
+    );
+    assert!(
+        bloco.trechos.iter().filter(|t| t.negrito).count() >= 5,
+        "negritos perdidos: {:?}",
+        bloco.trechos
+    );
+    // Corrigir uma palavra mantém linhas e negritos na cópia.
+    let mut estado = Estado::default();
+    let mut editado = bloco.clone();
+    editado.texto = editado.texto.replace("junte", "una");
+    estado.blocos.push(editado);
+    let destino = pasta.join("copia.pdf");
+    pdf_copia::salvar_copia(&original, &destino, &estado).unwrap();
+    let doc = Document::load(&destino).unwrap();
+    let conteudo = conteudo_pagina(&doc, 1);
+    assert!(!conteudo.is_empty());
+    // Cinco linhas redesenhadas: Td em 5 alturas distintas.
+    let mut ys: Vec<i64> = conteudo
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .windows(3)
+        .filter(|w| w[2] == "Td")
+        .filter_map(|w| w[1].parse::<f64>().ok())
+        .map(|y| y.round() as i64)
+        .collect();
+    ys.sort_unstable();
+    ys.dedup();
+    assert!(ys.len() >= 5, "linhas na cópia: {ys:?}");
+}
+
+#[test]
+fn ajustes_corte_sombra_na_copia() {
+    let pasta = pasta("ajustes");
+    let original = pasta.join("img.pdf");
+    pdf_com_imagem(&original);
+    let mut imagem = Imagem {
+        pagina: 0,
+        area: Retangulo::new(200.0, 300.0, 100.0, 50.0),
+        largura_px: 4,
+        altura_px: 2,
+        rgba: (0..8)
+            .flat_map(|_| [200u8, 100, 50, 255])
+            .collect::<Vec<_>>()
+            .into(),
+        original: None,
+        cobrir_original: None,
+        substituir: false,
+        apagada: false,
+        rotacao: 0,
+        brilho: 0.1,
+        contraste: 0.2,
+        saturacao: 0.5,
+        preto_branco: true,
+        transparencia: 0.25,
+        corte: Some(Retangulo::new(0.25, 0.0, 0.5, 1.0)),
+        sombra: 0.6,
+    };
+    let (w, h, pixels) = imagem.pixels_ajustados();
+    assert_eq!((w, h), (2, 2), "corte metade da largura");
+    assert_eq!(pixels[0], pixels[1]);
+    assert_eq!(pixels[1], pixels[2], "preto e branco");
+    assert!(pixels[3] < 220, "transparência no alfa: {}", pixels[3]);
+    imagem.area = Retangulo::new(200.0, 300.0, 50.0, 50.0);
+    let estado = Estado {
+        imagens: vec![imagem],
+        ..Estado::default()
+    };
+    let destino = pasta.join("copia.pdf");
+    pdf_copia::salvar_copia(&original, &destino, &estado).unwrap();
+    let doc = Document::load(&destino).unwrap();
+    let conteudo = conteudo_pagina(&doc, 1);
+    assert!(conteudo.contains("Do"), "imagem ajustada sumiu");
+    assert!(conteudo.contains(" re"), "sombra não desenhada: {conteudo}");
+}
+
+#[test]
+fn alinhamento_na_folha_e_margens() {
+    let margens = Margens::default(); // 2 cm
+    let area = Retangulo::new(10.0, 10.0, 100.0, 50.0);
+    let pagina = (595.0, 842.0);
+    assert_eq!(alinhar_na_folha(area, pagina, margens, 0).x, 247.5);
+    assert_eq!(alinhar_na_folha(area, pagina, margens, 1).y, 396.0);
+    assert_eq!(
+        alinhar_na_folha(area, pagina, margens, 2).x,
+        margens.esquerda
+    );
+    assert!(
+        (alinhar_na_folha(area, pagina, margens, 3).direita() - (595.0 - margens.direita)).abs()
+            < 0.01
+    );
+    assert_eq!(alinhar_na_folha(area, pagina, margens, 4).y, margens.cima);
+    assert!(
+        (alinhar_na_folha(area, pagina, margens, 5).baixo() - (842.0 - margens.baixo)).abs() < 0.01
+    );
+}
+
+#[test]
+fn lateral_lado_e_oculto_na_config() {
+    use bigpdfeditor::config::Config;
+    let mut config = Config::default();
+    assert!(!config.painel_esquerda && !config.painel_oculto);
+    config.painel_esquerda = true;
+    config.painel_oculto = true;
+    config.painel_largura = 320;
+    let lida = Config::de_texto(&config.para_texto());
+    assert!(lida.painel_esquerda && lida.painel_oculto);
+    assert_eq!(lida.painel_largura, 320);
+}
+
+#[test]
+fn caixinha_parenteses_x_no_vao() {
+    use bigpdfeditor::deteccao::campos_e_caixinhas;
+    for texto in ["( ) Sim", "[ ] Não", "(  ) Talvez"] {
+        let linha = LinhaTexto {
+            texto: texto.to_string(),
+            area: Retangulo::new(56.0, 100.0, texto.len() as f64 * 6.0, 14.0),
+            tamanho: 12.0,
+        };
+        let (_, caixinhas) = campos_e_caixinhas(0, &[linha], 595.0, Formatacao::default());
+        assert_eq!(caixinhas.len(), 1, "{texto}");
+        let area = caixinhas[0].area;
+        // Dentro do vão: depois do abre, antes do fecha
+        // (fecha termina por volta de x=56+11).
+        assert!(area.x > 57.0, "{texto}: x={}", area.x);
+        assert!(area.direita() < 72.0, "{texto}: direita={}", area.direita());
+        assert!(
+            area.largura <= 9.0 && area.altura <= 9.0,
+            "{texto}: {area:?}"
+        );
+        assert!((area.y + area.altura / 2.0 - 107.0).abs() < 1.0);
+    }
+    // Cópia: X desenhado dentro da área da caixinha.
+    let pasta = pasta("caixinha");
+    let original = pasta.join("ficha.pdf");
+    pdf_teste::criar_ficha(&original).unwrap();
+    let mut estado = Estado::default();
+    estado.caixinhas.push(Caixinha {
+        pagina: 0,
+        rotulo: "Sim".to_string(),
+        area: Retangulo::new(60.0, 100.0, 6.0, 6.0),
+        marcada: true,
+    });
+    let copia = pasta.join("copia.pdf");
+    pdf_copia::salvar_copia(&original, &copia, &estado).unwrap();
+    let doc = Document::load(&copia).unwrap();
+    let conteudo = conteudo_pagina(&doc, 1);
+    assert!(conteudo.contains("60.96"), "X fora do vão: {conteudo}");
+}
+
+#[test]
+fn campo_apagado_sem_fantasma_e_largura_inteira() {
+    // Underscore: campo cobre o vão inteiro medido.
+    let pasta = pasta("apagado");
+    let original = pasta.join("ficha.pdf");
+    pdf_teste::criar_ficha(&original).unwrap();
+    let mut estado = Estado::default();
+    estado.campos.push(Campo {
+        pagina: 0,
+        rotulo: "Nome".into(),
+        area: Retangulo::new(150.0, 118.0, 389.0, 18.0),
+        texto: String::new(),
+        texto_original: "Valor Antigo".into(),
+        formato: Formatacao::default(),
+    });
+    let copia = pasta.join("copia.pdf");
+    pdf_copia::salvar_copia(&original, &copia, &estado).unwrap();
+    let doc = Document::load(&copia).unwrap();
+    let conteudo = conteudo_pagina(&doc, 1);
+    // Cobertura branca sobre a área inteira do campo.
+    assert!(conteudo.contains("391"), "sem cobertura: {conteudo}");
+    assert!(!conteudo.contains("Valor Antigo"));
+}

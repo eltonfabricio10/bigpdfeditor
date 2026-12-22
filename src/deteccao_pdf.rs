@@ -359,6 +359,7 @@ fn acroform(
                 pagina,
                 rotulo,
                 area,
+                texto_original: valor.clone().unwrap_or_default(),
                 texto: valor.unwrap_or_default(),
                 formato: formato_padrao,
             }),
@@ -639,11 +640,30 @@ fn underscores(
             if i - inicio < minimo {
                 continue;
             }
+            // Largura medida de verdade (underscore é mais
+            // largo que a média da linha): campo cobre o vão
+            // inteiro, calibrado pela largura real da linha.
+            let formato_medida = Formatacao {
+                tamanho: linha.tamanho,
+                ..Formatacao::default()
+            };
+            let medida_total = crate::reflow::largura_texto(linha.texto.trim(), &formato_medida);
+            let escala = if medida_total > 0.0 {
+                (linha.area.largura / medida_total).clamp(0.5, 2.0)
+            } else {
+                1.0
+            };
+            let antes: String = caracteres[..inicio].iter().collect();
+            let ate_fim: String = caracteres[..i].iter().collect();
+            let x0 = linha.area.x
+                + crate::reflow::largura_texto(antes.trim_start(), &formato_medida) * escala;
+            let x1 = linha.area.x
+                + crate::reflow::largura_texto(ate_fim.trim_start(), &formato_medida) * escala;
             let area = Retangulo::new(
-                linha.area.x + inicio as f64 * largura_char,
+                x0,
                 linha.area.y - 2.0,
-                (i - inicio) as f64 * largura_char,
-                linha.tamanho + 6.0,
+                (x1 - x0).max((i - inicio) as f64 * largura_char),
+                linha.tamanho + 2.0,
             );
             if area.largura < if minimo == 2 { 12.0 } else { 24.0 } {
                 continue;
@@ -684,6 +704,7 @@ fn underscores(
                     rotulo,
                     area,
                     texto: String::new(),
+                    texto_original: String::new(),
                     formato: formato_padrao,
                 });
             }
@@ -1076,6 +1097,7 @@ fn vetorial(
                 rotulo: rotulo.texto,
                 area: area_campo,
                 texto: String::new(),
+                texto_original: String::new(),
                 formato: formato_padrao,
             });
         }
@@ -1192,12 +1214,13 @@ fn vetorial(
             pagina,
             rotulo: rotulo.texto,
             area: Retangulo::new(
-                celula.x + 3.0,
-                celula.y + 2.0,
-                celula.largura - 6.0,
-                celula.altura - 4.0,
+                celula.x + 1.0,
+                celula.y + 1.0,
+                celula.largura - 2.0,
+                celula.altura - 2.0,
             ),
             texto: String::new(),
+            texto_original: String::new(),
             formato: formato_padrao,
         });
     }
@@ -1265,11 +1288,125 @@ fn herdar_no_doc(
                     bloco.formato.familia = original.familia;
                     bloco.formato.negrito = original.negrito;
                     bloco.formato.italico = original.italico;
+                    if !original.base_font.is_empty() {
+                        bloco.fonte_original =
+                            Some(crate::fonte_tela::nome_limpo(&original.base_font));
+                        bloco.fonte_recurso = Some(nome.to_string());
+                    }
                 }
             }
             bloco.formato_original = bloco.formato;
         }
+        // Trechos com estilo próprio (negrito/itálico no meio):
+        // abrir pra editar não achata. Cada grupo de texto do
+        // bloco com estilo diferente do base vira um trecho,
+        // localizado pelo texto mostrado (WinAnsi) no bloco.
+        let mut trechos = Vec::new();
+        for grupo in grupos.iter().filter(|g| {
+            g.tipo == Tipo::Texto
+                && g.area
+                    .map(|a| {
+                        let centro_y = a.y + a.altura / 2.0;
+                        centro_y >= bloco.area.y - 2.0
+                            && centro_y <= bloco.area.baixo() + 2.0
+                            && a.x >= bloco.area.x - 4.0
+                            && a.direita() <= bloco.area.direita() + 8.0
+                    })
+                    .unwrap_or(false)
+        }) {
+            let Some(nome) = grupo.recurso.as_deref() else {
+                continue;
+            };
+            let Some(original) = crate::fonte::analisar_original(doc, &recursos, nome) else {
+                continue;
+            };
+            if original.negrito == bloco.formato.negrito
+                && original.italico == bloco.formato.italico
+            {
+                continue;
+            }
+            let mostrado = texto_mostrado(grupo);
+            let mostrado = mostrado.trim();
+            if mostrado.is_empty() {
+                continue;
+            }
+            if let Some(pos) = bloco.texto.find(mostrado) {
+                let inicio = bloco.texto[..pos].chars().count();
+                trechos.push(crate::modelo::TrechoEstilo {
+                    inicio,
+                    fim: inicio + mostrado.chars().count(),
+                    negrito: original.negrito,
+                    italico: original.italico,
+                });
+            }
+        }
+        trechos.sort_by_key(|t| t.inicio);
+        trechos.dedup();
+        bloco.trechos = trechos.clone();
+        bloco.trechos_originais = trechos;
     }
+}
+
+/// Texto mostrado por um grupo (Tj/TJ), decodificado WinAnsi —
+/// o bastante pra localizar o trecho no texto do bloco.
+fn texto_mostrado(grupo: &conteudo::Grupo) -> String {
+    let mut texto = String::new();
+    for op in &grupo.ops {
+        match op.operator.as_str() {
+            "Tj" | "'" | "\"" => {
+                if let Some(Object::String(bytes, _)) = op.operands.last() {
+                    texto.push_str(&decodificar_winansi(bytes));
+                }
+            }
+            "TJ" => {
+                if let Some(Object::Array(partes)) = op.operands.first() {
+                    for parte in partes {
+                        if let Object::String(bytes, _) = parte {
+                            texto.push_str(&decodificar_winansi(bytes));
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    texto
+}
+
+fn decodificar_winansi(bytes: &[u8]) -> String {
+    bytes
+        .iter()
+        .map(|b| match b {
+            0x80 => '\u{20ac}',
+            0x82 => '\u{201a}',
+            0x83 => '\u{0192}',
+            0x84 => '\u{201e}',
+            0x85 => '\u{2026}',
+            0x86 => '\u{2020}',
+            0x87 => '\u{2021}',
+            0x88 => '\u{02c6}',
+            0x89 => '\u{2030}',
+            0x8a => '\u{0160}',
+            0x8b => '\u{2039}',
+            0x8c => '\u{0152}',
+            0x8e => '\u{017d}',
+            0x91 => '\u{2018}',
+            0x92 => '\u{2019}',
+            0x93 => '\u{201c}',
+            0x94 => '\u{201d}',
+            0x95 => '\u{2022}',
+            0x96 => '\u{2013}',
+            0x97 => '\u{2014}',
+            0x98 => '\u{02dc}',
+            0x99 => '\u{2122}',
+            0x9a => '\u{0161}',
+            0x9b => '\u{203a}',
+            0x9c => '\u{0153}',
+            0x9e => '\u{017e}',
+            0x9f => '\u{0178}',
+            outro => *outro as char,
+        })
+        .collect()
 }
 
 /// Imagens originais da página, pelo objeto (pra mover sem raster).

@@ -86,6 +86,7 @@ fn main() {
             rotulo: "Nome".into(),
             area: Retangulo::new(130.0, 108.0, 200.0, 18.0),
             texto: "Maria Fictícia".into(),
+            texto_original: String::new(),
             formato: Formatacao::default(),
         });
     }

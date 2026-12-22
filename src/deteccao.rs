@@ -361,34 +361,88 @@ pub(crate) fn ordenar_por_coluna<T>(
     });
 }
 
-/// Caixinha de texto: devolve (rótulo, já marcada no documento).
-fn eh_caixinha(texto: &str) -> Option<(&str, bool)> {
+/// Caixinha de texto: (rótulo, já marcada, prefixo da marca,
+/// vão interno em caracteres dentro do prefixo). Em "( )" o
+/// vão é o espaço entre os parênteses: demarcação e X moram
+/// ali, nunca cobrindo os parênteses.
+fn eh_caixinha(texto: &str) -> Option<(&str, bool, &str, (usize, usize))> {
     for marca in ['☐', '□', '▢', '○'] {
         if let Some(resto) = texto.strip_prefix(marca) {
-            return Some((resto.trim(), false));
+            return Some((resto.trim(), false, &texto[..marca.len_utf8()], (0, 1)));
         }
     }
     for marca in ['☑', '☒', '☓'] {
         if let Some(resto) = texto.strip_prefix(marca) {
-            return Some((resto.trim(), true));
+            return Some((resto.trim(), true, &texto[..marca.len_utf8()], (0, 1)));
         }
     }
-    // "[ ] Sim" / "( ) Não" / "[X] Aceito"
-    for (marca, marcada) in [
-        ("[ ]", false),
-        ("( )", false),
-        ("[]", false),
-        ("()", false),
-        ("[x]", true),
-        ("[X]", true),
-        ("(x)", true),
-        ("(X)", true),
-    ] {
-        if let Some(resto) = texto.strip_prefix(marca) {
-            return Some((resto.trim(), marcada));
+    // "[ ] Sim" / "( ) Não" / "[X] Aceito" / "(  )" com espaços
+    let mut chars = texto.char_indices();
+    if let Some((_, abre)) = chars.next() {
+        let fecha = match abre {
+            '(' => ')',
+            '[' => ']',
+            _ => '\0',
+        };
+        if fecha != '\0' {
+            let resto = &texto[abre.len_utf8()..];
+            let espacos = resto.len() - resto.trim_start_matches(' ').len();
+            let depois = &resto[espacos..];
+            let (conteudo, marcada) = if espacos > 0 {
+                (espacos, false)
+            } else if depois.starts_with(['x', 'X']) {
+                (1, true)
+            } else {
+                (0, false)
+            };
+            if resto[conteudo..].starts_with(fecha) {
+                let fim = abre.len_utf8() + conteudo + fecha.len_utf8();
+                return Some((
+                    texto[fim..].trim(),
+                    marcada,
+                    &texto[..fim],
+                    (1, 1 + conteudo.max(1)),
+                ));
+            }
         }
     }
     None
+}
+
+/// Área do X dentro do vão da marca, calibrada pela largura
+/// real da linha (métrica da fonte do documento, não chute).
+fn area_caixinha_texto(linha: &LinhaTexto, prefixo: &str, vao: (usize, usize)) -> Retangulo {
+    let formato = Formatacao {
+        tamanho: linha.tamanho,
+        ..Formatacao::default()
+    };
+    let texto = linha.texto.trim();
+    let medida_total = crate::reflow::largura_texto(texto, &formato);
+    let escala = if medida_total > 0.0 && linha.area.largura > 0.0 {
+        (linha.area.largura / medida_total).clamp(0.5, 2.0)
+    } else {
+        1.0
+    };
+    let chars: Vec<char> = prefixo.chars().collect();
+    let antes: String = chars.iter().take(vao.0).collect();
+    let dentro: String = chars.iter().take(vao.1).collect();
+    let x0 = linha.area.x + crate::reflow::largura_texto(&antes, &formato) * escala;
+    let x1 = linha.area.x + crate::reflow::largura_texto(&dentro, &formato) * escala;
+    // Sem espaço ("()"): vão virtual do tamanho de um espaço.
+    let (x0, x1) = if x1 - x0 < 2.0 {
+        let meio = (x0 + x1) / 2.0;
+        let metade = linha.tamanho * 0.14;
+        (meio - metade, meio + metade)
+    } else {
+        (x0, x1)
+    };
+    let lado = (x1 - x0).min(linha.tamanho * 0.75).max(4.0);
+    Retangulo::new(
+        (x0 + x1) / 2.0 - lado / 2.0,
+        linha.area.y + ((linha.area.altura - lado) / 2.0).max(0.0),
+        lado,
+        lado,
+    )
 }
 
 /// Texto que pode ser rótulo de campo: curto, poucas palavras,
@@ -463,8 +517,7 @@ pub fn campos_e_caixinhas(
         if texto.is_empty() {
             continue;
         }
-        if let Some((rotulo, marcada)) = eh_caixinha(texto) {
-            let lado = linha.tamanho.max(10.0);
+        if let Some((rotulo, marcada, prefixo, vao)) = eh_caixinha(texto) {
             caixinhas.push(Caixinha {
                 pagina,
                 rotulo: if rotulo.is_empty() {
@@ -472,7 +525,7 @@ pub fn campos_e_caixinhas(
                 } else {
                     rotulo.to_string()
                 },
-                area: Retangulo::new(linha.area.x, linha.area.y, lado, lado),
+                area: area_caixinha_texto(linha, prefixo, vao),
                 marcada,
             });
             continue;
@@ -549,8 +602,9 @@ pub fn campos_e_caixinhas(
         campos.push(Campo {
             pagina,
             rotulo,
-            area: Retangulo::new(x, linha.area.y - 2.0, limite - x, linha.tamanho + 6.0),
+            area: Retangulo::new(x, linha.area.y - 2.0, limite - x, linha.tamanho + 2.0),
             texto: String::new(),
+            texto_original: String::new(),
             formato: formato_padrao,
         });
     }
@@ -611,6 +665,7 @@ pub fn blocos(pagina: usize, linhas: &[LinhaTexto]) -> Vec<Bloco> {
         // é isso que misturava as colunas), com quantas linhas ele
         // já tem (recuo de primeira linha só vale na segunda).
         let mut aberto: Option<(usize, usize)> = None;
+        let mut ultima_linha: Option<&LinhaTexto> = None;
         for linha in do_lado {
             let junta = aberto
                 .and_then(|(i, n)| resultado.get(i).map(|b| (b, n)))
@@ -635,8 +690,27 @@ pub fn blocos(pagina: usize, linhas: &[LinhaTexto]) -> Vec<Bloco> {
             if junta == Some(true) {
                 let (indice, n_linhas) = aberto.unwrap();
                 aberto = Some((indice, n_linhas + 1));
+                // Quebra de verdade: linha anterior terminou
+                // antes da margem (item de lista, linha curta)
+                // ou a nova começa item numerado/marcador.
+                // Isso é Enter, não espaço — abrir pra editar
+                // mantém cada item na sua linha.
+                let margem_direita = largura_estimada - MARGEM_DIREITA;
+                let anterior_curta = ultima_linha
+                    .map(|l| l.area.direita() < margem_direita - l.tamanho * 2.0)
+                    .unwrap_or(false);
+                let novo_item = {
+                    let t = linha.texto.trim_start();
+                    let digitos: String = t.chars().take_while(|c| c.is_ascii_digit()).collect();
+                    (!digitos.is_empty() && t[digitos.len()..].starts_with(['.', ')']))
+                        || t.starts_with(['•', '-', '–'])
+                };
                 let b = &mut resultado[indice];
-                if !b.texto_original.ends_with(' ') {
+                if anterior_curta || novo_item {
+                    if !b.texto_original.ends_with('\n') {
+                        b.texto_original.push('\n');
+                    }
+                } else if !b.texto_original.ends_with(' ') {
                     b.texto_original.push(' ');
                 }
                 b.texto_original.push_str(linha.texto.trim());
@@ -660,9 +734,15 @@ pub fn blocos(pagina: usize, linhas: &[LinhaTexto]) -> Vec<Bloco> {
                     texto: linha.texto.trim().to_string(),
                     formato,
                     formato_original: formato,
+                    fonte_original: None,
+                    fonte_recurso: None,
+                    trechos: Vec::new(),
+                    trechos_originais: Vec::new(),
+                    deslocamento: (0.0, 0.0),
                 });
                 aberto = Some((resultado.len() - 1, 1));
             }
+            ultima_linha = Some(linha);
         }
     }
     ordenar_por_coluna(&mut resultado, colunas.as_ref(), |b| b.area);

@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 /// Janela modal simples de confirmação, nos textos do idioma.
-fn confirmar(
+pub(super) fn confirmar(
     widgets: &Tela,
     titulo: &str,
     texto: &str,
@@ -219,5 +219,110 @@ pub(super) fn confirmar_fechamento(app: &Compartilhado, widgets: &Tela) {
         textos.fechar_sem_salvar,
         textos.continuar_editando,
         move || limpar_documento(&app, &widgets2),
+    );
+}
+
+// ---------------------------------------------------------------------
+// Diálogo de arquivo novo (GtkFileDialog, GTK 4.10+)
+// ---------------------------------------------------------------------
+
+fn filtros_dialogo(filtros: &[(&str, &[&str])]) -> gtk4::gio::ListStore {
+    let loja = gtk4::gio::ListStore::new::<gtk4::FileFilter>();
+    for (nome, mimes) in filtros {
+        let filtro = gtk4::FileFilter::new();
+        filtro.set_name(Some(nome));
+        for mime in *mimes {
+            filtro.add_mime_type(mime);
+        }
+        loja.append(&filtro);
+    }
+    loja
+}
+
+fn dialogo_arquivo(
+    titulo: &str,
+    rotulo_aceitar: &str,
+    filtros: &[(&str, &[&str])],
+    pasta_inicial: Option<&std::path::Path>,
+) -> gtk4::FileDialog {
+    let dialogo = gtk4::FileDialog::builder()
+        .title(titulo)
+        .accept_label(rotulo_aceitar)
+        .modal(true)
+        .build();
+    if !filtros.is_empty() {
+        dialogo.set_filters(Some(&filtros_dialogo(filtros)));
+    }
+    if let Some(pasta) = pasta_inicial {
+        let pasta = if pasta.is_absolute() {
+            pasta.to_path_buf()
+        } else {
+            std::env::current_dir()
+                .map(|atual| atual.join(pasta))
+                .unwrap_or_else(|_| pasta.to_path_buf())
+        };
+        dialogo.set_initial_folder(Some(&gtk4::gio::File::for_path(pasta)));
+    }
+    dialogo
+}
+
+/// Cancelar não é erro: não faz nada nem marca alterado.
+fn resultado_dialogo(
+    resultado: Result<gtk4::gio::File, gtk4::glib::Error>,
+    ao_escolher: impl FnOnce(PathBuf),
+    ao_erro: impl FnOnce(String),
+) {
+    match resultado {
+        Ok(arquivo) => {
+            if let Some(caminho) = arquivo.path() {
+                ao_escolher(caminho);
+            }
+        }
+        Err(erro) => {
+            let cancelado = matches!(
+                erro.kind::<gtk4::DialogError>(),
+                Some(gtk4::DialogError::Dismissed | gtk4::DialogError::Cancelled)
+            );
+            if !cancelado {
+                ao_erro(erro.message().to_string());
+            }
+        }
+    }
+}
+
+pub(super) fn abrir_arquivo(
+    janela: &impl IsA<gtk4::Window>,
+    titulo: &str,
+    rotulo_aceitar: &str,
+    filtros: &[(&str, &[&str])],
+    pasta_inicial: Option<&std::path::Path>,
+    ao_escolher: impl FnOnce(PathBuf) + 'static,
+    ao_erro: impl FnOnce(String) + 'static,
+) {
+    let dialogo = dialogo_arquivo(titulo, rotulo_aceitar, filtros, pasta_inicial);
+    dialogo.open(
+        Some(janela.as_ref()),
+        gtk4::gio::Cancellable::NONE,
+        move |r| resultado_dialogo(r, ao_escolher, ao_erro),
+    );
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn salvar_arquivo(
+    janela: &impl IsA<gtk4::Window>,
+    titulo: &str,
+    rotulo_aceitar: &str,
+    filtros: &[(&str, &[&str])],
+    pasta_inicial: Option<&std::path::Path>,
+    nome_inicial: &str,
+    ao_escolher: impl FnOnce(PathBuf) + 'static,
+    ao_erro: impl FnOnce(String) + 'static,
+) {
+    let dialogo = dialogo_arquivo(titulo, rotulo_aceitar, filtros, pasta_inicial);
+    dialogo.set_initial_name(Some(nome_inicial));
+    dialogo.save(
+        Some(janela.as_ref()),
+        gtk4::gio::Cancellable::NONE,
+        move |r| resultado_dialogo(r, ao_escolher, ao_erro),
     );
 }

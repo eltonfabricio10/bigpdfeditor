@@ -52,9 +52,10 @@ pub(super) fn delta_bloco(bloco: &Bloco) -> f64 {
         return 0.0;
     }
     let linhas_novas =
-        reflow::quebrar(&bloco.texto, bloco.area.largura, &bloco.formato).len() as f64;
-    let linhas_originais = (bloco.area.altura / altura_linha).round().max(1.0);
-    let delta = (linhas_novas - linhas_originais) * altura_linha;
+        reflow::quebrar_paragrafo(&bloco.texto, bloco.area.largura, &bloco.formato).len() as f64;
+    let altura_original = bloco.formato_original.altura_linha_simples();
+    let linhas_originais = (bloco.area.altura / altura_original).round().max(1.0);
+    let delta = linhas_novas * altura_linha - linhas_originais * altura_original;
     if delta.is_finite() {
         delta
     } else {
@@ -229,6 +230,55 @@ pub(super) fn renderizar_pagina(
     documento.renderizar(pagina, &contexto);
     superficie.flush();
     Some(superficie)
+}
+
+fn folha_em_branco(largura: f64, altura: f64, zoom: f64) -> Option<cairo::ImageSurface> {
+    if largura * zoom > 6000.0 || altura * zoom > 6000.0 {
+        return None;
+    }
+    let w = (largura * zoom).ceil().max(1.0) as i32;
+    let h = (altura * zoom).ceil().max(1.0) as i32;
+    let superficie = cairo::ImageSurface::create(cairo::Format::ARgb32, w, h).ok()?;
+    let contexto = cairo::Context::new(&superficie).ok()?;
+    contexto.set_source_rgb(1.0, 1.0, 1.0);
+    contexto.paint().ok()?;
+    superficie.flush();
+    Some(superficie)
+}
+
+/// Gira a página renderizada (giro extra da página, horário).
+pub(super) fn girar_superficie(superficie: cairo::ImageSurface, graus: i64) -> cairo::ImageSurface {
+    let graus = graus.rem_euclid(360);
+    if graus == 0 {
+        return superficie;
+    }
+    let (w, h) = (superficie.width(), superficie.height());
+    let (nw, nh) = if graus == 180 { (w, h) } else { (h, w) };
+    let Ok(nova) = cairo::ImageSurface::create(cairo::Format::ARgb32, nw, nh) else {
+        return superficie;
+    };
+    if let Ok(contexto) = cairo::Context::new(&nova) {
+        contexto.set_source_rgb(1.0, 1.0, 1.0);
+        let _ = contexto.paint();
+        match graus {
+            90 => {
+                contexto.translate(nw as f64, 0.0);
+                contexto.rotate(std::f64::consts::FRAC_PI_2);
+            }
+            180 => {
+                contexto.translate(nw as f64, nh as f64);
+                contexto.rotate(std::f64::consts::PI);
+            }
+            _ => {
+                contexto.translate(0.0, nh as f64);
+                contexto.rotate(-std::f64::consts::FRAC_PI_2);
+            }
+        }
+        let _ = contexto.set_source_surface(&superficie, 0.0, 0.0);
+        let _ = contexto.paint();
+    }
+    nova.flush();
+    nova
 }
 
 pub(super) fn guardar_cache(
@@ -684,8 +734,19 @@ fn desenhar_pagina(app: &Compartilhado, contexto: &cairo::Context, pagina: usize
     let chave = (pagina, (zoom * 100.0) as i32);
     if !a.cache.contains_key(&chave) {
         let superficie = {
-            let documento = a.documento.as_ref().unwrap();
-            renderizar_pagina(documento, pagina, zoom)
+            let pagina_doc = a.estado.paginas.get(pagina).copied();
+            match pagina_doc {
+                Some(doc) if doc.origem.is_none() => folha_em_branco(doc.largura, doc.altura, zoom),
+                Some(doc) => {
+                    let documento = a.documento.as_ref().unwrap();
+                    renderizar_pagina(documento, doc.origem.unwrap_or(pagina), zoom)
+                        .map(|s| girar_superficie(s, doc.rotacao))
+                }
+                None => {
+                    let documento = a.documento.as_ref().unwrap();
+                    renderizar_pagina(documento, pagina, zoom)
+                }
+            }
         };
         if let Some(superficie) = superficie {
             guardar_cache(&mut a, pagina, zoom, superficie);
@@ -782,7 +843,13 @@ fn desenhar_pagina(app: &Compartilhado, contexto: &cairo::Context, pagina: usize
         for campo in a.estado.campos.iter().filter(|c| c.pagina == pagina) {
             considerar(campo.area);
         }
-        for caixa in a.estado.caixinhas.iter().filter(|c| c.pagina == pagina) {
+        for (_i, caixa) in a
+            .estado
+            .caixinhas
+            .iter()
+            .enumerate()
+            .filter(|(_, c)| c.pagina == pagina)
+        {
             considerar(caixa.area);
         }
     }
@@ -884,7 +951,12 @@ fn desenhar_pagina(app: &Compartilhado, contexto: &cairo::Context, pagina: usize
             );
             let _ = contexto.fill();
             if !selecionado {
-                desenhar_texto_bloco(contexto, bloco, desloc, limite);
+                let fonte_tela = bloco
+                    .fonte_original
+                    .as_ref()
+                    .and_then(|nome| a.fontes_tela.get(nome))
+                    .map(|f| f.familia_principal(bloco.formato.familia));
+                desenhar_texto_bloco(contexto, bloco, desloc, limite, fonte_tela.as_deref());
             }
         }
     }
@@ -900,6 +972,10 @@ fn desenhar_pagina(app: &Compartilhado, contexto: &cairo::Context, pagina: usize
             if selecionado {
                 // Uma caixa só: a borda do editor GTK já marca o
                 // bloco; desenhar outra moldura aqui duplicava.
+                continue;
+            }
+            if a.hover != Some((2, i)) {
+                // Folha limpa fora do hover.
                 continue;
             }
             contexto.set_source_rgba(0.85, 0.45, 0.1, 0.55);
@@ -918,8 +994,8 @@ fn desenhar_pagina(app: &Compartilhado, contexto: &cairo::Context, pagina: usize
                 altura_bloco = altura_bloco.min((limite - (bloco.area.y + desloc)).max(0.0));
             }
             contexto.rectangle(
-                bloco.area.x - 2.0,
-                bloco.area.y + desloc - 2.0,
+                bloco.area.x + bloco.deslocamento.0 - 2.0,
+                bloco.area.y + bloco.deslocamento.1 + desloc - 2.0,
                 bloco.area.largura + 4.0,
                 altura_bloco + 4.0,
             );
@@ -946,7 +1022,7 @@ fn desenhar_pagina(app: &Compartilhado, contexto: &cairo::Context, pagina: usize
             contexto.rectangle(area.x, area.y, area.largura, area.altura);
             let _ = contexto.stroke();
             if selecionada {
-                desenhar_alca(contexto, area);
+                desenhar_alcas(contexto, area, a.zoom);
             }
         }
     }
@@ -967,7 +1043,19 @@ fn desenhar_pagina(app: &Compartilhado, contexto: &cairo::Context, pagina: usize
             if desloc > 0.5 && campo_area.baixo() > limite + 0.5 {
                 continue;
             }
-            {
+            if campo.texto != campo.texto_original {
+                // Apagou/mudou valor que veio no documento:
+                // cobre o original pra não ficar fantasma.
+                contexto.set_source_rgb(fundo.0, fundo.1, fundo.2);
+                contexto.rectangle(
+                    campo_area.x,
+                    campo_area.y,
+                    campo_area.largura,
+                    campo_area.altura,
+                );
+                let _ = contexto.fill();
+            }
+            if selecionado || a.hover == Some((0, i)) {
                 contexto.set_source_rgba(0.35, 0.55, 1.0, if selecionado { 0.22 } else { 0.14 });
                 contexto.rectangle(
                     campo_area.x,
@@ -998,25 +1086,34 @@ fn desenhar_pagina(app: &Compartilhado, contexto: &cairo::Context, pagina: usize
                 );
             }
         }
-        for caixa in a.estado.caixinhas.iter().filter(|c| c.pagina == pagina) {
+        for (i, caixa) in a
+            .estado
+            .caixinhas
+            .iter()
+            .enumerate()
+            .filter(|(_, c)| c.pagina == pagina)
+        {
             let desloc = desloc_em(caixa.area.y);
             let ar = caixa.area.deslocado(0.0, desloc);
             if desloc > 0.5 && ar.baixo() > limite + 0.5 {
                 continue;
             }
-            // Caixinha é preenchimento: mesmo fundo azul do campo.
-            contexto.set_source_rgba(0.35, 0.55, 1.0, 0.18);
-            contexto.rectangle(ar.x, ar.y, ar.largura, ar.altura);
-            let _ = contexto.fill();
+            // Caixinha é preenchimento: fundo azul só no hover.
+            if a.hover == Some((1, i)) {
+                contexto.set_source_rgba(0.35, 0.55, 1.0, 0.18);
+                contexto.rectangle(ar.x, ar.y, ar.largura, ar.altura);
+                let _ = contexto.fill();
+            }
             if !caixa.marcada {
                 continue;
             }
             contexto.set_source_rgb(Cor::AZUL_CANETA.r, Cor::AZUL_CANETA.g, Cor::AZUL_CANETA.b);
-            contexto.set_line_width(1.8);
-            contexto.move_to(ar.x + 1.0, ar.y + 1.0);
-            contexto.line_to(ar.direita() - 1.0, ar.baixo() - 1.0);
-            contexto.move_to(ar.x + 1.0, ar.baixo() - 1.0);
-            contexto.line_to(ar.direita() - 1.0, ar.y + 1.0);
+            let folga = (ar.largura.min(ar.altura) * 0.16).max(0.6);
+            contexto.set_line_width((ar.largura.min(ar.altura) * 0.14).clamp(1.0, 2.2));
+            contexto.move_to(ar.x + folga, ar.y + folga);
+            contexto.line_to(ar.direita() - folga, ar.baixo() - folga);
+            contexto.move_to(ar.x + folga, ar.baixo() - folga);
+            contexto.line_to(ar.direita() - folga, ar.y + folga);
             let _ = contexto.stroke();
         }
     }
@@ -1053,11 +1150,13 @@ fn desenhar_pagina(app: &Compartilhado, contexto: &cairo::Context, pagina: usize
             };
             let cor_cobertura = cores_imagem.get(i).copied().unwrap_or(fundo);
             contexto.set_source_rgb(cor_cobertura.0, cor_cobertura.1, cor_cobertura.2);
+            // 1,5pt a mais de cada lado: sem isso sobrava a
+            // linha suja da borda/antialias onde a imagem estava.
             contexto.rectangle(
-                cobertura.x,
-                cobertura.y,
-                cobertura.largura,
-                cobertura.altura,
+                cobertura.x - 1.5,
+                cobertura.y - 1.5,
+                cobertura.largura + 3.0,
+                cobertura.altura + 3.0,
             );
             let _ = contexto.fill();
         }
@@ -1081,20 +1180,53 @@ fn desenhar_pagina(app: &Compartilhado, contexto: &cairo::Context, pagina: usize
                     imagem.area.altura,
                 );
                 let _ = contexto.stroke();
-                desenhar_alca(contexto, imagem.area);
+                desenhar_alcas(contexto, imagem.area, a.zoom);
             }
             continue;
+        }
+        if imagem.sombra > 0.001 {
+            let desloc = 4.0 + imagem.sombra.clamp(0.0, 1.0) * 8.0;
+            let cinza = 1.0 - imagem.sombra.clamp(0.0, 1.0) * 0.45;
+            contexto.set_source_rgb(cinza, cinza, cinza);
+            contexto.rectangle(
+                imagem.area.x + desloc,
+                imagem.area.y + desloc,
+                imagem.area.largura,
+                imagem.area.altura,
+            );
+            let _ = contexto.fill();
         }
         let superficie = a
             .superficies_imagem
             .entry(*i)
             .or_insert_with(|| superficie_de_imagem(imagem));
         contexto.save().ok();
-        contexto.translate(imagem.area.x, imagem.area.y);
-        contexto.scale(
-            imagem.area.largura / imagem.largura_px.max(1) as f64,
-            imagem.area.altura / imagem.altura_px.max(1) as f64,
-        );
+        let rotacao = ((imagem.rotacao % 360) + 360) % 360;
+        if rotacao == 0 {
+            contexto.translate(imagem.area.x, imagem.area.y);
+            contexto.scale(
+                imagem.area.largura / imagem.largura_px.max(1) as f64,
+                imagem.area.altura / imagem.altura_px.max(1) as f64,
+            );
+        } else {
+            // Gira em torno do centro da caixa envolvente; a
+            // imagem sem giro tem largura/altura trocadas em 90/270.
+            let (w, h) = if rotacao == 180 {
+                (imagem.area.largura, imagem.area.altura)
+            } else {
+                (imagem.area.altura, imagem.area.largura)
+            };
+            contexto.translate(
+                imagem.area.x + imagem.area.largura / 2.0,
+                imagem.area.y + imagem.area.altura / 2.0,
+            );
+            contexto.rotate((rotacao as f64).to_radians());
+            contexto.translate(-w / 2.0, -h / 2.0);
+            contexto.scale(
+                w / imagem.largura_px.max(1) as f64,
+                h / imagem.altura_px.max(1) as f64,
+            );
+        }
         let _ = contexto.set_source_surface(superficie, 0.0, 0.0);
         let _ = contexto.paint();
         contexto.restore().ok();
@@ -1108,17 +1240,93 @@ fn desenhar_pagina(app: &Compartilhado, contexto: &cairo::Context, pagina: usize
                 imagem.area.altura,
             );
             let _ = contexto.stroke();
-            desenhar_alca(contexto, imagem.area);
+            desenhar_alcas(contexto, imagem.area, a.zoom);
+            if let Some(corte) = a.cortando {
+                // Escurece o que sai, mostra o que fica.
+                contexto.set_source_rgba(0.0, 0.0, 0.0, 0.45);
+                contexto.rectangle(
+                    imagem.area.x,
+                    imagem.area.y,
+                    imagem.area.largura,
+                    corte.y - imagem.area.y,
+                );
+                let _ = contexto.fill();
+                contexto.rectangle(
+                    imagem.area.x,
+                    corte.baixo(),
+                    imagem.area.largura,
+                    imagem.area.baixo() - corte.baixo(),
+                );
+                let _ = contexto.fill();
+                contexto.rectangle(
+                    imagem.area.x,
+                    corte.y,
+                    corte.x - imagem.area.x,
+                    corte.altura,
+                );
+                let _ = contexto.fill();
+                contexto.rectangle(
+                    corte.direita(),
+                    corte.y,
+                    imagem.area.direita() - corte.direita(),
+                    corte.altura,
+                );
+                let _ = contexto.fill();
+                contexto.set_source_rgba(1.0, 1.0, 1.0, 0.95);
+                contexto.set_line_width(1.6 / a.zoom.max(0.1));
+                contexto.rectangle(corte.x, corte.y, corte.largura, corte.altura);
+                let _ = contexto.stroke();
+                desenhar_alcas(contexto, corte, a.zoom);
+            }
         }
     }
 
+    // Guias de encaixe do arrasto (centro/margens), discretas.
+    if let Some((pagina_guia, guia_x, guia_y)) = a.guia {
+        if pagina_guia == pagina {
+            contexto.set_source_rgba(0.85, 0.2, 0.55, 0.75);
+            contexto.set_line_width(1.0 / zoom.max(0.1));
+            contexto.set_dash(&[5.0 / zoom.max(0.1), 4.0 / zoom.max(0.1)], 0.0);
+            if let Some(x) = guia_x {
+                contexto.move_to(x, 0.0);
+                contexto.line_to(x, altura);
+                let _ = contexto.stroke();
+            }
+            if let Some(y) = guia_y {
+                contexto.move_to(0.0, y);
+                contexto.line_to(largura, y);
+                let _ = contexto.stroke();
+            }
+            contexto.set_dash(&[], 0.0);
+        }
+    }
     contexto.restore().ok();
 }
 
-fn desenhar_alca(contexto: &cairo::Context, area: Retangulo) {
-    contexto.set_source_rgb(0.25, 0.45, 0.9);
-    contexto.rectangle(area.direita() - 5.0, area.baixo() - 5.0, 10.0, 10.0);
-    let _ = contexto.fill();
+/// Alças de redimensionar: 4 cantos + 4 laterais, brancas com
+/// borda azul (visíveis em tema claro e escuro), tamanho fixo
+/// na tela independente do zoom.
+fn desenhar_alcas(contexto: &cairo::Context, area: Retangulo, zoom: f64) {
+    let lado = 9.0 / zoom.max(0.1);
+    let pontos = [
+        (area.x, area.y),
+        (area.x + area.largura / 2.0, area.y),
+        (area.direita(), area.y),
+        (area.direita(), area.y + area.altura / 2.0),
+        (area.direita(), area.baixo()),
+        (area.x + area.largura / 2.0, area.baixo()),
+        (area.x, area.baixo()),
+        (area.x, area.y + area.altura / 2.0),
+    ];
+    for (x, y) in pontos {
+        contexto.set_source_rgb(1.0, 1.0, 1.0);
+        contexto.rectangle(x - lado / 2.0, y - lado / 2.0, lado, lado);
+        let _ = contexto.fill();
+        contexto.set_source_rgb(0.25, 0.45, 0.9);
+        contexto.set_line_width(1.2 / zoom.max(0.1));
+        contexto.rectangle(x - lado / 2.0, y - lado / 2.0, lado, lado);
+        let _ = contexto.stroke();
+    }
 }
 
 /// Quanto um ponto da página se desloca por causa dos blocos
@@ -1188,26 +1396,59 @@ fn imagem_original_mexida(a: &App, original: &ImagemOriginal) -> bool {
     })
 }
 
-fn desenhar_texto_bloco(contexto: &cairo::Context, bloco: &Bloco, desloc: f64, limite: f64) {
-    let linhas = reflow::quebrar(&bloco.texto, bloco.area.largura, &bloco.formato);
+fn desenhar_texto_bloco(
+    contexto: &cairo::Context,
+    bloco: &Bloco,
+    desloc: f64,
+    limite: f64,
+    fonte_tela: Option<&str>,
+) {
+    let linhas = reflow::quebrar_paragrafo(&bloco.texto, bloco.area.largura, &bloco.formato);
     let total = linhas.len();
     for (i, linha) in linhas.iter().enumerate() {
-        let y = bloco.area.y + desloc + i as f64 * bloco.formato.altura_linha();
+        let y =
+            bloco.area.y + bloco.deslocamento.1 + desloc + i as f64 * bloco.formato.altura_linha();
         // Linha que cruza a margem de baixo continua na página
         // nova da cópia; na folha ela some em vez de invadir o
         // rodapé.
         if y + bloco.formato.altura_linha() > limite + 0.5 {
             continue;
         }
-        desenhar_linha_texto(
-            contexto,
-            bloco.area.x,
-            y,
-            bloco.area.largura,
-            linha,
-            &bloco.formato,
-            i + 1 == total,
-        );
+        let recuo = if linha.primeira {
+            bloco
+                .formato
+                .recuo_primeira_linha
+                .clamp(0.0, (bloco.area.largura * 0.8).max(0.0))
+        } else {
+            0.0
+        };
+        // Segmentos de estilo na prévia, igual à cópia.
+        let segmentos = segmentos_linha(&linha.texto, linha.inicio, &bloco.trechos, &bloco.formato);
+        let largura_total: f64 = segmentos
+            .iter()
+            .map(|(texto, formato, _)| reflow::largura_texto(texto, formato))
+            .sum();
+        let dx = match bloco.formato.alinhamento {
+            Alinhamento::Centro => ((bloco.area.largura - recuo - largura_total) / 2.0).max(0.0),
+            Alinhamento::Direita => (bloco.area.largura - recuo - largura_total).max(0.0),
+            _ => 0.0,
+        };
+        let mut desloc_x = 0.0;
+        for (texto, formato, _) in &segmentos {
+            let mut formato_desenho = *formato;
+            formato_desenho.alinhamento = Alinhamento::Esquerda;
+            desenhar_linha_texto_fonte(
+                contexto,
+                bloco.area.x + bloco.deslocamento.0 + recuo + dx + desloc_x,
+                y,
+                bloco.area.largura - recuo - dx - desloc_x,
+                texto,
+                &formato_desenho,
+                i + 1 == total,
+                fonte_tela,
+            );
+            desloc_x += reflow::largura_texto(texto, formato);
+        }
     }
 }
 
@@ -1220,11 +1461,25 @@ fn desenhar_linha_texto(
     formato: &Formatacao,
     ultima: bool,
 ) {
+    desenhar_linha_texto_fonte(contexto, x, y_topo, largura, linha, formato, ultima, None)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn desenhar_linha_texto_fonte(
+    contexto: &cairo::Context,
+    x: f64,
+    y_topo: f64,
+    largura: f64,
+    linha: &str,
+    formato: &Formatacao,
+    ultima: bool,
+    fonte_tela: Option<&str>,
+) {
     if linha.is_empty() {
         return;
     }
     contexto.select_font_face(
-        formato.familia.nome_tela(),
+        fonte_tela.unwrap_or_else(|| formato.familia.nome_tela()),
         if formato.italico {
             cairo::FontSlant::Italic
         } else {
@@ -1284,6 +1539,13 @@ fn desenhar_linha_texto(
 }
 
 fn superficie_de_imagem(imagem: &Imagem) -> cairo::ImageSurface {
+    let (largura_px, altura_px, rgba) = imagem.pixels_ajustados();
+    let imagem = &Imagem {
+        largura_px,
+        altura_px,
+        rgba: rgba.into(),
+        ..imagem.clone()
+    };
     let largura = imagem.largura_px.max(1) as i32;
     let altura = imagem.altura_px.max(1) as i32;
     let passo = cairo::Format::ARgb32
@@ -1333,6 +1595,11 @@ mod tests {
             texto: texto.to_string(),
             formato,
             formato_original: formato,
+            fonte_original: None,
+            fonte_recurso: None,
+            trechos: Vec::new(),
+            trechos_originais: Vec::new(),
+            deslocamento: (0.0, 0.0),
         }
     }
 

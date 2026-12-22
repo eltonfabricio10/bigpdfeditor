@@ -3,7 +3,7 @@ name = "bigpdfeditor"
 version = "0.1.0"
 edition = "2021"
 description = "Editor de PDF enxuto: Preencher e Editar. Rust + GTK4."
-# Licença: a decidir pelo autor. Sem licença declarada por enquanto.
+license = "GPL-2.0-or-later"
 
 [lib]
 name = "bigpdfeditor"
@@ -16,7 +16,7 @@ path = "src/main.rs"
 [dependencies]
 # Interface. Versões casadas entre si (glib 0.20) e com GTK 4.14+/Libadwaita 1.5+,
 # que é o que compila aqui e no Arch atual sem exigir o GTK mais novo.
-gtk4 = { version = "0.9", package = "gtk4" }
+gtk4 = { version = "0.9", package = "gtk4", features = ["v4_10"] }
 libadwaita = { version = "0.7", features = ["v1_5"] }
 # Escrever a cópia do PDF (puro Rust, sem dependência de sistema).
 lopdf = "0.34"

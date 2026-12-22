@@ -309,6 +309,14 @@ fn estado_imagem(original: ImagemOriginal, area: Retangulo) -> Estado {
             cobrir_original: None,
             substituir: false,
             apagada: false,
+            rotacao: 0,
+            brilho: 0.0,
+            contraste: 0.0,
+            saturacao: 1.0,
+            preto_branco: false,
+            transparencia: 0.0,
+            corte: None,
+            sombra: 0.0,
         }],
         ..Estado::default()
     }
@@ -449,6 +457,7 @@ fn inline_desce_com_bloco_editado_e_overlay_preserva() {
             rotulo: "Nome:".to_string(),
             area: Retangulo::new(150.0, 300.0, 300.0, 14.0),
             texto: "Fulano de Tal".to_string(),
+            texto_original: String::new(),
             formato: Formatacao::default(),
         }],
         ..Estado::default()
@@ -478,6 +487,11 @@ fn inline_desce_com_bloco_editado_e_overlay_preserva() {
                 .to_string(),
             formato,
             formato_original: formato,
+            fonte_original: None,
+            fonte_recurso: None,
+            trechos: Vec::new(),
+            trechos_originais: Vec::new(),
+            deslocamento: (0.0, 0.0),
         }],
         ..Estado::default()
     };
@@ -557,6 +571,7 @@ fn estado_preencher() -> Estado {
             rotulo: "Nome:".to_string(),
             area: Retangulo::new(152.0, 118.0, 380.0, 14.0),
             texto: "Fulano de Tal".to_string(),
+            texto_original: String::new(),
             formato: Formatacao::default(),
         }],
         ..Estado::default()
@@ -579,6 +594,11 @@ fn estado_editar() -> Estado {
             texto: "Texto novo fictício.".to_string(),
             formato,
             formato_original: formato,
+            fonte_original: None,
+            fonte_recurso: None,
+                    trechos: Vec::new(),
+                    trechos_originais: Vec::new(),
+                    deslocamento: (0.0, 0.0),
         }],
         ..Estado::default()
     }
@@ -1545,6 +1565,11 @@ fn inline_estoura_pra_pagina_extra() {
             texto: texto_longo,
             formato,
             formato_original: formato,
+            fonte_original: None,
+            fonte_recurso: None,
+            trechos: Vec::new(),
+            trechos_originais: Vec::new(),
+            deslocamento: (0.0, 0.0),
         }],
         ..Estado::default()
     };

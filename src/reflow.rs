@@ -153,6 +153,33 @@ pub fn quebrar(texto: &str, largura: f64, formato: &Formatacao) -> Vec<String> {
     quebrar_medido(texto, largura, formato, &|t| largura_texto(t, formato))
 }
 
+/// Uma linha do parágrafo quebrado; `primeira` marca a primeira
+/// linha de cada parágrafo (trecho entre Enters), que é onde o
+/// recuo da primeira linha se aplica.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LinhaQuebrada {
+    pub texto: String,
+    pub primeira: bool,
+    /// Índice em caracteres do início da linha no texto todo
+    /// (pra mapear trechos de estilo).
+    pub inicio: usize,
+}
+
+/// Quebra respeitando o recuo da primeira linha do formato: a
+/// primeira linha de cada parágrafo tem largura útil menor.
+pub fn quebrar_paragrafo(texto: &str, largura: f64, formato: &Formatacao) -> Vec<LinhaQuebrada> {
+    quebrar_paragrafo_medido(texto, largura, formato, &|t| largura_texto(t, formato))
+}
+
+pub fn quebrar_paragrafo_medido(
+    texto: &str,
+    largura: f64,
+    formato: &Formatacao,
+    medir: &dyn Fn(&str) -> f64,
+) -> Vec<LinhaQuebrada> {
+    quebrar_interno(texto, largura, formato, medir)
+}
+
 /// Igual a `quebrar`, mas medindo com a largura real da fonte
 /// (original reutilizada ou embutida), quando ela é conhecida.
 pub fn quebrar_medido(
@@ -161,18 +188,53 @@ pub fn quebrar_medido(
     formato: &Formatacao,
     medir: &dyn Fn(&str) -> f64,
 ) -> Vec<String> {
+    // Sem recuo: a quebra simples é a do parágrafo com recuo zero.
+    let mut formato = *formato;
+    formato.recuo_primeira_linha = 0.0;
+    quebrar_interno(texto, largura, &formato, medir)
+        .into_iter()
+        .map(|l| l.texto)
+        .collect()
+}
+
+fn quebrar_interno(
+    texto: &str,
+    largura: f64,
+    formato: &Formatacao,
+    medir: &dyn Fn(&str) -> f64,
+) -> Vec<LinhaQuebrada> {
     // Margem de segurança pra nunca vazar da margem no PDF final.
-    let limite = (largura * 0.98).max(formato.tamanho);
+    // A primeira linha de cada parágrafo perde o recuo da largura.
+    let recuo = formato
+        .recuo_primeira_linha
+        .clamp(0.0, (largura * 0.8).max(0.0));
+    let limite_de = |primeira: bool| {
+        let util = if primeira { largura - recuo } else { largura };
+        (util * 0.98).max(formato.tamanho)
+    };
     let largura_espaco = medir(" ");
     let mut linhas = Vec::new();
-    for paragrafo in texto.replace("\r\n", "\n").replace('\r', "\n").split('\n') {
+    let normalizado = texto.replace("\r\n", "\n").replace('\r', "\n");
+    let mut desloc_paragrafo = 0usize;
+    for paragrafo in normalizado.split('\n') {
+        let inicio_paragrafo = desloc_paragrafo;
+        desloc_paragrafo += paragrafo.chars().count() + 1;
         if paragrafo.is_empty() {
-            linhas.push(String::new());
+            linhas.push(LinhaQuebrada {
+                texto: String::new(),
+                primeira: true,
+                inicio: inicio_paragrafo,
+            });
             continue;
         }
+        let mut primeira = true;
         let mut atual = String::new();
+        let mut atual_inicio = inicio_paragrafo;
         let mut largura_atual = 0.0;
+        let mut pos_palavra = inicio_paragrafo;
         for palavra in paragrafo.split([' ', '\t', '\u{00a0}']) {
+            let inicio_palavra = pos_palavra;
+            pos_palavra += palavra.chars().count() + 1;
             if palavra.is_empty() {
                 continue;
             }
@@ -183,12 +245,23 @@ pub fn quebrar_medido(
                 // pedaço viraria O(n²). Corta direto.
                 if resto.chars().take(4097).count() > 4096 {
                     if !atual.is_empty() {
-                        linhas.push(std::mem::take(&mut atual));
+                        linhas.push(LinhaQuebrada {
+                            texto: std::mem::take(&mut atual),
+                            primeira,
+                            inicio: atual_inicio,
+                        });
+                        primeira = false;
                         largura_atual = 0.0;
                     }
-                    let corte = maior_pedaco_medido(resto, limite, formato.tamanho, medir);
+                    let corte =
+                        maior_pedaco_medido(resto, limite_de(primeira), formato.tamanho, medir);
                     let (pedaco, sobra) = resto.split_at(corte);
-                    linhas.push(pedaco.to_string());
+                    linhas.push(LinhaQuebrada {
+                        texto: pedaco.to_string(),
+                        primeira,
+                        inicio: inicio_palavra,
+                    });
+                    primeira = false;
                     resto = sobra;
                     if resto.is_empty() {
                         break;
@@ -201,8 +274,10 @@ pub fn quebrar_medido(
                 } else {
                     largura_espaco + largura_resto
                 };
-                if largura_atual + extra <= limite {
-                    if !atual.is_empty() {
+                if largura_atual + extra <= limite_de(primeira) {
+                    if atual.is_empty() {
+                        atual_inicio = inicio_palavra;
+                    } else {
                         atual.push(' ');
                     }
                     atual.push_str(resto);
@@ -210,24 +285,42 @@ pub fn quebrar_medido(
                     break;
                 }
                 if !atual.is_empty() {
-                    linhas.push(std::mem::take(&mut atual));
+                    linhas.push(LinhaQuebrada {
+                        texto: std::mem::take(&mut atual),
+                        primeira,
+                        inicio: atual_inicio,
+                    });
+                    primeira = false;
                     largura_atual = 0.0;
                     continue;
                 }
                 // Nem sozinha cabe: corta o maior pedaço possível.
-                let corte = maior_pedaco_medido(resto, limite, formato.tamanho, medir);
+                let corte = maior_pedaco_medido(resto, limite_de(primeira), formato.tamanho, medir);
                 let (pedaco, sobra) = resto.split_at(corte);
-                linhas.push(pedaco.to_string());
+                linhas.push(LinhaQuebrada {
+                    texto: pedaco.to_string(),
+                    primeira,
+                    inicio: inicio_palavra,
+                });
+                primeira = false;
                 resto = sobra;
                 if resto.is_empty() {
                     break;
                 }
             }
         }
-        linhas.push(atual);
+        linhas.push(LinhaQuebrada {
+            texto: atual,
+            primeira,
+            inicio: atual_inicio,
+        });
     }
     if linhas.is_empty() {
-        linhas.push(String::new());
+        linhas.push(LinhaQuebrada {
+            texto: String::new(),
+            primeira: true,
+            inicio: 0,
+        });
     }
     linhas
 }
@@ -272,7 +365,7 @@ fn maior_pedaco_medido(
 
 /// Altura que o texto ocupa quebrado nessa largura.
 pub fn altura(texto: &str, largura: f64, formato: &Formatacao) -> f64 {
-    quebrar(texto, largura, formato).len() as f64 * formato.altura_linha()
+    quebrar_paragrafo(texto, largura, formato).len() as f64 * formato.altura_linha()
 }
 
 /// Altura com medição real da fonte.
@@ -282,5 +375,23 @@ pub fn altura_medido(
     formato: &Formatacao,
     medir: &dyn Fn(&str) -> f64,
 ) -> f64 {
-    quebrar_medido(texto, largura, formato, medir).len() as f64 * formato.altura_linha()
+    quebrar_paragrafo_medido(texto, largura, formato, medir).len() as f64 * formato.altura_linha()
+}
+
+/// Altura do editor do parágrafo: clicar pra editar NÃO
+/// aumenta o campo demarcado — abre do tamanho do bloco
+/// original; só cresce se o texto editado quebrar mais linhas
+/// de verdade (aí empurra o resto, como desenhado).
+pub fn altura_editor(
+    texto: &str,
+    largura: f64,
+    formato: &Formatacao,
+    altura_original: f64,
+    editado: bool,
+) -> f64 {
+    if editado {
+        altura(texto, largura, formato).max(formato.altura_linha())
+    } else {
+        altura_original.max(formato.altura_linha() * 0.8)
+    }
 }

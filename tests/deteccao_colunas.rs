@@ -283,11 +283,11 @@ fn tabela_celulas_vazias_rotuladas_e_dados_preenchidos() {
     // Célula com rótulo à esquerda fica à direita do rótulo;
     // célula de grade fica sob o cabeçalho.
     let nome = &detectados.campos[0];
-    assert!((nome.area.x - 173.0).abs() < 2.0 && (nome.area.y - 112.0).abs() < 2.0);
+    assert!((nome.area.x - 171.0).abs() < 2.0 && (nome.area.y - 111.0).abs() < 2.0);
     let produto = &detectados.campos[3];
-    assert!((produto.area.x - 59.0).abs() < 2.0 && (produto.area.y - 274.0).abs() < 2.0);
+    assert!((produto.area.x - 57.0).abs() < 2.0 && (produto.area.y - 273.0).abs() < 2.0);
     let quantidade = &detectados.campos[4];
-    assert!((quantidade.area.x - 299.0).abs() < 2.0 && (quantidade.area.y - 274.0).abs() < 2.0);
+    assert!((quantidade.area.x - 297.0).abs() < 2.0 && (quantidade.area.y - 273.0).abs() < 2.0);
     // Nada da tabela de dados preenchida (y >= 352) virou campo.
     assert!(
         detectados.campos.iter().all(|c| c.area.y < 340.0),

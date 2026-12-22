@@ -300,7 +300,7 @@ pub(crate) fn familia_fc(familia: Familia) -> (&'static str, &'static str) {
     }
 }
 
-pub(crate) fn estilo_fc(negrito: bool, italico: bool) -> &'static str {
+pub fn estilo_fc(negrito: bool, italico: bool) -> &'static str {
     match (negrito, italico) {
         (true, true) => "Bold Italic",
         (true, false) => "Bold",
