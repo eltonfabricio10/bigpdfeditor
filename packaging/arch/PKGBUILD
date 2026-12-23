@@ -6,7 +6,7 @@
 # primeiro lançamento com binário ele fica SKIP de propósito: não
 # inventamos checksum do que ainda não existe).
 pkgname=bigpdfeditor
-pkgver=0.1.0
+pkgver=1.0.0
 pkgrel=1
 pkgdesc="Editor de PDF enxuto para Linux: preencher formulários, reescrever parágrafos e salvar cópia (GTK4/libadwaita/Poppler) — binário pronto, sem compilar"
 arch=('x86_64')

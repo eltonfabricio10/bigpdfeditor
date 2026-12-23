@@ -1,6 +1,6 @@
 pkgbase = bigpdfeditor
 	pkgdesc = Editor de PDF enxuto para Linux: preencher formulários, reescrever parágrafos e salvar cópia (GTK4/libadwaita/Poppler) — binário pronto, sem compilar
-	pkgver = 0.1.0
+	pkgver = 1.0.0
 	pkgrel = 1
 	url = https://github.com/eltonfabricio10/bigpdfeditor
 	arch = x86_64
@@ -10,7 +10,7 @@ pkgbase = bigpdfeditor
 	depends = poppler-glib
 	options = !strip
 	options = !debug
-	source = bigpdfeditor-0.1.0.tar.gz::https://github.com/eltonfabricio10/bigpdfeditor/releases/download/v0.1.0/bigpdfeditor-0.1.0-linux-x86_64.tar.gz
+	source = bigpdfeditor-1.0.0.tar.gz::https://github.com/eltonfabricio10/bigpdfeditor/releases/download/v1.0.0/bigpdfeditor-1.0.0-linux-x86_64.tar.gz
 	sha256sums = SKIP
 
 pkgname = bigpdfeditor
