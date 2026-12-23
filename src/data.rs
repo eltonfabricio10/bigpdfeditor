@@ -63,7 +63,7 @@ fn deslocamento_local_min(segundos_unix: i64) -> i64 {
         tm_gmtoff: i64,
         tm_zone: *const std::ffi::c_char,
     }
-    extern "C" {
+    unsafe extern "C" {
         fn localtime_r(timep: *const i64, result: *mut Tm) -> *mut Tm;
     }
     let mut tm = Tm {

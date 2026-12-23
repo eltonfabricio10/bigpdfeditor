@@ -29,7 +29,7 @@ fn pasta(nome: &str) -> PathBuf {
 }
 
 fn real(v: f64) -> Object {
-    Object::Real(v as f32)
+    Object::Real(v)
 }
 
 /// Documento mínimo de uma página com o conteúdo dado.
@@ -126,7 +126,7 @@ fn xobject_imagem(doc: &Document, recurso: &str) -> Stream {
 }
 
 fn conteudo_decodificado(doc: &Document) -> Vec<u8> {
-    doc.get_page_content(doc.get_pages()[&1]).unwrap()
+    doc.get_page_content(doc.get_pages()[&1])
 }
 
 // ---------------------------------------------------------------------
@@ -331,7 +331,7 @@ fn inline_mover_preserva_bytes_e_filtro() {
     let mut doc = documento_com_conteudo(conteudo_inline(&dados), true);
     salvar_doc(&mut doc, &original);
 
-    let doc = Document::load(&original).unwrap();
+    let doc = cifrado::carregar_documento(&original).unwrap();
     let detectadas = imagens(&doc);
     assert_eq!(detectadas.len(), 1, "inline tem que ser detectada");
     let detectada = detectadas[0].clone();
@@ -353,7 +353,7 @@ fn inline_mover_preserva_bytes_e_filtro() {
     let relatorio = pdf_copia::salvar_copia(&original, &copia, &estado).unwrap();
     assert_eq!(relatorio.imagens_originais, 1);
 
-    let copia_doc = Document::load(&copia).unwrap();
+    let copia_doc = cifrado::carregar_documento(&copia).unwrap();
     let movidas = imagens(&copia_doc);
     assert_eq!(movidas.len(), 1);
     assert!(
@@ -379,9 +379,11 @@ fn inline_mover_preserva_bytes_e_filtro() {
         xobject.dict.get(b"ColorSpace").unwrap(),
         &Object::Name(b"DeviceRGB".to_vec())
     );
-    assert!(conteudo_decodificado(&copia_doc)
-        .windows(8)
-        .any(|j| j == b"Ficha fi"));
+    assert!(
+        conteudo_decodificado(&copia_doc)
+            .windows(8)
+            .any(|j| j == b"Ficha fi")
+    );
 }
 
 #[test]
@@ -391,23 +393,25 @@ fn inline_apagar_some_e_substituir_troca() {
     let (_, dados) = pixels_e_flate();
     let mut doc = documento_com_conteudo(conteudo_inline(&dados), true);
     salvar_doc(&mut doc, &original);
-    let detectada = imagens(&Document::load(&original).unwrap())[0].clone();
+    let detectada = imagens(&cifrado::carregar_documento(&original).unwrap())[0].clone();
 
     // Apagar: some a invocação e os bytes não são materializados.
     let copia = pasta.join("apagada.pdf");
     let mut estado = estado_imagem(detectada.clone(), detectada.area);
     estado.imagens[0].apagada = true;
     pdf_copia::salvar_copia(&original, &copia, &estado).unwrap();
-    let copia_doc = Document::load(&copia).unwrap();
+    let copia_doc = cifrado::carregar_documento(&copia).unwrap();
     assert!(imagens(&copia_doc).is_empty());
     let bruto = std::fs::read(&copia).unwrap();
     assert!(
         !bruto.windows(dados.len()).any(|j| j == dados.as_slice()),
         "bytes da inline apagada não podem ficar órfãos no arquivo"
     );
-    assert!(conteudo_decodificado(&copia_doc)
-        .windows(8)
-        .any(|j| j == b"Ficha fi"));
+    assert!(
+        conteudo_decodificado(&copia_doc)
+            .windows(8)
+            .any(|j| j == b"Ficha fi")
+    );
 
     // Substituir pelos pixels novos, no mesmo lugar.
     let copia = pasta.join("substituida.pdf");
@@ -417,7 +421,7 @@ fn inline_apagar_some_e_substituir_troca() {
     estado.imagens[0].altura_px = 1;
     estado.imagens[0].rgba = std::sync::Arc::from([255u8, 0, 0, 255]);
     pdf_copia::salvar_copia(&original, &copia, &estado).unwrap();
-    let copia_doc = Document::load(&copia).unwrap();
+    let copia_doc = cifrado::carregar_documento(&copia).unwrap();
     let novas = imagens(&copia_doc);
     assert_eq!(novas.len(), 1);
     assert!((novas[0].area.x - 100.0).abs() < 1.0);
@@ -459,6 +463,7 @@ fn inline_desce_com_bloco_editado_e_overlay_preserva() {
             texto: "Fulano de Tal".to_string(),
             texto_original: String::new(),
             formato: Formatacao::default(),
+            deslocamento: (0.0, 0.0),
         }],
         ..Estado::default()
     };
@@ -485,7 +490,7 @@ fn inline_desce_com_bloco_editado_e_overlay_preserva() {
                     pra quebrar em varias linhas dentro da margem da folha ficticia, \
                     empurrando o que vem abaixo dele para baixo na copia salva."
                 .to_string(),
-            formato,
+            formato: formato.clone(),
             formato_original: formato,
             fonte_original: None,
             fonte_recurso: None,
@@ -496,7 +501,7 @@ fn inline_desce_com_bloco_editado_e_overlay_preserva() {
         ..Estado::default()
     };
     pdf_copia::salvar_copia(&original, &copia, &estado).unwrap();
-    let copia_doc = Document::load(&copia).unwrap();
+    let copia_doc = cifrado::carregar_documento(&copia).unwrap();
     let descidas = imagens(&copia_doc);
     assert_eq!(descidas.len(), 1);
     assert!(
@@ -523,7 +528,7 @@ fn ficha_cifrada(
 ) -> PathBuf {
     let base = pasta.join(format!("{nome}-base.pdf"));
     pdf_teste::criar_ficha(&base).unwrap();
-    let mut doc = Document::load(&base).unwrap();
+    let mut doc = cifrado::carregar_documento(&base).unwrap();
     // Título fictício no Info e metadados XML, pra conferir string
     // cifrada e EncryptMetadata.
     let mut info = Dictionary::new();
@@ -573,6 +578,7 @@ fn estado_preencher() -> Estado {
             texto: "Fulano de Tal".to_string(),
             texto_original: String::new(),
             formato: Formatacao::default(),
+            deslocamento: (0.0, 0.0),
         }],
         ..Estado::default()
     }
@@ -592,7 +598,7 @@ fn estado_editar() -> Estado {
                              solicitado, sem compromisso de contratação imediata."
                 .to_string(),
             texto: "Texto novo fictício.".to_string(),
-            formato,
+            formato: formato.clone(),
             formato_original: formato,
             fonte_original: None,
             fonte_recurso: None,
@@ -617,7 +623,7 @@ fn opcoes<'a>(senha: Option<&'a str>, modo: Modo, protecao: EscolhaProtecao) -> 
 /// Poppler — campo preenchido usa fonte embutida, então o texto
 /// não está puro no fluxo; quem lê é o ToUnicode, via pdftotext.
 fn conferir_texto(caminho: &Path, senha: &str, trecho: &str) -> cifrado::ProtecaoOriginal {
-    let mut doc = Document::load(caminho).unwrap();
+    let mut doc = cifrado::carregar_documento(caminho).unwrap();
     let protecao = cifrado::descriptografar(&mut doc, senha).unwrap();
     // O texto original da ficha continua no fluxo descriptografado.
     let conteudo = conteudo_decodificado(&doc);
@@ -690,7 +696,7 @@ fn cifrado_todos_algoritmos_recifram_igual() {
             "dono456",
             true,
         );
-        let doc = Document::load(&original).unwrap();
+        let doc = cifrado::carregar_documento(&original).unwrap();
         let info = cifrado::info(&doc).unwrap().unwrap();
         assert_eq!(info.algoritmo, esperado, "{nome}");
         assert_eq!(info.revisao, revisao, "{nome}");
@@ -715,7 +721,7 @@ fn cifrado_todos_algoritmos_recifram_igual() {
 
         // Reabre cifrada, mesma proteção; usuário e dono abrem
         // (a senha do dono, desconhecida ao recifrar, continua).
-        let copia_doc = Document::load(&copia).unwrap();
+        let copia_doc = cifrado::carregar_documento(&copia).unwrap();
         assert!(cifrado::eh_cifrado(&copia_doc), "{nome}");
         let info_copia = cifrado::info(&copia_doc).unwrap().unwrap();
         assert_eq!(info_copia.algoritmo, esperado);
@@ -816,7 +822,7 @@ fn cifrado_editar_e_permissoes() {
         ),
     )
     .unwrap();
-    let info = cifrado::info(&Document::load(&copia).unwrap())
+    let info = cifrado::info(&cifrado::carregar_documento(&copia).unwrap())
         .unwrap()
         .unwrap();
     assert_eq!(info.permissoes, permissoes);
@@ -911,7 +917,9 @@ fn cifrado_sem_senha_so_explicito_e_com_direito() {
         ),
     )
     .unwrap();
-    assert!(cifrado::eh_cifrado(&Document::load(&copia).unwrap()));
+    assert!(cifrado::eh_cifrado(
+        &cifrado::carregar_documento(&copia).unwrap()
+    ));
 
     // Pediu sem senha só com a do usuário e sem permissão de
     // copiar: recusa tipada (removeria a proteção do dono).
@@ -947,11 +955,13 @@ fn cifrado_sem_senha_so_explicito_e_com_direito() {
         relatorio.protecao_aplicada,
         ProtecaoAplicada::RemovidaExplicita
     );
-    let doc = Document::load(&destino).unwrap();
+    let doc = cifrado::carregar_documento(&destino).unwrap();
     assert!(!cifrado::eh_cifrado(&doc));
-    assert!(conteudo_decodificado(&doc)
-        .windows(8)
-        .any(|j| j == b"Ficha de"));
+    assert!(
+        conteudo_decodificado(&doc)
+            .windows(8)
+            .any(|j| j == b"Ficha de")
+    );
     if let Some((ok, saida)) = poppler("pdftotext", &[destino.to_str().unwrap(), "-"]) {
         assert!(ok && saida.contains("Fulano de Tal"), "{saida}");
     }
@@ -979,7 +989,9 @@ fn cifrado_sem_senha_so_explicito_e_com_direito() {
         ),
     )
     .unwrap();
-    assert!(!cifrado::eh_cifrado(&Document::load(&destino).unwrap()));
+    assert!(!cifrado::eh_cifrado(
+        &cifrado::carregar_documento(&destino).unwrap()
+    ));
 }
 
 #[test]
@@ -1023,7 +1035,9 @@ fn cifrado_senha_vazia_so_permissoes() {
         ),
     )
     .unwrap();
-    assert!(cifrado::eh_cifrado(&Document::load(&destino).unwrap()));
+    assert!(cifrado::eh_cifrado(
+        &cifrado::carregar_documento(&destino).unwrap()
+    ));
     conferir_texto(&destino, "", "Fulano de Tal");
     if let Some((ok, saida)) = poppler("pdftotext", &[destino.to_str().unwrap(), "-"]) {
         assert!(ok && saida.contains("Fulano de Tal"), "{saida}");
@@ -1067,7 +1081,7 @@ fn cifrado_metadados_sem_cifrar_respeitados() {
         .unwrap();
         let bruto = std::fs::read(&copia).unwrap();
         assert!(bruto.windows(19).any(|j| j == b"metadado ficticio</"));
-        let mut doc = Document::load(&copia).unwrap();
+        let mut doc = cifrado::carregar_documento(&copia).unwrap();
         cifrado::descriptografar(&mut doc, "usuario123").unwrap();
         let catalogo_id = doc.trailer.get(b"Root").unwrap().as_reference().unwrap();
         let catalogo = doc.get_object(catalogo_id).unwrap().as_dict().unwrap();
@@ -1124,12 +1138,14 @@ fn cifrado_senhas_com_acento_e_longa() {
         } else {
             // R<=4: senha é Latin-1/PDFDoc; a CLI do Poppler manda
             // UTF-8 e não casa. Prova é a autenticação dos dois lados.
-            let mut doc = Document::load(&copia).unwrap();
+            let mut doc = cifrado::carregar_documento(&copia).unwrap();
             let protecao = cifrado::descriptografar(&mut doc, "donoç456").unwrap();
             assert!(protecao.eh_dono());
-            assert!(conteudo_decodificado(&doc)
-                .windows(8)
-                .any(|j| j == b"Ficha de"));
+            assert!(
+                conteudo_decodificado(&doc)
+                    .windows(8)
+                    .any(|j| j == b"Ficha de")
+            );
         }
     }
     // Senha antiga maior que 32 bytes: só os 32 primeiros contam.
@@ -1186,7 +1202,7 @@ fn cifrado_xref_stream_e_inline_juntos() {
     }
 
     // Mover a inline dentro do PDF cifrado e recifrar.
-    let mut doc = Document::load(&original).unwrap();
+    let mut doc = cifrado::carregar_documento(&original).unwrap();
     cifrado::descriptografar(&mut doc, "usuario123").unwrap();
     let detectada = imagens(&doc)[0].clone();
     let estado = estado_imagem(detectada, Retangulo::new(200.0, 200.0, 80.0, 80.0));
@@ -1203,7 +1219,7 @@ fn cifrado_xref_stream_e_inline_juntos() {
         ),
     )
     .unwrap();
-    let mut copia_doc = Document::load(&copia).unwrap();
+    let mut copia_doc = cifrado::carregar_documento(&copia).unwrap();
     assert!(cifrado::eh_cifrado(&copia_doc));
     cifrado::descriptografar(&mut copia_doc, "dono456").unwrap();
     let movidas = imagens(&copia_doc);
@@ -1351,7 +1367,7 @@ fn cifrado_objeto_em_objstm() {
         "dono456",
         true,
     );
-    let mut doc = Document::load(&original).unwrap();
+    let mut doc = cifrado::carregar_documento(&original).unwrap();
     let protecao = cifrado::descriptografar(&mut doc, "usuario123").unwrap();
     let info_id = doc.trailer.get(b"Info").unwrap().as_reference().unwrap();
     let _info = doc.objects.remove(&info_id).unwrap();
@@ -1417,7 +1433,7 @@ fn cifrado_objeto_em_objstm() {
         ),
     )
     .unwrap();
-    let mut copia_doc = Document::load(&copia).unwrap();
+    let mut copia_doc = cifrado::carregar_documento(&copia).unwrap();
     cifrado::descriptografar(&mut copia_doc, "usuario123").unwrap();
     let info_id = copia_doc
         .trailer
@@ -1489,7 +1505,7 @@ fn inline_duas_e_xobject_misturados() {
         .set("Resources", Object::Dictionary(recursos));
     salvar_doc(&mut doc, &original);
 
-    let detectadas = imagens(&Document::load(&original).unwrap());
+    let detectadas = imagens(&cifrado::carregar_documento(&original).unwrap());
     assert_eq!(detectadas.len(), 3, "{detectadas:?}");
     assert_eq!(detectadas[0].recurso, "IMG1");
     assert_eq!(detectadas[1].recurso, "BPEINLINE0");
@@ -1510,7 +1526,7 @@ fn inline_duas_e_xobject_misturados() {
         Retangulo::new(350.0, 300.0, 60.0, 60.0),
     );
     pdf_copia::salvar_copia(&original, &copia, &estado).unwrap();
-    let copia_doc = Document::load(&copia).unwrap();
+    let copia_doc = cifrado::carregar_documento(&copia).unwrap();
     let depois = imagens(&copia_doc);
     assert_eq!(depois.len(), 3, "{depois:?}");
     assert!((depois[0].area.x - 56.0).abs() < 1.0);
@@ -1563,7 +1579,7 @@ fn inline_estoura_pra_pagina_extra() {
             area: Retangulo::new(56.0, 100.0, 483.0, 14.0),
             texto_original: "Paragrafo curto.".to_string(),
             texto: texto_longo,
-            formato,
+            formato: formato.clone(),
             formato_original: formato,
             fonte_original: None,
             fonte_recurso: None,
@@ -1576,7 +1592,7 @@ fn inline_estoura_pra_pagina_extra() {
     let copia = pasta.join("copia.pdf");
     let relatorio = pdf_copia::salvar_copia(&original, &copia, &estado).unwrap();
     assert!(relatorio.paginas_novas >= 1, "{relatorio:?}");
-    let copia_doc = Document::load(&copia).unwrap();
+    let copia_doc = cifrado::carregar_documento(&copia).unwrap();
     let total = copia_doc.get_pages().len();
     assert!(total >= 2);
     // A inline foi pra página extra, com os mesmos bytes.
@@ -1638,11 +1654,11 @@ fn inline_pagina_rotacionada_e_fluxos_em_array() {
         .unwrap()
         .set("Rotate", Object::Integer(90));
     salvar_doc(&mut doc, &original);
-    let detectada = imagens(&Document::load(&original).unwrap())[0].clone();
+    let detectada = imagens(&cifrado::carregar_documento(&original).unwrap())[0].clone();
     let destino = detectada.area.deslocado(30.0, 0.0);
     let copia = pasta.join("rotacionada-copia.pdf");
     pdf_copia::salvar_copia(&original, &copia, &estado_imagem(detectada, destino)).unwrap();
-    let movida = imagens(&Document::load(&copia).unwrap())[0].clone();
+    let movida = imagens(&cifrado::carregar_documento(&copia).unwrap())[0].clone();
     assert!(
         (movida.area.x - destino.x).abs() < 2.0 && (movida.area.y - destino.y).abs() < 2.0,
         "esperado {destino:?}, veio {:?}",
@@ -1673,7 +1689,7 @@ fn inline_pagina_rotacionada_e_fluxos_em_array() {
             Object::Array(vec![primeiro, Object::Reference(segundo_id)]),
         );
     salvar_doc(&mut doc, &original);
-    let detectada = imagens(&Document::load(&original).unwrap())[0].clone();
+    let detectada = imagens(&cifrado::carregar_documento(&original).unwrap())[0].clone();
     let copia = pasta.join("array-copia.pdf");
     pdf_copia::salvar_copia(
         &original,
@@ -1681,7 +1697,7 @@ fn inline_pagina_rotacionada_e_fluxos_em_array() {
         &estado_imagem(detectada, Retangulo::new(200.0, 200.0, 80.0, 80.0)),
     )
     .unwrap();
-    let copia_doc = Document::load(&copia).unwrap();
+    let copia_doc = cifrado::carregar_documento(&copia).unwrap();
     let movida = imagens(&copia_doc)[0].clone();
     assert!((movida.area.x - 200.0).abs() < 1.0);
     assert_eq!(xobject_imagem(&copia_doc, &movida.recurso).content, dados);
@@ -1692,7 +1708,7 @@ fn xobject_apagado_some_do_arquivo() {
     let pasta = pasta("xobject-apagado");
     let original = pasta.join("ficha.pdf");
     pdf_teste::criar_ficha(&original).unwrap();
-    let doc = Document::load(&original).unwrap();
+    let doc = cifrado::carregar_documento(&original).unwrap();
     let detectadas = imagens(&doc);
     assert_eq!(detectadas.len(), 1);
     let bytes_imagem = xobject_imagem(&doc, &detectadas[0].recurso).content;
@@ -1701,7 +1717,7 @@ fn xobject_apagado_some_do_arquivo() {
     let mut estado = estado_imagem(detectadas[0].clone(), detectadas[0].area);
     estado.imagens[0].apagada = true;
     pdf_copia::salvar_copia(&original, &copia, &estado).unwrap();
-    let copia_doc = Document::load(&copia).unwrap();
+    let copia_doc = cifrado::carregar_documento(&copia).unwrap();
     assert!(imagens(&copia_doc).is_empty());
     let bruto = std::fs::read(&copia).unwrap();
     assert!(
@@ -1832,9 +1848,11 @@ fn cifrado_filtros_separados_anexo_e_crypt() {
     let mut doc_copia = cifrado::carregar_documento(&copia).unwrap();
     let protecao = cifrado::descriptografar(&mut doc_copia, "dono456").unwrap();
     assert!(protecao.eh_dono());
-    assert!(conteudo_decodificado(&doc_copia)
-        .windows(8)
-        .any(|j| j == b"Ficha de"));
+    assert!(
+        conteudo_decodificado(&doc_copia)
+            .windows(8)
+            .any(|j| j == b"Ficha de")
+    );
     let bruto = std::fs::read(&copia).unwrap();
     assert!(
         bruto.windows(15).any(|j| j == b"anexo ficticio "),
@@ -1919,7 +1937,9 @@ fn cifrado_reeditar_dono_igual_direto_e_length_bits() {
         opcoes(Some("mesma123"), Modo::Preencher, EscolhaProtecao::SemSenha),
     )
     .unwrap();
-    assert!(!cifrado::eh_cifrado(&Document::load(&copia).unwrap()));
+    assert!(!cifrado::eh_cifrado(
+        &cifrado::carregar_documento(&copia).unwrap()
+    ));
 
     // /Encrypt direto no trailer (sem objeto indireto).
     let original = ficha_cifrada(
@@ -1931,7 +1951,7 @@ fn cifrado_reeditar_dono_igual_direto_e_length_bits() {
         "dono456",
         true,
     );
-    let mut doc = Document::load(&original).unwrap();
+    let mut doc = cifrado::carregar_documento(&original).unwrap();
     let encrypt_id = doc.trailer.get(b"Encrypt").unwrap().as_reference().unwrap();
     let encrypt = doc.objects.remove(&encrypt_id).unwrap();
     doc.trailer.set("Encrypt", encrypt);
@@ -1963,7 +1983,7 @@ fn cifrado_reeditar_dono_igual_direto_e_length_bits() {
         "dono456",
         true,
     );
-    let mut doc = Document::load(&original).unwrap();
+    let mut doc = cifrado::carregar_documento(&original).unwrap();
     let encrypt_id = doc.trailer.get(b"Encrypt").unwrap().as_reference().unwrap();
     let encrypt = doc
         .get_object_mut(encrypt_id)

@@ -3,7 +3,7 @@
 //! No Arch: pacote `poppler-glib`.
 
 use bigpdfeditor::modelo::{LinhaTexto, Retangulo};
-use std::ffi::{c_char, c_int, c_uint, c_void, CString};
+use std::ffi::{CString, c_char, c_int, c_uint, c_void};
 use std::path::Path;
 
 #[repr(C)]
@@ -36,7 +36,7 @@ struct PopplerImageMapping {
 }
 
 #[link(name = "poppler-glib")]
-extern "C" {
+unsafe extern "C" {
     fn poppler_document_new_from_file(
         uri: *const c_char,
         password: *const c_char,
@@ -109,14 +109,13 @@ impl Documento {
             let mensagem = if erro.is_null() {
                 String::new()
             } else {
-                let msg = unsafe {
+                unsafe {
                     let texto = std::ffi::CStr::from_ptr((*erro).message)
                         .to_string_lossy()
                         .to_string();
                     g_error_free(erro);
                     texto
-                };
-                msg
+                }
             };
             return Err(mensagem);
         }

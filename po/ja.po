@@ -723,3 +723,45 @@ msgstr "左"
 #. campo: lado_direito
 msgid "Right"
 msgstr "右"
+
+msgid "Geometry"
+msgstr "ジオメトリ"
+
+msgid "Effects"
+msgstr "効果"
+
+msgid "Paragraph"
+msgstr "段落"
+
+msgid "Position"
+msgstr "位置"
+
+msgid "Page"
+msgstr "ページ"
+
+msgid "Copy text"
+msgstr "テキストをコピー"
+
+msgid "Paste"
+msgstr "貼り付け"
+
+msgid "Move (drag)"
+msgstr "移動（ドラッグ）"
+
+msgid "Delete edited text"
+msgstr "編集したテキストを削除"
+
+msgid "Size in cm"
+msgstr "サイズ（cm）"
+
+msgid "Copy"
+msgstr "コピー"
+
+msgid "Delete selected"
+msgstr "選択を削除"
+
+msgid "Move selected (drag)"
+msgstr "選択を移動（ドラッグ）"
+
+msgid "Clear selection"
+msgstr "選択を解除"

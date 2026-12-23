@@ -20,13 +20,13 @@ fn conteudo_pagina(doc: &Document, numero: u32) -> String {
     let id = paginas[&numero];
     let mut texto = String::new();
     for fluxo in doc.get_page_contents(id) {
-        if let Ok(obj) = doc.get_object(fluxo) {
-            if let Ok(stream) = obj.as_stream() {
-                let bytes = stream
-                    .decompressed_content()
-                    .unwrap_or_else(|_| stream.content.clone());
-                texto.push_str(&String::from_utf8_lossy(&bytes));
-            }
+        if let Ok(obj) = doc.get_object(fluxo)
+            && let Ok(stream) = obj.as_stream()
+        {
+            let bytes = stream
+                .decompressed_content()
+                .unwrap_or_else(|_| stream.content.clone());
+            texto.push_str(&String::from_utf8_lossy(&bytes));
         }
     }
     texto
@@ -38,7 +38,7 @@ fn bloco(pagina: usize, y: f64, texto: &str, formato: Formatacao) -> Bloco {
         area: Retangulo::new(56.0, y, 483.0, formato.altura_linha_simples() * 2.0),
         texto_original: texto.to_string(),
         texto: texto.to_string(),
-        formato,
+        formato: formato.clone(),
         formato_original: formato,
         fonte_original: None,
         fonte_recurso: None,
@@ -68,6 +68,7 @@ fn campo_italico_sublinhado_e_centralizado_na_copia() {
             texto: "Elton".into(),
             texto_original: String::new(),
             formato,
+            deslocamento: (0.0, 0.0),
         }],
         ..Estado::default()
     };
@@ -304,6 +305,7 @@ fn paginas_girar_apagar_inserir_na_copia() {
             texto: "Elton".into(),
             texto_original: String::new(),
             formato: Formatacao::default(),
+            deslocamento: (0.0, 0.0),
         }],
         paginas: vec![
             PaginaDoc {
@@ -430,7 +432,7 @@ fn fonte_embutida_extraivel_e_restrita_nao() {
 
 #[test]
 fn geometria_guarda_e_saneia() {
-    use bigpdfeditor::config::{geometria_saneada, Config};
+    use bigpdfeditor::config::{Config, geometria_saneada};
     let config = Config {
         janela_largura: 1280,
         janela_altura: 900,
@@ -684,6 +686,7 @@ fn campo_apagado_sem_fantasma_e_largura_inteira() {
         texto: String::new(),
         texto_original: "Valor Antigo".into(),
         formato: Formatacao::default(),
+        deslocamento: (0.0, 0.0),
     });
     let copia = pasta.join("copia.pdf");
     pdf_copia::salvar_copia(&original, &copia, &estado).unwrap();
@@ -692,4 +695,63 @@ fn campo_apagado_sem_fantasma_e_largura_inteira() {
     // Cobertura branca sobre a área inteira do campo.
     assert!(conteudo.contains("391"), "sem cobertura: {conteudo}");
     assert!(!conteudo.contains("Valor Antigo"));
+}
+
+#[test]
+fn fonte_do_sistema_escolhida_pelo_nome_embute_na_copia() {
+    use bigpdfeditor::fonte_sistema;
+    // Nome que não existe não vira outra fonte em silêncio.
+    assert!(fonte_sistema::localizar_por_nome("Fonte Que Nao Existe XYZ", false, false).is_none());
+    let nome = ["DejaVu Serif", "Liberation Serif", "Nimbus Roman"]
+        .into_iter()
+        .find(|nome| fonte_sistema::localizar_por_nome(nome, false, false).is_some())
+        .expect("alguma fonte serifada do sistema");
+    let pasta = pasta("fonte-nome");
+    let original = pasta.join("ficha.pdf");
+    pdf_teste::criar_ficha(&original).unwrap();
+    let formato = Formatacao {
+        familia: Familia::ComSerifa,
+        nome_fonte: Some(nome.to_string()),
+        tamanho: 12.0,
+        ..Formatacao::default()
+    };
+    let estado = Estado {
+        campos: vec![Campo {
+            pagina: 0,
+            rotulo: "Nome".into(),
+            area: Retangulo::new(56.0, 200.0, 300.0, 18.0),
+            texto: "Elton".into(),
+            texto_original: String::new(),
+            formato,
+            deslocamento: (0.0, 0.0),
+        }],
+        ..Estado::default()
+    };
+    let destino = pasta.join("copia.pdf");
+    pdf_copia::salvar_copia(&original, &destino, &estado).unwrap();
+    let doc = Document::load(&destino).unwrap();
+    // A cópia embute a fonte escolhida pelo nome (subset dela),
+    // não a padrão do PDF nem a genérica equivalente.
+    let esperado = nome.replace(' ', "");
+    let achou = doc.objects.values().any(|obj| {
+        obj.as_dict()
+            .ok()
+            .and_then(|d| d.get(b"BaseFont").ok())
+            .and_then(|o| o.as_name().ok())
+            .map(|n| String::from_utf8_lossy(n).contains(&esperado))
+            .unwrap_or(false)
+    });
+    assert!(achou, "BaseFont com {esperado} na cópia");
+}
+
+#[test]
+fn nome_da_fonte_padrao_sobrevive_na_configuracao() {
+    use bigpdfeditor::config::Config;
+    let mut config = Config::default();
+    config.formato_padrao.nome_fonte = Some("DejaVu Serif".to_string());
+    let relida = Config::de_texto(&config.para_texto());
+    assert_eq!(
+        relida.formato_padrao.nome_fonte.as_deref(),
+        Some("DejaVu Serif")
+    );
 }

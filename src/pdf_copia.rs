@@ -20,16 +20,19 @@
 //!   (ver `cifrado`). A senha nunca é guardada.
 
 use crate::cifrado::{self, AlgoritmoCifra, ErroCifrado, EscolhaProtecao, ProtecaoAplicada};
-use crate::conteudo::{self, Grupo, Tipo};
-use crate::copia_desenho::{real, Fontes, LinhaDesenho, Tela};
+use crate::conteudo::{self, Tipo};
+use crate::copia_desenho::{Fontes, LinhaDesenho, Tela};
 use crate::fonte::FontePronta;
-use crate::idioma::{preencher, Idioma, Textos};
-use crate::modelo::{girar_retangulo, Estado, Modo, PaginaDoc, Retangulo};
+use crate::idioma::{Idioma, preencher};
+use crate::modelo::{Estado, Modo, PaginaDoc, Retangulo, girar_retangulo};
 use crate::reflow;
-use lopdf::content::{Content, Operation};
-use lopdf::{Dictionary, Document, Object, ObjectId, Stream};
+use lopdf::content::Operation;
+use lopdf::{Dictionary, Object, ObjectId};
 use std::collections::BTreeMap;
 use std::path::Path;
+
+mod recursos_paginas;
+use recursos_paginas::*;
 
 const MARGEM_BAIXO: f64 = 36.0;
 const MARGEM_TOPO_EXTRA: f64 = 36.0;
@@ -246,10 +249,10 @@ pub fn salvar_copia_opcoes(
     opcoes: OpcoesSalvar<'_>,
 ) -> Result<Relatorio, ErroSalvar> {
     let textos = idioma.textos();
-    if let (Ok(a), Ok(b)) = (original.canonicalize(), destino.canonicalize()) {
-        if a == b {
-            return Err(ErroSalvar::Mensagem(textos.copia_nao_original.to_string()));
-        }
+    if let (Ok(a), Ok(b)) = (original.canonicalize(), destino.canonicalize())
+        && a == b
+    {
+        return Err(ErroSalvar::Mensagem(textos.copia_nao_original.to_string()));
     }
     if original == destino {
         return Err(ErroSalvar::Mensagem(textos.copia_nao_original.to_string()));
@@ -258,10 +261,11 @@ pub fn salvar_copia_opcoes(
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;
-        if let (Ok(a), Ok(b)) = (std::fs::metadata(original), std::fs::metadata(destino)) {
-            if a.dev() == b.dev() && a.ino() == b.ino() {
-                return Err(ErroSalvar::Mensagem(textos.copia_nao_original.to_string()));
-            }
+        if let (Ok(a), Ok(b)) = (std::fs::metadata(original), std::fs::metadata(destino))
+            && a.dev() == b.dev()
+            && a.ino() == b.ino()
+        {
+            return Err(ErroSalvar::Mensagem(textos.copia_nao_original.to_string()));
         }
     }
     let mut doc = cifrado::carregar_documento(original)
@@ -559,17 +563,17 @@ pub fn salvar_copia_opcoes(
                     removidos.push(original.recurso.clone());
                 }
             }
-            if !removidos.is_empty() {
-                if let Ok(xobjects) = recursos.get(b"XObject") {
-                    let mut xobjects = conteudo::dicionario(&doc, xobjects);
-                    for nome in &removidos {
-                        if let Ok(Object::Reference(id)) = xobjects.get(nome.as_bytes()) {
-                            fluxos_antigos.push(*id);
-                        }
-                        xobjects.remove(nome.as_bytes());
+            if !removidos.is_empty()
+                && let Ok(xobjects) = recursos.get(b"XObject")
+            {
+                let mut xobjects = conteudo::dicionario(&doc, xobjects);
+                for nome in &removidos {
+                    if let Ok(Object::Reference(id)) = xobjects.get(nome.as_bytes()) {
+                        fluxos_antigos.push(*id);
                     }
-                    recursos.set("XObject", Object::Dictionary(xobjects));
+                    xobjects.remove(nome.as_bytes());
                 }
+                recursos.set("XObject", Object::Dictionary(xobjects));
             }
         }
 
@@ -612,7 +616,7 @@ pub fn salvar_copia_opcoes(
             for trecho in &bloco.trechos {
                 let chave = (trecho.negrito, trecho.italico);
                 if !fontes_trechos.iter().any(|(c, _)| *c == chave) {
-                    let mut formato = bloco.formato;
+                    let mut formato = bloco.formato.clone();
                     formato.negrito = trecho.negrito;
                     formato.italico = trecho.italico;
                     let pronta = fontes.para_trecho(&mut doc, bloco, &formato);
@@ -695,7 +699,7 @@ pub fn salvar_copia_opcoes(
                         .find(|(chave, _)| *chave == (formato.negrito, formato.italico))
                         .map(|(_, f)| f)
                         .unwrap_or(&info.fonte);
-                    let mut formato_desenho = *formato;
+                    let mut formato_desenho = formato.clone();
                     formato_desenho.alinhamento = crate::modelo::Alinhamento::Esquerda;
                     let desenho = LinhaDesenho {
                         x: bloco.area.x + bloco.deslocamento.0 + recuo + dx + desloc_x,
@@ -751,55 +755,48 @@ pub fn salvar_copia_opcoes(
                 }
 
                 // Imagem original com ação do usuário.
-                if grupo.tipo == Tipo::Imagem {
-                    if let Some(imagem) = acoes_imagem.get(&grupo.ordem) {
-                        imagens_tratadas.push(grupo.ordem);
-                        relatorio.imagens_originais += 1;
-                        if imagem.apagada {
-                            continue; // some a invocação, objeto fica órfão
-                        }
-                        let mut ops = grupo.ops.clone();
-                        if imagem.substituir && !imagem.rgba.is_empty() {
-                            // Substituir: troca o recurso, mantém o lugar.
-                            let nome = nome_livre(
-                                &mut nomes_ocupados,
-                                &format!("BPEIMG{indice}_sub{}", grupo.ordem),
-                            );
-                            let Some(id) = adicionar_imagem(&mut doc, imagem) else {
-                                continue;
-                            };
-                            nomes_imagens.push((nome.clone(), id));
-                            for op in ops.iter_mut() {
-                                if op.operator == "Do" {
-                                    op.operands = vec![Object::Name(nome.as_bytes().to_vec())];
-                                }
-                            }
-                        }
-                        // Mover/redimensionar: transforma a invocação
-                        // do objeto original, sem recorte raster. E
-                        // desce junto se um bloco acima cresceu.
-                        let alvo = imagem
-                            .area
-                            .deslocado(0.0, deslocamento_antes(imagem.area.y, None));
-                        if let Some(area_original) = grupo.area {
-                            if (alvo.x - area_original.x).abs() > 0.5
-                                || (alvo.y - area_original.y).abs() > 0.5
-                                || (alvo.largura - area_original.largura).abs() > 0.5
-                                || (alvo.altura - area_original.altura).abs() > 0.5
-                                || ((imagem.rotacao % 360) + 360) % 360 != 0
-                            {
-                                ops = transformar_ops(
-                                    ops,
-                                    area_original,
-                                    alvo,
-                                    altura_pag,
-                                    imagem.rotacao,
-                                );
-                            }
-                        }
-                        ops_imagens_por_cima.extend(ops);
-                        continue;
+                if grupo.tipo == Tipo::Imagem
+                    && let Some(imagem) = acoes_imagem.get(&grupo.ordem)
+                {
+                    imagens_tratadas.push(grupo.ordem);
+                    relatorio.imagens_originais += 1;
+                    if imagem.apagada {
+                        continue; // some a invocação, objeto fica órfão
                     }
+                    let mut ops = grupo.ops.clone();
+                    if imagem.substituir && !imagem.rgba.is_empty() {
+                        // Substituir: troca o recurso, mantém o lugar.
+                        let nome = nome_livre(
+                            &mut nomes_ocupados,
+                            &format!("BPEIMG{indice}_sub{}", grupo.ordem),
+                        );
+                        let Some(id) = adicionar_imagem(&mut doc, imagem) else {
+                            continue;
+                        };
+                        nomes_imagens.push((nome.clone(), id));
+                        for op in ops.iter_mut() {
+                            if op.operator == "Do" {
+                                op.operands = vec![Object::Name(nome.as_bytes().to_vec())];
+                            }
+                        }
+                    }
+                    // Mover/redimensionar: transforma a invocação
+                    // do objeto original, sem recorte raster. E
+                    // desce junto se um bloco acima cresceu.
+                    let alvo = imagem
+                        .area
+                        .deslocado(0.0, deslocamento_antes(imagem.area.y, None));
+                    if let Some(area_original) = grupo.area
+                        && ((alvo.x - area_original.x).abs() > 0.5
+                            || (alvo.y - area_original.y).abs() > 0.5
+                            || (alvo.largura - area_original.largura).abs() > 0.5
+                            || (alvo.altura - area_original.altura).abs() > 0.5
+                            || ((imagem.rotacao % 360) + 360) % 360 != 0)
+                    {
+                        ops = transformar_ops(ops, area_original, alvo, altura_pag, imagem.rotacao);
+                    }
+                    ops_imagens_por_cima.extend(ops);
+                    continue;
                 }
 
                 // Conteúdo abaixo de bloco editado: desloca junto,
@@ -916,17 +913,23 @@ pub fn salvar_copia_opcoes(
         {
             relatorio.campos_preenchidos += 1;
             let fonte = fontes.para_campo(&mut doc, &campo.formato, &campo.texto);
-            let y = campo.area.y + desloc_overlay(campo.area.y);
+            // Texto arrastado sai na posição nova; a linha
+            // impressa do formulário fica onde estava.
+            let y = campo.area.y + campo.deslocamento.1 + desloc_overlay(campo.area.y);
             // Texto longo encolhe até caber na linha (sem vazar da
             // margem); quebras de linha viram espaço no campo.
             let texto_limpo = campo.texto.replace(['\n', '\r', '\t'], " ");
-            let mut formato = campo.formato;
+            let mut formato = campo.formato.clone();
             let largura_texto = fonte.largura(&texto_limpo, &formato);
             if largura_texto > campo.area.largura && largura_texto > 0.0 {
                 formato.tamanho = (formato.tamanho * campo.area.largura / largura_texto).max(6.0);
             }
-            let (x, largura, texto, formato) =
-                (campo.area.x, campo.area.largura, texto_limpo, formato);
+            let (x, largura, texto, formato) = (
+                campo.area.x + campo.deslocamento.0,
+                campo.area.largura,
+                texto_limpo,
+                formato,
+            );
             rotear(
                 y,
                 campo.area.altura,
@@ -1103,10 +1106,10 @@ pub fn salvar_copia_opcoes(
     // Recifra por último, com a mesma chave/dicionário do
     // original: mesma senha (usuário e dono) e mesmas permissões.
     // Sem senha só chegou aqui por escolha explícita conferida.
-    if let Some(protecao) = &protecao_original {
-        if opcoes.protecao == EscolhaProtecao::RecifrarMesmaSenha {
-            cifrado::recifrar(&mut doc, protecao)?;
-        }
+    if let Some(protecao) = &protecao_original
+        && opcoes.protecao == EscolhaProtecao::RecifrarMesmaSenha
+    {
+        cifrado::recifrar(&mut doc, protecao)?;
     }
 
     // Salva em temporário na mesma pasta e renomeia: destino
@@ -1129,509 +1132,4 @@ pub fn salvar_copia_opcoes(
         )));
     }
     Ok(relatorio)
-}
-
-/// Grupo está dentro da área do bloco (centro dentro, com folga)?
-fn dentro(grupo: &Grupo, area: &Retangulo) -> bool {
-    let Some(a) = grupo.area else {
-        return false;
-    };
-    let centro_x = a.x + a.largura / 2.0;
-    let centro_y = a.y + a.altura / 2.0;
-    centro_x >= area.x - 4.0
-        && centro_x <= area.direita() + 4.0
-        && centro_y >= area.y - 3.0
-        && centro_y <= area.baixo() + 3.0
-}
-
-/// Envolve ops numa transformação que leva `de` pra `para`
-/// (mover/redimensionar imagem pelo objeto original).
-fn transformar_ops(
-    ops: Vec<Operation>,
-    de: Retangulo,
-    para: Retangulo,
-    altura_pagina: f64,
-    rotacao: i64,
-) -> Vec<Operation> {
-    // Cantos em coordenadas do PDF (y pra cima). A rotação é
-    // horária na folha: canto inferior-esquerdo da imagem vai
-    // pro superior-esquerdo da caixa girada, e assim por diante.
-    let de_bl = (de.x, altura_pagina - de.baixo());
-    let de_br = (de.direita(), altura_pagina - de.baixo());
-    let de_tl = (de.x, altura_pagina - de.y);
-    let para_tl = (para.x, altura_pagina - para.y);
-    let para_tr = (para.direita(), altura_pagina - para.y);
-    let para_br = (para.direita(), altura_pagina - para.baixo());
-    let para_bl = (para.x, altura_pagina - para.baixo());
-    let (alvo_bl, alvo_br, alvo_tl) = match rotacao.rem_euclid(360) {
-        90 => (para_tl, para_bl, para_tr),
-        180 => (para_tr, para_tl, para_br),
-        270 => (para_br, para_tr, para_bl),
-        _ => (para_bl, para_br, para_tl),
-    };
-    let a = (alvo_br.0 - alvo_bl.0) / de.largura.max(0.01);
-    let b = (alvo_br.1 - alvo_bl.1) / de.largura.max(0.01);
-    let c = (alvo_tl.0 - alvo_bl.0) / de.altura.max(0.01);
-    let d = (alvo_tl.1 - alvo_bl.1) / de.altura.max(0.01);
-    let e = alvo_bl.0 - a * de_bl.0 - c * de_bl.1;
-    let f = alvo_bl.1 - b * de_bl.0 - d * de_bl.1;
-    let _ = de_br;
-    let _ = de_tl;
-    let mut novas = Vec::with_capacity(ops.len() + 3);
-    novas.push(Operation::new("q", vec![]));
-    novas.push(Operation::new(
-        "cm",
-        vec![real(a), real(b), real(c), real(d), real(e), real(f)],
-    ));
-    novas.extend(ops);
-    novas.push(Operation::new("Q", vec![]));
-    novas
-}
-
-fn nome_livre(ocupados: &mut std::collections::HashSet<String>, base: &str) -> String {
-    let mut nome = base.to_string();
-    let mut n = 1;
-    while ocupados.contains(&nome) {
-        nome = format!("{base}_{n}");
-        n += 1;
-    }
-    ocupados.insert(nome.clone());
-    nome
-}
-
-fn adicionar_imagem(doc: &mut Document, imagem: &crate::modelo::Imagem) -> Option<ObjectId> {
-    // Ajustes/corte aplicados sem perda (Flate RGB + SMask).
-    let (largura_px, altura_px, rgba) = imagem.pixels_ajustados();
-    let total = (largura_px as usize).checked_mul(altura_px as usize)?;
-    if total == 0 || rgba.len() < total.checked_mul(4)? {
-        return None;
-    }
-    let mut rgb = Vec::with_capacity(total * 3);
-    let mut alfa = Vec::with_capacity(total);
-    let mut tem_alfa = false;
-    for px in rgba.as_chunks::<4>().0 {
-        rgb.extend_from_slice(&px[..3]);
-        alfa.push(px[3]);
-        if px[3] < 250 {
-            tem_alfa = true;
-        }
-    }
-    let mut dict = Dictionary::new();
-    dict.set("Type", Object::Name(b"XObject".to_vec()));
-    dict.set("Subtype", Object::Name(b"Image".to_vec()));
-    dict.set("Width", Object::Integer(largura_px as i64));
-    dict.set("Height", Object::Integer(altura_px as i64));
-    dict.set("ColorSpace", Object::Name(b"DeviceRGB".to_vec()));
-    dict.set("BitsPerComponent", Object::Integer(8));
-    if tem_alfa {
-        let mut mascara = Dictionary::new();
-        mascara.set("Type", Object::Name(b"XObject".to_vec()));
-        mascara.set("Subtype", Object::Name(b"Image".to_vec()));
-        mascara.set("Width", Object::Integer(largura_px as i64));
-        mascara.set("Height", Object::Integer(altura_px as i64));
-        mascara.set("ColorSpace", Object::Name(b"DeviceGray".to_vec()));
-        mascara.set("BitsPerComponent", Object::Integer(8));
-        let mut fluxo = Stream::new(mascara, alfa);
-        let _ = fluxo.compress();
-        let mascara_id = doc.add_object(Object::Stream(fluxo));
-        dict.set("SMask", Object::Reference(mascara_id));
-    }
-    let mut fluxo = Stream::new(dict, rgb);
-    let _ = fluxo.compress();
-    Some(doc.add_object(Object::Stream(fluxo)))
-}
-
-/// Recursos da página + fontes/imagens novas registradas.
-fn recursos_com(
-    doc: &Document,
-    base: &Dictionary,
-    fontes: &Fontes,
-    imagens: &[(String, ObjectId)],
-) -> Dictionary {
-    let mut recursos = base.clone();
-    let mut fonte_dict = recursos
-        .get(b"Font")
-        .map(|f| conteudo::dicionario(doc, f))
-        .unwrap_or_default();
-    for (apelido, id) in &fontes.registradas {
-        fonte_dict.set(apelido.as_str(), Object::Reference(*id));
-    }
-    recursos.set("Font", Object::Dictionary(fonte_dict));
-    if !imagens.is_empty() {
-        let mut xobj = recursos
-            .get(b"XObject")
-            .map(|x| conteudo::dicionario(doc, x))
-            .unwrap_or_default();
-        for (nome, id) in imagens {
-            xobj.set(nome.as_str(), Object::Reference(*id));
-        }
-        recursos.set("XObject", Object::Dictionary(xobj));
-    }
-    recursos
-}
-
-fn fluxo_de(doc: &mut Document, ops: Vec<Operation>, textos: &Textos) -> Result<ObjectId, String> {
-    let conteudo = Content { operations: ops };
-    let bytes = conteudo
-        .encode()
-        .map_err(|e| preencher(textos.erro_gerar_copia, &[("erro", &e.to_string())]))?;
-    let mut fluxo = Stream::new(Dictionary::new(), bytes);
-    let _ = fluxo.compress();
-    Ok(doc.add_object(Object::Stream(fluxo)))
-}
-
-fn anexar_conteudo(
-    doc: &mut Document,
-    pagina_id: ObjectId,
-    base: &Dictionary,
-    ops: Vec<Operation>,
-    fontes: &Fontes,
-    imagens: &[(String, ObjectId)],
-    textos: &Textos,
-) -> Result<(), String> {
-    let fluxo_id = fluxo_de(doc, ops, textos)?;
-    let recursos = recursos_com(doc, base, fontes, imagens);
-    let antigo_bruto = doc
-        .get_object(pagina_id)
-        .and_then(|o| o.as_dict())
-        .ok()
-        .and_then(|d| d.get(b"Contents").ok().cloned())
-        .unwrap_or(Object::Null);
-    let antigo = match antigo_bruto {
-        // /Contents apontando pra um array: resolve antes de anexar,
-        // senão vira array aninhado inválido.
-        Object::Reference(id) => match doc.get_object(id) {
-            Ok(Object::Array(itens)) => Object::Array(itens.clone()),
-            _ => Object::Reference(id),
-        },
-        outro => outro,
-    };
-    let pagina = doc
-        .get_object_mut(pagina_id)
-        .and_then(|o| o.as_dict_mut())
-        .map_err(|_| textos.pagina_ilegivell.to_string())?;
-    let novo = match antigo {
-        Object::Array(mut itens) => {
-            itens.push(Object::Reference(fluxo_id));
-            Object::Array(itens)
-        }
-        Object::Null => Object::Reference(fluxo_id),
-        outro => Object::Array(vec![outro, Object::Reference(fluxo_id)]),
-    };
-    pagina.set("Contents", novo);
-    pagina.set("Resources", Object::Dictionary(recursos));
-    Ok(())
-}
-
-fn substituir_conteudo(
-    doc: &mut Document,
-    pagina_id: ObjectId,
-    base: &Dictionary,
-    ops: Vec<Operation>,
-    fontes: &Fontes,
-    imagens: &[(String, ObjectId)],
-    textos: &Textos,
-) -> Result<(), String> {
-    let fluxo_id = fluxo_de(doc, ops, textos)?;
-    let recursos = recursos_com(doc, base, fontes, imagens);
-    let pagina = doc
-        .get_object_mut(pagina_id)
-        .and_then(|o| o.as_dict_mut())
-        .map_err(|_| textos.pagina_ilegivell.to_string())?;
-    pagina.set("Contents", Object::Reference(fluxo_id));
-    pagina.set("Resources", Object::Dictionary(recursos));
-    Ok(())
-}
-
-/// Monta a lista final de páginas: ordem do estado (girar =
-/// /Rotate somado, apagar = fora da lista, em branco = página
-/// nova do mesmo tamanho), com as páginas de estouro logo depois
-/// da página que estourou. Árvore achatada consistente.
-fn montar_paginas(
-    doc: &mut Document,
-    paginas: &BTreeMap<u32, ObjectId>,
-    finais: &[PaginaDoc],
-    extras: Vec<PaginaExtra>,
-    brancas: Vec<PaginaBranca>,
-    fontes: &Fontes,
-    textos: &Textos,
-) -> Result<(), String> {
-    let catalogo_id = doc
-        .trailer
-        .get(b"Root")
-        .and_then(|o| o.as_reference())
-        .map_err(|_| textos.pdf_sem_catalogo.to_string())?;
-    let catalogo = doc
-        .get_object(catalogo_id)
-        .and_then(|o| o.as_dict().cloned())
-        .map_err(|_| textos.pdf_sem_catalogo.to_string())?;
-    let pages_id = catalogo
-        .get(b"Pages")
-        .and_then(|o| o.as_reference())
-        .map_err(|_| textos.pdf_sem_paginas.to_string())?;
-
-    let mut extras_por_indice: BTreeMap<usize, Vec<ObjectId>> = BTreeMap::new();
-    for extra in extras {
-        let fluxo_id = fluxo_de(doc, extra.ops, textos)?;
-        let recursos = recursos_com(doc, &extra.recursos_base, fontes, &extra.nomes_imagens);
-        let mut pagina = Dictionary::new();
-        pagina.set("Type", Object::Name(b"Page".to_vec()));
-        pagina.set("Parent", Object::Reference(pages_id));
-        pagina.set(
-            "MediaBox",
-            Object::Array(vec![
-                real(0.0),
-                real(0.0),
-                real(extra.largura),
-                real(extra.altura),
-            ]),
-        );
-        if extra.caixa.rotacao != 0 {
-            pagina.set("Rotate", Object::Integer(extra.caixa.rotacao));
-        }
-        pagina.set(
-            "CropBox",
-            Object::Array(vec![
-                real(extra.caixa.crop.0),
-                real(extra.caixa.crop.1),
-                real(extra.caixa.crop.2),
-                real(extra.caixa.crop.3),
-            ]),
-        );
-        pagina.set("Resources", Object::Dictionary(recursos));
-        pagina.set("Contents", Object::Reference(fluxo_id));
-        let pagina_id = doc.add_object(Object::Dictionary(pagina));
-        extras_por_indice
-            .entry(extra.apos_indice)
-            .or_default()
-            .push(pagina_id);
-    }
-
-    let mut brancas_por_indice: BTreeMap<usize, ConteudoBranca> = BTreeMap::new();
-    for (indice, (ops, imagens)) in brancas {
-        brancas_por_indice.insert(indice, (ops, imagens));
-    }
-
-    let mut kids: Vec<Object> = Vec::new();
-    for (indice, pagina_doc) in finais.iter().enumerate() {
-        match pagina_doc.origem {
-            Some(origem) => {
-                let pagina_id = paginas[&((origem + 1) as u32)];
-                // Giro extra soma no /Rotate que a página já tinha.
-                if pagina_doc.rotacao != 0 {
-                    let caixa = conteudo::caixa_pagina(doc, pagina_id);
-                    let giro = ((caixa.rotacao + pagina_doc.rotacao) % 360 + 360) % 360;
-                    if let Ok(pagina) = doc.get_object_mut(pagina_id).and_then(|o| o.as_dict_mut())
-                    {
-                        pagina.set("Rotate", Object::Integer(giro));
-                    }
-                }
-                kids.push(Object::Reference(pagina_id));
-            }
-            None => {
-                let mut pagina = Dictionary::new();
-                pagina.set("Type", Object::Name(b"Page".to_vec()));
-                pagina.set("Parent", Object::Reference(pages_id));
-                pagina.set(
-                    "MediaBox",
-                    Object::Array(vec![
-                        real(0.0),
-                        real(0.0),
-                        real(pagina_doc.largura),
-                        real(pagina_doc.altura),
-                    ]),
-                );
-                pagina.set(
-                    "CropBox",
-                    Object::Array(vec![
-                        real(0.0),
-                        real(0.0),
-                        real(pagina_doc.largura),
-                        real(pagina_doc.altura),
-                    ]),
-                );
-                if pagina_doc.rotacao != 0 {
-                    pagina.set("Rotate", Object::Integer(pagina_doc.rotacao));
-                }
-                if let Some((ops, imagens)) = brancas_por_indice.remove(&indice) {
-                    let fluxo_id = fluxo_de(doc, ops, textos)?;
-                    let recursos = recursos_com(doc, &Dictionary::new(), fontes, &imagens);
-                    pagina.set("Resources", Object::Dictionary(recursos));
-                    pagina.set("Contents", Object::Reference(fluxo_id));
-                }
-                let pagina_id = doc.add_object(Object::Dictionary(pagina));
-                kids.push(Object::Reference(pagina_id));
-            }
-        }
-        if let Some(novas) = extras_por_indice.get(&indice) {
-            for nova in novas {
-                kids.push(Object::Reference(*nova));
-            }
-        }
-    }
-    let total = kids.len() as i64;
-    for kid in &kids {
-        if let Object::Reference(id) = kid {
-            if let Ok(pagina) = doc.get_object_mut(*id).and_then(|o| o.as_dict_mut()) {
-                pagina.set("Parent", Object::Reference(pages_id));
-            }
-        }
-    }
-    let pages = doc
-        .get_object_mut(pages_id)
-        .and_then(|o| o.as_dict_mut())
-        .map_err(|_| textos.lista_paginas_ilegivell.to_string())?;
-    pages.set("Kids", Object::Array(kids));
-    pages.set("Count", Object::Integer(total));
-    Ok(())
-}
-
-/// Anotações da página reconstruída: as que estão abaixo de um
-/// bloco editado descem junto; widget de campo que foi preenchido
-/// (ou caixinha marcada) sai, porque o valor já está achatado no
-/// desenho e o widget antigo duplicaria/apontaria errado.
-fn ajustar_anotacoes(
-    doc: &mut Document,
-    pagina_id: ObjectId,
-    altura_pagina: f64,
-    deslocamento: &dyn Fn(f64) -> f64,
-    estado: &Estado,
-    indice: usize,
-) {
-    let anotacoes = {
-        let Ok(pagina) = doc.get_object(pagina_id).and_then(|o| o.as_dict()) else {
-            return;
-        };
-        let Ok(bruto) = pagina.get(b"Annots") else {
-            return;
-        };
-        match conteudo::resolver(doc, bruto).as_array() {
-            Ok(itens) => itens.clone(),
-            Err(_) => return,
-        }
-    };
-    let preenchidos: Vec<Retangulo> = estado
-        .campos
-        .iter()
-        .filter(|c| c.pagina == indice && !c.texto.is_empty())
-        .map(|c| c.area)
-        .chain(
-            estado
-                .caixinhas
-                .iter()
-                .filter(|c| c.pagina == indice && c.marcada)
-                .map(|c| c.area),
-        )
-        .collect();
-    let mut novas: Vec<Object> = Vec::new();
-    for item in anotacoes {
-        let dict = conteudo::dicionario(doc, &item);
-        let rect = dict
-            .get(b"Rect")
-            .ok()
-            .and_then(|r| conteudo::resolver(doc, r).as_array().ok().cloned())
-            .filter(|v| v.len() == 4)
-            .map(|v| {
-                (
-                    conteudo::numero(&v[0]),
-                    conteudo::numero(&v[1]),
-                    conteudo::numero(&v[2]),
-                    conteudo::numero(&v[3]),
-                )
-            });
-        let Some((x1, y1, x2, y2)) = rect else {
-            novas.push(item);
-            continue;
-        };
-        // Área na tela (topo-esquerda, coordenadas do conteúdo).
-        let area = Retangulo::new(
-            x1.min(x2),
-            altura_pagina - y1.max(y2),
-            (x2 - x1).abs(),
-            (y2 - y1).abs(),
-        );
-        let eh_widget = dict
-            .get(b"Subtype")
-            .and_then(|o| o.as_name())
-            .map(|n| n == b"Widget")
-            .unwrap_or(false);
-        if eh_widget
-            && preenchidos.iter().any(|p| {
-                (p.x - area.x).abs() < 6.0
-                    && (p.y - area.y).abs() < 6.0
-                    && (p.largura - area.largura).abs() < 12.0
-            })
-        {
-            continue;
-        }
-        let delta = deslocamento(area.y);
-        if delta.abs() < 0.5 {
-            novas.push(item);
-            continue;
-        }
-        // Desce delta: no PDF (y pra cima), subtrai.
-        let novo_rect = Object::Array(vec![real(x1), real(y1 - delta), real(x2), real(y2 - delta)]);
-        match &item {
-            Object::Reference(id) => {
-                if let Ok(alvo) = doc.get_object_mut(*id).and_then(|o| o.as_dict_mut()) {
-                    alvo.set("Rect", novo_rect);
-                }
-                novas.push(item);
-            }
-            Object::Dictionary(d) => {
-                let mut d = d.clone();
-                d.set("Rect", novo_rect);
-                novas.push(Object::Dictionary(d));
-            }
-            _ => novas.push(item),
-        }
-    }
-    if let Ok(pagina) = doc.get_object_mut(pagina_id).and_then(|o| o.as_dict_mut()) {
-        if novas.is_empty() {
-            pagina.remove(b"Annots");
-        } else {
-            pagina.set("Annots", Object::Array(novas));
-        }
-    }
-}
-
-/// Remove objetos da lista que ninguém mais referencia (nem o
-/// trailer, nem outro objeto). Referência em qualquer lugar
-/// segura o objeto: na dúvida, fica.
-fn remover_orfaos(doc: &mut Document, candidatos: &[ObjectId]) {
-    fn referencia(objeto: &Object, alvo: ObjectId, profundidade: usize) -> bool {
-        if profundidade > 32 {
-            return true;
-        }
-        match objeto {
-            Object::Reference(id) => *id == alvo,
-            Object::Array(itens) => itens
-                .iter()
-                .any(|item| referencia(item, alvo, profundidade + 1)),
-            Object::Dictionary(dict) => dict
-                .iter()
-                .any(|(_, valor)| referencia(valor, alvo, profundidade + 1)),
-            Object::Stream(fluxo) => fluxo
-                .dict
-                .iter()
-                .any(|(_, valor)| referencia(valor, alvo, profundidade + 1)),
-            _ => false,
-        }
-    }
-    for &candidato in candidatos {
-        if doc
-            .trailer
-            .iter()
-            .any(|(_, valor)| referencia(valor, candidato, 0))
-        {
-            continue;
-        }
-        let referenciado = doc
-            .objects
-            .iter()
-            .any(|(id, objeto)| *id != candidato && referencia(objeto, candidato, 0));
-        if !referenciado {
-            doc.objects.remove(&candidato);
-        }
-    }
 }

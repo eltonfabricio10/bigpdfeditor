@@ -723,3 +723,45 @@ msgstr "Links"
 #. campo: lado_direito
 msgid "Right"
 msgstr "Rechts"
+
+msgid "Geometry"
+msgstr "Geometrie"
+
+msgid "Effects"
+msgstr "Effekte"
+
+msgid "Paragraph"
+msgstr "Absatz"
+
+msgid "Position"
+msgstr "Position"
+
+msgid "Page"
+msgstr "Seite"
+
+msgid "Copy text"
+msgstr "Text kopieren"
+
+msgid "Paste"
+msgstr "Einfügen"
+
+msgid "Move (drag)"
+msgstr "Verschieben (ziehen)"
+
+msgid "Delete edited text"
+msgstr "Bearbeiteten Text löschen"
+
+msgid "Size in cm"
+msgstr "Größe in cm"
+
+msgid "Copy"
+msgstr "Kopieren"
+
+msgid "Delete selected"
+msgstr "Auswahl löschen"
+
+msgid "Move selected (drag)"
+msgstr "Auswahl verschieben (ziehen)"
+
+msgid "Clear selection"
+msgstr "Auswahl aufheben"

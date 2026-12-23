@@ -1,0 +1,480 @@
+//! Parte de `janela.rs` quebrada por responsabilidade (módulo pequeno).
+
+#![allow(unused_imports)]
+use super::super::acoes::{
+    abrir_configuracoes, alinhar_na_folha, apagar_imagem, apagar_pagina, escolher_imagem,
+    escolher_salvar, girar_imagem, girar_pagina, inserir_assinatura, inserir_data,
+    inserir_pagina_branco, tamanho_imagem_cm,
+};
+use super::super::barra::{AcaoBarra, Barra, ContextoPainel, PainelExtras, RECUO_PT};
+use super::super::clique::{atualizar_arrasto, clicar_folha, comecar_arrasto, proximo_campo};
+use super::super::dialogos::{
+    abrir_com_confirmacao, confirmar_fechamento, confirmar_saida, pedir_senha,
+};
+use super::super::tela::{desenhar, deslocamento_em, guardar_cache, renderizar_pagina};
+use super::*;
+use super::{icones, poppler};
+use bigpdfeditor::config::Config;
+use bigpdfeditor::historico::Historico;
+use bigpdfeditor::idioma::{Idioma, Textos, preencher};
+use bigpdfeditor::modelo::*;
+use bigpdfeditor::{deteccao, deteccao_pdf, reflow};
+use gtk4::cairo;
+use gtk4::prelude::*;
+use libadwaita::prelude::*;
+use std::cell::{Cell, RefCell};
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::path::PathBuf;
+use std::rc::Rc;
+
+pub(in super::super) fn aplicar_lateral(app: &Compartilhado, widgets: &Tela, tem_doc: bool) {
+    let (esquerda, oculto, largura_painel) = {
+        let a = app.borrow();
+        (
+            a.config.painel_esquerda,
+            a.config.painel_oculto,
+            if a.config.painel_largura > 0 {
+                a.config.painel_largura
+            } else {
+                238
+            },
+        )
+    };
+    let painel_eh_inicio = widgets
+        .divisoria
+        .start_child()
+        .map(|f| f == widgets.painel.clone().upcast::<gtk4::Widget>())
+        .unwrap_or(false);
+    if esquerda != painel_eh_inicio {
+        // Troca de lado sem perder documento nem edição: só
+        // reparenta os dois filhos do divisor.
+        let largura = if widgets.painel.width() > 0 {
+            widgets.painel.width()
+        } else {
+            largura_painel
+        };
+        widgets.divisoria.set_start_child(None::<&gtk4::Widget>);
+        widgets.divisoria.set_end_child(None::<&gtk4::Widget>);
+        if esquerda {
+            widgets.divisoria.set_start_child(Some(&widgets.painel));
+            widgets.divisoria.set_end_child(Some(&widgets.sobreposicao));
+            widgets.divisoria.set_resize_start_child(false);
+            widgets.divisoria.set_resize_end_child(true);
+            widgets.divisoria.set_position(largura);
+        } else {
+            widgets
+                .divisoria
+                .set_start_child(Some(&widgets.sobreposicao));
+            widgets.divisoria.set_end_child(Some(&widgets.painel));
+            widgets.divisoria.set_resize_start_child(true);
+            widgets.divisoria.set_resize_end_child(false);
+            let total = widgets.divisoria.width().max(640);
+            widgets.divisoria.set_position((total - largura).max(320));
+        }
+    }
+    widgets.painel.set_visible(tem_doc && !oculto);
+    widgets.botao_lateral.set_sensitive(tem_doc);
+    let textos = app.borrow().textos();
+    widgets.botao_lateral.set_tooltip_text(Some(if oculto {
+        textos.mostrar_lateral
+    } else {
+        textos.ocultar_lateral
+    }));
+    if widgets.botao_lateral.is_active() == oculto {
+        widgets.botao_lateral.set_active(!oculto);
+    }
+}
+
+pub(in super::super) fn alternar_lateral(app: &Compartilhado, widgets: &Tela) {
+    {
+        let mut a = app.borrow_mut();
+        if a.documento.is_none() {
+            return;
+        }
+        a.config.painel_oculto = !a.config.painel_oculto;
+        let _ = a.config.salvar();
+    }
+    atualizar(app, widgets);
+}
+
+/// Guarda tamanho/maximizada/largura do painel nas
+/// configurações do programa. Escrita pequena e rara.
+pub(in super::super) fn guardar_geometria(app: &Compartilhado, widgets: &Tela) {
+    if let Some(fonte) = widgets.geometria_agendada.replace(None) {
+        fonte.remove();
+    }
+    let (largura, altura) = widgets.janela.default_size();
+    let maximizada = widgets.janela.is_maximized();
+    let painel = if widgets.painel.is_visible() && widgets.painel.width() > 0 {
+        widgets.painel.width()
+    } else {
+        0
+    };
+    let mut a = app.borrow_mut();
+    if (640..=7680).contains(&largura) {
+        a.config.janela_largura = largura;
+    }
+    if (480..=4320).contains(&altura) {
+        a.config.janela_altura = altura;
+    }
+    a.config.janela_maximizada = maximizada;
+    if (180..=640).contains(&painel) {
+        a.config.painel_largura = painel;
+    }
+    let _ = a.config.salvar();
+}
+
+pub(in super::super) fn agendar_geometria(app: &Compartilhado, widgets: &Tela) {
+    if let Some(fonte) = widgets.geometria_agendada.replace(None) {
+        fonte.remove();
+    }
+    let app = app.clone();
+    let widgets2 = widgets.clone();
+    let fonte =
+        gtk4::glib::timeout_add_local_once(std::time::Duration::from_millis(600), move || {
+            widgets2.geometria_agendada.set(None);
+            guardar_geometria(&app, &widgets2);
+        });
+    widgets.geometria_agendada.set(Some(fonte));
+}
+
+pub(in super::super) fn desfazer(app: &Compartilhado, widgets: &Tela) {
+    flush_editor(app, widgets);
+    let mut paginas_mudaram = false;
+    let mut a = app.borrow_mut();
+    // Fecha o retrato pendente da digitação antes de desfazer.
+    a.retrato_pendente = false;
+    if let Some(anterior) = {
+        let atual = a.estado.clone();
+        a.historico.desfazer(&atual)
+    } {
+        let paginas_antes = a.estado.paginas.clone();
+        a.estado = anterior;
+        a.selecao = Selecao::Nenhuma;
+        a.superficies_imagem.clear();
+        if a.estado.paginas != paginas_antes {
+            paginas_mudaram = true;
+            // Página voltou/saiu: detecção e cache por índice
+            // final não valem mais; redetecta a atual sem duplicar.
+            a.sincronizar_paginas();
+            a.cache.clear();
+            a.cache_ordem.clear();
+            a.paginas_detectadas.clear();
+            a.imagens_originais.clear();
+            a.caminhos.clear();
+        }
+    }
+    drop(a);
+    detectar_pagina(app, Some(widgets), false);
+    atualizar(app, widgets);
+    if paginas_mudaram {
+        status_documento(app, widgets);
+    }
+}
+
+pub(in super::super) fn refazer(app: &Compartilhado, widgets: &Tela) {
+    flush_editor(app, widgets);
+    let mut paginas_mudaram = false;
+    let mut a = app.borrow_mut();
+    a.retrato_pendente = false;
+    if let Some(proximo) = {
+        let atual = a.estado.clone();
+        a.historico.refazer(&atual)
+    } {
+        let paginas_antes = a.estado.paginas.clone();
+        a.estado = proximo;
+        a.selecao = Selecao::Nenhuma;
+        a.superficies_imagem.clear();
+        if a.estado.paginas != paginas_antes {
+            paginas_mudaram = true;
+            a.sincronizar_paginas();
+            a.cache.clear();
+            a.cache_ordem.clear();
+            a.paginas_detectadas.clear();
+            a.imagens_originais.clear();
+            a.caminhos.clear();
+        }
+    }
+    drop(a);
+    detectar_pagina(app, Some(widgets), false);
+    atualizar(app, widgets);
+    if paginas_mudaram {
+        status_documento(app, widgets);
+    }
+}
+
+pub(in super::super) fn mudar_pagina(app: &Compartilhado, widgets: &Tela, delta: i64) {
+    let atual = app.borrow().pagina as i64;
+    ir_para_pagina(app, widgets, atual + delta);
+}
+
+/// Rola até a página (contínuo: não troca de tela, só rola).
+pub(in super::super) fn ir_para_pagina(app: &Compartilhado, widgets: &Tela, destino: i64) {
+    flush_editor(app, widgets);
+    let (nova, origem_y) = {
+        let mut a = app.borrow_mut();
+        let total = a.total_paginas();
+        if total == 0 {
+            return;
+        }
+        let nova = destino.clamp(0, total as i64 - 1) as usize;
+        a.pagina = nova;
+        a.retrato_pendente = false;
+        (nova, a.origem_pagina(nova).1)
+    };
+    if detectar_pagina_em(app, Some(widgets), nova, false) {
+        status(widgets, app.borrow().textos().detectando_pagina);
+    }
+    atualizar(app, widgets);
+    let vadj = widgets.rolagem.vadjustment();
+    vadj.set_value((origem_y - MARGEM_FOLHA / 2.0).clamp(
+        vadj.lower(),
+        (vadj.upper() - vadj.page_size()).max(vadj.lower()),
+    ));
+    pre_renderizar_vizinhas(app, widgets);
+    // A altura total pode ainda não incluir página recém-inserida
+    // neste instante; reaplica no idle pra rolar até ela de fato.
+    let widgets2 = widgets.clone();
+    gtk4::glib::idle_add_local_once(move || {
+        let vadj = widgets2.rolagem.vadjustment();
+        vadj.set_value((origem_y - MARGEM_FOLHA / 2.0).clamp(
+            vadj.lower(),
+            (vadj.upper() - vadj.page_size()).max(vadj.lower()),
+        ));
+    });
+}
+
+/// Rolagem contínua: indicador acompanha e a página que entra
+/// na tela é detectada/pré-renderizada (só visíveis/vizinhas).
+pub(in super::super) fn acompanhar_rolagem(app: &Compartilhado, widgets: &Tela) {
+    // Reentrância: mexer em widget (set_value da rolagem,
+    // set_size_request do fluxo, grab_focus) emite
+    // value-changed na hora, às vezes com outro caminho
+    // segurando borrow do estado — era o panic
+    // "RefCell already borrowed" rolando com editor aberto.
+    // Se o estado está emprestado, reagenda uma vez no idle
+    // em vez de emprestar de novo.
+    let vadj = widgets.rolagem.vadjustment();
+    let y = vadj.value() + vadj.page_size() / 3.0;
+    let (nova, total) = match app.try_borrow() {
+        Ok(a) => {
+            if a.documento.is_none() {
+                return;
+            }
+            (a.pagina_em_y(y), a.tamanhos.len())
+        }
+        Err(_) => {
+            reagendar_rolagem(app, widgets);
+            return;
+        }
+    };
+    let mudou = match app.try_borrow_mut() {
+        Ok(mut a) => {
+            if a.pagina == nova {
+                false
+            } else {
+                a.pagina = nova;
+                true
+            }
+        }
+        Err(_) => {
+            reagendar_rolagem(app, widgets);
+            return;
+        }
+    };
+    if mudou {
+        atualizar(app, widgets);
+        detectar_pagina_em(app, Some(widgets), nova, false);
+        if nova + 1 < total {
+            detectar_pagina_em(app, Some(widgets), nova + 1, false);
+        }
+        pre_renderizar_vizinhas(app, widgets);
+    }
+}
+
+/// Reagenda acompanhar_rolagem no idle, uma vez só: quando o
+/// callback de rolagem chega com o estado emprestado por outro
+/// caminho, o indicador/detecção alcançam no próximo respiro
+/// em vez de derrubar o app.
+pub(in super::super) fn reagendar_rolagem(app: &Compartilhado, widgets: &Tela) {
+    if widgets.rolagem_agendada.replace(true) {
+        return;
+    }
+    let app = app.clone();
+    let widgets = widgets.clone();
+    gtk4::glib::idle_add_local_once(move || {
+        widgets.rolagem_agendada.set(false);
+        acompanhar_rolagem(&app, &widgets);
+    });
+}
+
+pub(in super::super) fn mudar_zoom(app: &Compartilhado, widgets: &Tela, fator: f64) {
+    let atual = app.borrow().zoom;
+    definir_zoom(app, widgets, atual * fator);
+}
+
+pub(in super::super) fn definir_zoom(app: &Compartilhado, widgets: &Tela, zoom: f64) -> f64 {
+    let mut a = app.borrow_mut();
+    let (largura, altura) = a.tamanho_pagina();
+    // Teto pelo tamanho da página: renderizar não pode explodir.
+    let teto = (6000.0 / largura.max(altura).max(1.0)).min(4.0);
+    a.zoom = zoom.clamp(0.3, teto.max(0.3));
+    let aplicado = a.zoom;
+    drop(a);
+    atualizar(app, widgets);
+    pre_renderizar_vizinhas(app, widgets);
+    aplicado
+}
+
+#[cfg(test)]
+pub(in super::super) fn rolagem_ancorada(
+    cursor: f64,
+    ponto_pt: f64,
+    zoom: f64,
+    centro: f64,
+) -> f64 {
+    centro + MARGEM_FOLHA + ponto_pt * zoom - cursor
+}
+
+/// Texto digitado entra no estado agora, sem esperar o debounce:
+/// salvar/trocar de modo/página/desfazer nunca perdem as últimas
+/// letras.
+/// Tags de negrito/itálico do editor de parágrafo: trecho com
+/// estilo próprio continua com o estilo digitando.
+pub(in super::super) fn tag_editor(buffer: &gtk4::TextBuffer, nome: &str) -> gtk4::TextTag {
+    if let Some(tag) = buffer.tag_table().lookup(nome) {
+        return tag;
+    }
+    let tag = gtk4::TextTag::new(Some(nome));
+    if nome == "bpe-negrito" {
+        tag.set_weight(700);
+    } else {
+        tag.set_style(gtk4::pango::Style::Italic);
+    }
+    buffer.tag_table().add(&tag);
+    tag
+}
+
+/// Tamanho absoluto (px da folha) no editor de parágrafo:
+/// tag só de tamanho, sem achatar negrito/itálico dos trechos
+/// nem passar pela escala de texto/DPI do sistema — clicar
+/// pra editar não aumenta mais o texto.
+pub(in super::super) fn aplicar_tamanho_absoluto(buffer: &gtk4::TextBuffer, tamanho_px: f64) {
+    let tag = match buffer.tag_table().lookup("bpe-tamanho") {
+        Some(tag) => tag,
+        None => {
+            let tag = gtk4::TextTag::new(Some("bpe-tamanho"));
+            buffer.tag_table().add(&tag);
+            tag
+        }
+    };
+    // font-desc com tamanho ABSOLUTO (px do dispositivo):
+    // tag.set_size é em pontos e o GTK converte pela escala
+    // do sistema (12pt virava 16px) — era o texto aumentando
+    // ao clicar. Só o tamanho vai na descrição; família/peso/
+    // estilo continuam do CSS e dos trechos.
+    let mut desc = gtk4::pango::FontDescription::new();
+    desc.set_absolute_size(tamanho_px.max(1.0) * gtk4::pango::SCALE as f64);
+    tag.set_font_desc(Some(&desc));
+    let (inicio, fim) = buffer.bounds();
+    buffer.apply_tag(&tag, &inicio, &fim);
+}
+
+pub(in super::super) fn aplicar_trechos_editor(
+    buffer: &gtk4::TextBuffer,
+    trechos: &[TrechoEstilo],
+) {
+    let (inicio, fim) = buffer.bounds();
+    buffer.remove_all_tags(&inicio, &fim);
+    for trecho in trechos {
+        let de = buffer.iter_at_offset(trecho.inicio as i32);
+        let ate = buffer.iter_at_offset(trecho.fim as i32);
+        if trecho.negrito {
+            buffer.apply_tag(&tag_editor(buffer, "bpe-negrito"), &de, &ate);
+        }
+        if trecho.italico {
+            buffer.apply_tag(&tag_editor(buffer, "bpe-italico"), &de, &ate);
+        }
+    }
+}
+
+pub(in super::super) fn ler_trechos_editor(buffer: &gtk4::TextBuffer) -> Vec<TrechoEstilo> {
+    let total = buffer.char_count().max(0) as usize;
+    let mut trechos = Vec::new();
+    let mut atual: Option<TrechoEstilo> = None;
+    for i in 0..total {
+        let iter = buffer.iter_at_offset(i as i32);
+        let negrito = iter.has_tag(&tag_editor(buffer, "bpe-negrito"));
+        let italico = iter.has_tag(&tag_editor(buffer, "bpe-italico"));
+        match atual {
+            Some(mut trecho) if trecho.negrito == negrito && trecho.italico == italico => {
+                trecho.fim = i + 1;
+                atual = Some(trecho);
+            }
+            _ => {
+                if let Some(trecho) = atual.take()
+                    && (trecho.negrito || trecho.italico)
+                {
+                    trechos.push(trecho);
+                }
+                atual = Some(TrechoEstilo {
+                    inicio: i,
+                    fim: i + 1,
+                    negrito,
+                    italico,
+                });
+            }
+        }
+    }
+    if let Some(trecho) = atual
+        && (trecho.negrito || trecho.italico)
+    {
+        trechos.push(trecho);
+    }
+    trechos
+}
+
+pub(in super::super) fn flush_editor(app: &Compartilhado, widgets: &Tela) {
+    // Lê o editor sem segurar borrow: ler widget pode emitir
+    // sinal, e sinal com borrow segurado é o panic de
+    // reentrância que derrubava o app rolando.
+    let selecao = app.borrow().selecao;
+    let mut trechos_editor: Vec<TrechoEstilo> = Vec::new();
+    let texto_editor = match selecao {
+        Selecao::Bloco(_) => {
+            let buffer = widgets.texto.buffer();
+            let (inicio, fim) = buffer.bounds();
+            trechos_editor = ler_trechos_editor(&buffer);
+            Some(buffer.text(&inicio, &fim, false).to_string())
+        }
+        Selecao::Campo(_) => Some(widgets.entrada.text().to_string()),
+        _ => None,
+    };
+    let Some(texto) = texto_editor else { return };
+    let mut a = app.borrow_mut();
+    match selecao {
+        Selecao::Bloco(i)
+            if a.estado.blocos.get(i).map(|b| &b.texto) != Some(&texto)
+                || a.estado.blocos.get(i).map(|b| &b.trechos) != Some(&trechos_editor) =>
+        {
+            a.retrato();
+            if let Some(bloco) = a.estado.blocos.get_mut(i) {
+                bloco.texto = texto;
+                bloco.trechos = trechos_editor;
+            }
+            a.retrato_pendente = false;
+        }
+        Selecao::Campo(i) if a.estado.campos.get(i).map(|c| &c.texto) != Some(&texto) => {
+            a.retrato();
+            if let Some(campo) = a.estado.campos.get_mut(i) {
+                campo.texto = texto;
+            }
+            a.retrato_pendente = false;
+        }
+        _ => {}
+    }
+}
+
+// ---------------------------------------------------------------------
+// Atualização da tela
+// ---------------------------------------------------------------------

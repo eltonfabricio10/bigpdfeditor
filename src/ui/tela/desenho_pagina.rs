@@ -1,0 +1,783 @@
+//! Parte de `tela.rs` quebrada por responsabilidade (módulo pequeno).
+
+#![allow(unused_imports)]
+use super::super::janela::{App, Compartilhado, LIMITE_CACHE_BYTES, MARGEM_FOLHA, Selecao};
+use super::super::poppler;
+use super::*;
+use bigpdfeditor::modelo::*;
+use bigpdfeditor::reflow;
+use gtk4::cairo;
+use std::collections::HashMap;
+
+// ---------------------------------------------------------------------
+// Desenho da folha
+// ---------------------------------------------------------------------
+
+/// Rolagem contínua: desenha só as páginas visíveis no recorte
+/// atual (mais nada — arquivo de 1.000 páginas não renderiza o
+/// documento inteiro). Fora da tela, a altura certa já está no
+/// tamanho do conteúdo, então a barra não pula.
+pub(in super::super) fn desenhar(
+    app: &Compartilhado,
+    contexto: &cairo::Context,
+    origem: (f64, f64),
+) {
+    contexto.set_source_rgb(0.55, 0.56, 0.58);
+    let _ = contexto.paint();
+    contexto.translate(origem.0, origem.1);
+    let paginas: Vec<usize> = {
+        let a = app.borrow();
+        if a.documento.is_none() {
+            return;
+        }
+        let (_, y0, _, y1) = contexto.clip_extents().unwrap_or((0.0, 0.0, 0.0, 0.0));
+        (0..a.tamanhos.len())
+            .filter(|&p| {
+                let (_, oy) = a.origem_pagina(p);
+                let baixo = oy + a.tamanhos[p].1 * a.zoom;
+                baixo >= y0 && oy <= y1
+            })
+            .collect()
+    };
+    for pagina in paginas {
+        let (ox, oy) = app.borrow().origem_pagina(pagina);
+        contexto.save().ok();
+        contexto.translate(ox - MARGEM_FOLHA, oy - MARGEM_FOLHA);
+        desenhar_pagina(app, contexto, pagina);
+        contexto.restore().ok();
+    }
+}
+
+pub(in super::super) fn desenhar_pagina(
+    app: &Compartilhado,
+    contexto: &cairo::Context,
+    pagina: usize,
+) {
+    let mut a = app.borrow_mut();
+    let (largura, altura) = a.tamanhos.get(pagina).copied().unwrap_or((595.0, 842.0));
+    let zoom = a.zoom;
+    let chave = (pagina, (zoom * 100.0) as i32);
+    if !a.cache.contains_key(&chave) {
+        let superficie = {
+            let pagina_doc = a.estado.paginas.get(pagina).copied();
+            match pagina_doc {
+                Some(doc) if doc.origem.is_none() => folha_em_branco(doc.largura, doc.altura, zoom),
+                Some(doc) => {
+                    let documento = a.documento.as_ref().unwrap();
+                    renderizar_pagina(documento, doc.origem.unwrap_or(pagina), zoom)
+                        .map(|s| girar_superficie(s, doc.rotacao))
+                }
+                None => {
+                    let documento = a.documento.as_ref().unwrap();
+                    renderizar_pagina(documento, pagina, zoom)
+                }
+            }
+        };
+        if let Some(superficie) = superficie {
+            guardar_cache(&mut a, pagina, zoom, superficie);
+        }
+    }
+
+    // Deltas dos parágrafos editados desta página, calculados
+    // uma vez por desenho e reusados no fundo e em tudo que vai
+    // por cima (antes cada campo/caixinha requebrava o texto).
+    let deltas = deltas_da_pagina(&a, pagina);
+    let cortes = cortes_de(&deltas, altura);
+    let desloc_em = |y: f64| deslocamento_deltas(&deltas, y, None);
+    let deslocamentos: HashMap<usize, f64> = a
+        .estado
+        .blocos
+        .iter()
+        .enumerate()
+        .filter(|(_, b)| b.pagina == pagina)
+        .map(|(i, b)| (i, deslocamento_deltas(&deltas, b.area.y, Some(i))))
+        .collect();
+    let delta_proprio: HashMap<usize, f64> = deltas.iter().map(|d| (d.indice, d.delta)).collect();
+    let limite = (altura - MARGEM_BAIXO).max(0.0);
+
+    // Imagens originais que atravessam um corte sem descer na
+    // cópia (topo acima do pé do parágrafo editado): o fundo em
+    // faixas as cortaria ao meio, então são restauradas inteiras
+    // no lugar depois das faixas. Se o usuário já mexeu nelas
+    // (mover/apagar/substituir), quem manda é a imagem colocada.
+    let atravessa_corte = |area: &Retangulo| {
+        deltas
+            .iter()
+            .any(|d| area.y < d.baixo - 2.0 && area.baixo() > d.baixo)
+    };
+    let mut restauracoes: Vec<Restauracao> = Vec::new();
+    if !cortes.is_empty() {
+        for original in a
+            .imagens_originais
+            .iter()
+            .filter(|o| o.pagina == pagina && atravessa_corte(&o.area))
+            .filter(|o| !imagem_original_mexida(&a, o))
+        {
+            restauracoes.push(Restauracao {
+                faixas: vec![original.area],
+                desloc_topo: desloc_em(original.area.y),
+                desloc_pe: desloc_em(original.area.baixo()),
+                cobrir_inteiro: false,
+            });
+        }
+        // Vetorial que atravessa o corte (borda de tabela
+        // envolvendo o parágrafo): na cópia não desce, na tela
+        // as faixas esticavam a borda. Restaura os segmentos.
+        for caminho in a
+            .caminhos
+            .iter()
+            .filter(|c| c.pagina == pagina && atravessa_corte(&c.area))
+        {
+            restauracoes.push(Restauracao {
+                faixas: caminho.faixas.clone(),
+                desloc_topo: desloc_em(caminho.area.y),
+                desloc_pe: desloc_em(caminho.area.baixo()),
+                cobrir_inteiro: true,
+            });
+        }
+    }
+    // Itens empurrados cruzando a margem de baixo: inteiro pra
+    // página nova na cópia, inteiro fora da folha na prévia.
+    let mut ocultar: Vec<Retangulo> = Vec::new();
+    if !cortes.is_empty() {
+        let mut considerar = |area: Retangulo| {
+            let desloc = desloc_em(area.y);
+            let deslocada = area.deslocado(0.0, desloc);
+            if desloc > 0.5 && deslocada.baixo() > limite + 0.5 && deslocada.y < limite {
+                ocultar.push(deslocada);
+            }
+        };
+        for original in a
+            .imagens_originais
+            .iter()
+            .filter(|o| o.pagina == pagina && !imagem_original_mexida(&a, o))
+        {
+            considerar(original.area);
+        }
+        for caminho in a.caminhos.iter().filter(|c| c.pagina == pagina) {
+            considerar(caminho.area);
+        }
+        for bloco in a
+            .estado
+            .blocos
+            .iter()
+            .filter(|b| b.pagina == pagina && !b.foi_editado())
+        {
+            considerar(bloco.area);
+        }
+        for campo in a.estado.campos.iter().filter(|c| c.pagina == pagina) {
+            considerar(campo.area);
+        }
+        for (_i, caixa) in a
+            .estado
+            .caixinhas
+            .iter()
+            .enumerate()
+            .filter(|(_, c)| c.pagina == pagina)
+        {
+            considerar(caixa.area);
+        }
+    }
+
+    // Áreas que vão precisar de cobertura com cor de fundo
+    // local: bloco editado/selecionado e imagem original que
+    // foi movida/apagada/substituída.
+    let areas_cobertura_bloco: Vec<(usize, f64, f64)> = a
+        .estado
+        .blocos
+        .iter()
+        .enumerate()
+        .filter(|(i, b)| b.pagina == pagina && (b.foi_editado() || a.selecao == Selecao::Bloco(*i)))
+        .map(|(i, b)| (i, b.area.y, b.area.baixo()))
+        .collect();
+    let areas_cobertura_imagem: Vec<(usize, f64, f64)> = a
+        .estado
+        .imagens
+        .iter()
+        .enumerate()
+        .filter(|(_, img)| img.pagina == pagina)
+        .filter_map(|(i, img)| img.cobrir_original.map(|o| (i, o.y, o.baixo())))
+        .collect();
+
+    // Sombra + página renderizada (em faixas deslocadas quando
+    // há parágrafo editado empurrando o resto).
+    let (previa, cores_bloco, cores_imagem) = match a.cache.get_mut(&chave) {
+        Some(superficie) => {
+            let previa = if cortes.is_empty() {
+                None
+            } else {
+                Some(preparar_previa(superficie, &cortes, altura, zoom))
+            };
+            let cores = |areas: &[(usize, f64, f64)],
+                         superficie: &mut cairo::ImageSurface|
+             -> HashMap<usize, (f64, f64, f64)> {
+                areas
+                    .iter()
+                    .filter_map(|&(i, topo, pe)| {
+                        cor_fundo_perto(superficie, topo, pe, zoom).map(|cor| (i, cor))
+                    })
+                    .collect()
+            };
+            let cores_bloco = cores(&areas_cobertura_bloco, superficie);
+            let cores_imagem = cores(&areas_cobertura_imagem, superficie);
+            (previa, cores_bloco, cores_imagem)
+        }
+        None => (None, HashMap::new(), HashMap::new()),
+    };
+    let fundo = previa.as_ref().map(|p| p.fundo).unwrap_or((1.0, 1.0, 1.0));
+    if let Some(superficie) = a.cache.get(&chave) {
+        pintar_fundo(
+            contexto,
+            superficie,
+            previa.as_ref(),
+            &restauracoes,
+            &ocultar,
+            largura,
+            altura,
+            zoom,
+        );
+    }
+
+    // Daqui pra baixo, coordenadas em pontos do PDF, recortadas
+    // na folha: edição que estourou não pinta no fundo cinza.
+    contexto.save().ok();
+    contexto.translate(MARGEM_FOLHA, MARGEM_FOLHA);
+    contexto.scale(zoom, zoom);
+    contexto.rectangle(0.0, 0.0, largura, altura);
+    contexto.clip();
+
+    // Cobre e redesenha blocos editados. Bloco não
+    // editado empurrado já desceu no fundo em faixas — cobrir e
+    // redesenhar duplicaria o texto dele.
+    {
+        for (i, bloco) in a.estado.blocos.iter().enumerate() {
+            if bloco.pagina != pagina {
+                continue;
+            }
+            let desloc = deslocamentos.get(&i).copied().unwrap_or(0.0);
+            let selecionado = a.selecao == Selecao::Bloco(i);
+            if !bloco.foi_editado() && !selecionado {
+                continue;
+            }
+            // Cobre o texto original onde ele está no fundo: na
+            // posição deslocada pelos editados acima. Ao
+            // encolher, cobre só até onde o bloco novo alcança —
+            // abaixo disso o conteúdo que subiu já está no fundo
+            // e não pode ser apagado pela cobertura.
+            let delta = delta_proprio.get(&i).copied().unwrap_or(0.0);
+            let altura_cobrir = (bloco.area.altura + delta.min(0.0)).max(0.0);
+            let cor_cobertura = cores_bloco.get(&i).copied().unwrap_or(fundo);
+            contexto.set_source_rgb(cor_cobertura.0, cor_cobertura.1, cor_cobertura.2);
+            contexto.rectangle(
+                bloco.area.x - 2.0,
+                bloco.area.y + desloc - 2.0,
+                bloco.area.largura + 4.0,
+                altura_cobrir + 4.0,
+            );
+            let _ = contexto.fill();
+            if !selecionado {
+                let fonte_tela = bloco.formato.nome_fonte.clone().or_else(|| {
+                    bloco
+                        .fonte_original
+                        .as_ref()
+                        .and_then(|nome| a.fontes_tela.get(nome))
+                        .map(|f| f.familia_principal(bloco.formato.familia))
+                });
+                desenhar_texto_bloco(contexto, bloco, desloc, limite, fonte_tela.as_deref());
+            }
+        }
+    }
+    {
+        // Moldura dos blocos: contorno laranja tracejado, sem
+        // fundo — bem diferente do fundo azul do preencher,
+        // pra olhar e saber o que é o quê.
+        for (i, bloco) in a.estado.blocos.iter().enumerate() {
+            if bloco.pagina != pagina {
+                continue;
+            }
+            let selecionado = a.selecao == Selecao::Bloco(i);
+            if selecionado {
+                // Uma caixa só: a borda do editor GTK já marca o
+                // bloco; desenhar outra moldura aqui duplicava.
+                continue;
+            }
+            if a.hover != Some((2, i)) {
+                // Folha limpa fora do hover.
+                continue;
+            }
+            contexto.set_source_rgba(0.85, 0.45, 0.1, 0.55);
+            contexto.set_line_width(0.8);
+            contexto.set_dash(&[4.0, 3.0], 0.0);
+            let desloc = deslocamentos.get(&i).copied().unwrap_or(0.0);
+            let mut altura_bloco = if bloco.foi_editado() {
+                reflow::altura(&bloco.texto, bloco.area.largura, &bloco.formato)
+            } else {
+                bloco.area.altura
+            };
+            // Bloco editado que estourou a margem de baixo
+            // continua na página nova da cópia: a moldura para
+            // na margem em vez de atravessar o rodapé.
+            if bloco.foi_editado() {
+                altura_bloco = altura_bloco.min((limite - (bloco.area.y + desloc)).max(0.0));
+            }
+            contexto.rectangle(
+                bloco.area.x + bloco.deslocamento.0 - 2.0,
+                bloco.area.y + bloco.deslocamento.1 + desloc - 2.0,
+                bloco.area.largura + 4.0,
+                altura_bloco + 4.0,
+            );
+            let _ = contexto.stroke();
+            contexto.set_dash(&[], 0.0);
+        }
+        // Imagens originais selecionáveis, onde elas estão na
+        // prévia (deslocadas junto com o resto, igual à cópia).
+        for (i, original) in a.imagens_originais.iter().enumerate() {
+            if original.pagina != pagina || imagem_original_mexida(&a, original) {
+                continue;
+            }
+            let desloc = desloc_em(original.area.y);
+            let area = original.area.deslocado(0.0, desloc);
+            let selecionada = a.selecao == Selecao::ImagemOriginal(i);
+            // Empurrada pra página nova na cópia: sem moldura
+            // fantasma no rodapé (selecionada continua visível
+            // pra não perder o objeto de vista).
+            if !selecionada && desloc > 0.5 && area.baixo() > limite + 0.5 {
+                continue;
+            }
+            contexto.set_source_rgba(0.25, 0.45, 0.9, if selecionada { 0.95 } else { 0.3 });
+            contexto.set_line_width(if selecionada { 1.6 } else { 0.8 });
+            contexto.rectangle(area.x, area.y, area.largura, area.altura);
+            let _ = contexto.stroke();
+            if selecionada {
+                desenhar_alcas(contexto, area, a.zoom);
+            }
+        }
+    }
+
+    // Campos e caixinhas: fundo azul marca onde dá pra
+    // preencher (parágrafo é contorno laranja, sem fundo);
+    // texto/X preenchido sempre aparece.
+    {
+        for (i, campo) in a.estado.campos.iter().enumerate() {
+            if campo.pagina != pagina {
+                continue;
+            }
+            let selecionado = a.selecao == Selecao::Campo(i);
+            let desloc = desloc_em(campo.area.y);
+            let campo_area = campo.area.deslocado(0.0, desloc);
+            // Texto arrastado: demarcação e texto acompanham a
+            // nova posição; a linha impressa fica onde estava.
+            let texto_area = campo.area_texto().deslocado(0.0, desloc);
+            // Empurrado pra além da margem de baixo, o campo foi
+            // pra página nova na cópia: não fica no rodapé aqui.
+            if desloc > 0.5 && campo_area.baixo() > limite + 0.5 {
+                continue;
+            }
+            if campo.texto != campo.texto_original {
+                // Apagou/mudou valor que veio no documento:
+                // cobre o original pra não ficar fantasma.
+                contexto.set_source_rgb(fundo.0, fundo.1, fundo.2);
+                contexto.rectangle(
+                    campo_area.x,
+                    campo_area.y,
+                    campo_area.largura,
+                    campo_area.altura,
+                );
+                let _ = contexto.fill();
+            }
+            if selecionado || a.hover == Some((0, i)) {
+                contexto.set_source_rgba(0.35, 0.55, 1.0, if selecionado { 0.22 } else { 0.14 });
+                contexto.rectangle(
+                    texto_area.x,
+                    texto_area.y,
+                    texto_area.largura,
+                    texto_area.altura,
+                );
+                let _ = contexto.fill();
+                contexto.set_source_rgba(0.25, 0.45, 0.9, 0.45);
+                contexto.set_line_width(0.7);
+                contexto.rectangle(
+                    texto_area.x,
+                    texto_area.y,
+                    texto_area.largura,
+                    texto_area.altura,
+                );
+                let _ = contexto.stroke();
+            }
+            if !campo.texto.is_empty() && !selecionado {
+                desenhar_linha_texto(
+                    contexto,
+                    texto_area.x + 2.0,
+                    texto_area.y,
+                    texto_area.largura,
+                    &campo.texto,
+                    &campo.formato,
+                    true,
+                );
+            }
+        }
+        for (i, caixa) in a
+            .estado
+            .caixinhas
+            .iter()
+            .enumerate()
+            .filter(|(_, c)| c.pagina == pagina)
+        {
+            let desloc = desloc_em(caixa.area.y);
+            let ar = caixa.area.deslocado(0.0, desloc);
+            if desloc > 0.5 && ar.baixo() > limite + 0.5 {
+                continue;
+            }
+            // Caixinha é preenchimento: fundo azul só no hover.
+            if a.hover == Some((1, i)) {
+                contexto.set_source_rgba(0.35, 0.55, 1.0, 0.18);
+                contexto.rectangle(ar.x, ar.y, ar.largura, ar.altura);
+                let _ = contexto.fill();
+            }
+            if !caixa.marcada {
+                continue;
+            }
+            contexto.set_source_rgb(Cor::AZUL_CANETA.r, Cor::AZUL_CANETA.g, Cor::AZUL_CANETA.b);
+            let folga = (ar.largura.min(ar.altura) * 0.16).max(0.6);
+            contexto.set_line_width((ar.largura.min(ar.altura) * 0.14).clamp(1.0, 2.2));
+            contexto.move_to(ar.x + folga, ar.y + folga);
+            contexto.line_to(ar.direita() - folga, ar.baixo() - folga);
+            contexto.move_to(ar.x + folga, ar.baixo() - folga);
+            contexto.line_to(ar.direita() - folga, ar.y + folga);
+            let _ = contexto.stroke();
+        }
+    }
+
+    // Imagens colocadas/movidas.
+    let imagens_pagina: Vec<(usize, Imagem)> = a
+        .estado
+        .imagens
+        .iter()
+        .enumerate()
+        .filter(|(_, img)| img.pagina == pagina)
+        .map(|(i, img)| (i, img.clone()))
+        .collect();
+    for (i, imagem) in &imagens_pagina {
+        let desloc_area = desloc_em(imagem.area.y);
+        let imagem = &Imagem {
+            area: imagem.area.deslocado(0.0, desloc_area),
+            ..imagem.clone()
+        };
+        if let Some(original) = imagem.cobrir_original {
+            // Cobre onde a imagem original está no fundo: já
+            // deslocada junto com o resto pela prévia. Se ela
+            // atravessa um corte, o fundo mostra um pedaço no
+            // lugar velho e outro no novo — cobre a união dos
+            // dois, senão sobra fantasma da imagem movida.
+            let desloc_topo = desloc_em(original.y);
+            let desloc_pe = desloc_em(original.baixo());
+            let cobertura = if (desloc_pe - desloc_topo).abs() > 0.5 {
+                let topo = original.y + desloc_topo.min(desloc_pe);
+                let pe = original.baixo() + desloc_topo.max(desloc_pe);
+                Retangulo::new(original.x, topo, original.largura, pe - topo)
+            } else {
+                original.deslocado(0.0, desloc_topo)
+            };
+            let cor_cobertura = cores_imagem.get(i).copied().unwrap_or(fundo);
+            contexto.set_source_rgb(cor_cobertura.0, cor_cobertura.1, cor_cobertura.2);
+            // 1,5pt a mais de cada lado: sem isso sobrava a
+            // linha suja da borda/antialias onde a imagem estava.
+            contexto.rectangle(
+                cobertura.x - 1.5,
+                cobertura.y - 1.5,
+                cobertura.largura + 3.0,
+                cobertura.altura + 3.0,
+            );
+            let _ = contexto.fill();
+        }
+        if imagem.apagada {
+            continue;
+        }
+        // Empurrada pra além da margem de baixo, foi pra página
+        // nova na cópia (a cobertura acima já apagou o original).
+        if desloc_area > 0.5 && imagem.area.baixo() > limite + 0.5 {
+            continue;
+        }
+        if imagem.rgba.is_empty() {
+            // Imagem original movida sem prévia: só a moldura.
+            if a.selecao == Selecao::Imagem(*i) {
+                contexto.set_source_rgba(0.25, 0.45, 0.9, 0.95);
+                contexto.set_line_width(1.6);
+                contexto.rectangle(
+                    imagem.area.x,
+                    imagem.area.y,
+                    imagem.area.largura,
+                    imagem.area.altura,
+                );
+                let _ = contexto.stroke();
+                desenhar_alcas(contexto, imagem.area, a.zoom);
+            }
+            continue;
+        }
+        if imagem.sombra > 0.001 {
+            let desloc = 4.0 + imagem.sombra.clamp(0.0, 1.0) * 8.0;
+            let cinza = 1.0 - imagem.sombra.clamp(0.0, 1.0) * 0.45;
+            contexto.set_source_rgb(cinza, cinza, cinza);
+            contexto.rectangle(
+                imagem.area.x + desloc,
+                imagem.area.y + desloc,
+                imagem.area.largura,
+                imagem.area.altura,
+            );
+            let _ = contexto.fill();
+        }
+        let superficie = a
+            .superficies_imagem
+            .entry(*i)
+            .or_insert_with(|| superficie_de_imagem(imagem));
+        contexto.save().ok();
+        let rotacao = ((imagem.rotacao % 360) + 360) % 360;
+        if rotacao == 0 {
+            contexto.translate(imagem.area.x, imagem.area.y);
+            contexto.scale(
+                imagem.area.largura / imagem.largura_px.max(1) as f64,
+                imagem.area.altura / imagem.altura_px.max(1) as f64,
+            );
+        } else {
+            // Gira em torno do centro da caixa envolvente; a
+            // imagem sem giro tem largura/altura trocadas em 90/270.
+            let (w, h) = if rotacao == 180 {
+                (imagem.area.largura, imagem.area.altura)
+            } else {
+                (imagem.area.altura, imagem.area.largura)
+            };
+            contexto.translate(
+                imagem.area.x + imagem.area.largura / 2.0,
+                imagem.area.y + imagem.area.altura / 2.0,
+            );
+            contexto.rotate((rotacao as f64).to_radians());
+            contexto.translate(-w / 2.0, -h / 2.0);
+            contexto.scale(
+                w / imagem.largura_px.max(1) as f64,
+                h / imagem.altura_px.max(1) as f64,
+            );
+        }
+        let _ = contexto.set_source_surface(superficie, 0.0, 0.0);
+        let _ = contexto.paint();
+        contexto.restore().ok();
+        if a.selecao == Selecao::Imagem(*i) {
+            // Cortando: UMA demarcação só, a moldura do corte.
+            // A seleção com 8 alças volta ao confirmar/cancelar.
+            if a.cortando.is_none() {
+                contexto.set_source_rgba(0.25, 0.45, 0.9, 0.95);
+                contexto.set_line_width(1.6);
+                contexto.rectangle(
+                    imagem.area.x,
+                    imagem.area.y,
+                    imagem.area.largura,
+                    imagem.area.altura,
+                );
+                let _ = contexto.stroke();
+                desenhar_alcas(contexto, imagem.area, a.zoom);
+            }
+            if let Some(corte) = a.cortando {
+                // Escurece o que sai, mostra o que fica.
+                contexto.set_source_rgba(0.0, 0.0, 0.0, 0.45);
+                contexto.rectangle(
+                    imagem.area.x,
+                    imagem.area.y,
+                    imagem.area.largura,
+                    corte.y - imagem.area.y,
+                );
+                let _ = contexto.fill();
+                contexto.rectangle(
+                    imagem.area.x,
+                    corte.baixo(),
+                    imagem.area.largura,
+                    imagem.area.baixo() - corte.baixo(),
+                );
+                let _ = contexto.fill();
+                contexto.rectangle(
+                    imagem.area.x,
+                    corte.y,
+                    corte.x - imagem.area.x,
+                    corte.altura,
+                );
+                let _ = contexto.fill();
+                contexto.rectangle(
+                    corte.direita(),
+                    corte.y,
+                    imagem.area.direita() - corte.direita(),
+                    corte.altura,
+                );
+                let _ = contexto.fill();
+                contexto.set_source_rgba(1.0, 1.0, 1.0, 0.95);
+                contexto.set_line_width(1.6 / a.zoom.max(0.1));
+                contexto.rectangle(corte.x, corte.y, corte.largura, corte.altura);
+                let _ = contexto.stroke();
+                desenhar_alcas(contexto, corte, a.zoom);
+            }
+        }
+    }
+
+    // Guias de encaixe do arrasto (centro/margens), discretas.
+    if let Some((pagina_guia, guia_x, guia_y)) = a.guia
+        && pagina_guia == pagina
+    {
+        contexto.set_source_rgba(0.85, 0.2, 0.55, 0.75);
+        contexto.set_line_width(1.0 / zoom.max(0.1));
+        contexto.set_dash(&[5.0 / zoom.max(0.1), 4.0 / zoom.max(0.1)], 0.0);
+        if let Some(x) = guia_x {
+            contexto.move_to(x, 0.0);
+            contexto.line_to(x, altura);
+            let _ = contexto.stroke();
+        }
+        if let Some(y) = guia_y {
+            contexto.move_to(0.0, y);
+            contexto.line_to(largura, y);
+            let _ = contexto.stroke();
+        }
+        contexto.set_dash(&[], 0.0);
+    }
+
+    // Retângulo de seleção e itens destacados.
+    if let Some(sel) = &a.selecao_area
+        && sel.pagina == pagina
+    {
+        contexto.set_source_rgba(0.1, 0.45, 0.95, 0.10);
+        contexto.rectangle(
+            sel.retangulo.x,
+            sel.retangulo.y,
+            sel.retangulo.largura,
+            sel.retangulo.altura,
+        );
+        let _ = contexto.fill();
+        contexto.set_source_rgba(0.1, 0.45, 0.95, 0.9);
+        contexto.set_line_width(1.4 / zoom.max(0.1));
+        contexto.set_dash(&[6.0 / zoom.max(0.1), 4.0 / zoom.max(0.1)], 0.0);
+        contexto.rectangle(
+            sel.retangulo.x,
+            sel.retangulo.y,
+            sel.retangulo.largura,
+            sel.retangulo.altura,
+        );
+        let _ = contexto.stroke();
+        contexto.set_dash(&[], 0.0);
+        contexto.set_source_rgba(0.95, 0.55, 0.1, 0.85);
+        contexto.set_line_width(1.2 / zoom.max(0.1));
+        for &i in &sel.blocos {
+            if let Some(b) = a.estado.blocos.get(i) {
+                contexto.rectangle(
+                    b.area.x + b.deslocamento.0,
+                    b.area.y + b.deslocamento.1,
+                    b.area.largura,
+                    b.area.altura,
+                );
+                let _ = contexto.stroke();
+            }
+        }
+        for &i in &sel.campos {
+            if let Some(c) = a.estado.campos.get(i) {
+                let area = c.area_texto();
+                contexto.rectangle(area.x, area.y, area.largura, area.altura);
+                let _ = contexto.stroke();
+            }
+        }
+        for &i in &sel.imagens {
+            if let Some(img) = a.estado.imagens.get(i) {
+                contexto.rectangle(img.area.x, img.area.y, img.area.largura, img.area.altura);
+                let _ = contexto.stroke();
+            }
+        }
+        for &i in &sel.originais {
+            if let Some(o) = a.imagens_originais.get(i) {
+                contexto.rectangle(o.area.x, o.area.y, o.area.largura, o.area.altura);
+                let _ = contexto.stroke();
+            }
+        }
+    }
+
+    // Linhas de margem editáveis (só no grupo Layout): quatro
+    // linhas discretas; a sob o mouse/arrasto ganha nome e
+    // medida em cm ao vivo. Fora do Layout, folha limpa.
+    if a.mostrar_margens {
+        let m = a.estado.margens;
+        let linhas: [(u8, f64, f64, f64, f64, f64); 4] = [
+            (0, m.esquerda, m.cima, largura - m.direita, m.cima, m.cima),
+            (
+                1,
+                m.esquerda,
+                altura - m.baixo,
+                largura - m.direita,
+                altura - m.baixo,
+                m.baixo,
+            ),
+            (
+                2,
+                m.esquerda,
+                m.cima,
+                m.esquerda,
+                altura - m.baixo,
+                m.esquerda,
+            ),
+            (
+                3,
+                largura - m.direita,
+                m.cima,
+                largura - m.direita,
+                altura - m.baixo,
+                m.direita,
+            ),
+        ];
+        let arrastando = match a.arrasto.as_ref().map(|x| x.tipo) {
+            Some(super::super::janela::TipoArrasto::Margem(q)) => Some(q),
+            _ => None,
+        };
+        for (qual, x1, y1, x2, y2, valor_pt) in linhas {
+            let ativa = a.margem_hover == Some(qual) || arrastando == Some(qual);
+            if ativa {
+                contexto.set_source_rgba(0.1, 0.45, 0.95, 0.95);
+                contexto.set_line_width(2.2 / zoom.max(0.1));
+            } else {
+                contexto.set_source_rgba(0.1, 0.45, 0.95, 0.45);
+                contexto.set_line_width(1.2 / zoom.max(0.1));
+            }
+            contexto.set_dash(&[6.0 / zoom.max(0.1), 4.0 / zoom.max(0.1)], 0.0);
+            contexto.move_to(x1, y1);
+            contexto.line_to(x2, y2);
+            let _ = contexto.stroke();
+            contexto.set_dash(&[], 0.0);
+            if ativa {
+                let textos = a.textos();
+                let nome = match qual {
+                    0 => textos.margem_superior_cm,
+                    1 => textos.margem_inferior_cm,
+                    2 => textos.margem_esquerda_cm,
+                    _ => textos.margem_direita_cm,
+                };
+                let cm = valor_pt * 2.54 / 72.0;
+                let rotulo = format!("{nome}: {}", format!("{cm:.1}").replace('.', ","));
+                contexto.select_font_face(
+                    "Sans",
+                    cairo::FontSlant::Normal,
+                    cairo::FontWeight::Bold,
+                );
+                contexto.set_font_size(11.0 / zoom.max(0.1));
+                let ext = contexto.text_extents(&rotulo).unwrap();
+                let (lx, ly) = match qual {
+                    0 => (x1 + 4.0 / zoom, y1 - 5.0 / zoom),
+                    1 => (x1 + 4.0 / zoom, y1 + 14.0 / zoom),
+                    2 => (x1 + 5.0 / zoom, y1 + 14.0 / zoom),
+                    _ => (x1 - ext.width() - 5.0 / zoom, y1 + 14.0 / zoom),
+                };
+                contexto.set_source_rgba(0.1, 0.45, 0.95, 0.92);
+                contexto.rectangle(
+                    lx - 4.0 / zoom,
+                    ly - 12.0 / zoom,
+                    ext.width() + 8.0 / zoom,
+                    16.0 / zoom,
+                );
+                let _ = contexto.fill();
+                contexto.set_source_rgb(1.0, 1.0, 1.0);
+                contexto.move_to(lx, ly);
+                let _ = contexto.show_text(&rotulo);
+            }
+        }
+    }
+    contexto.restore().ok();
+}

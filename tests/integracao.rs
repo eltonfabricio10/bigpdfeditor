@@ -71,6 +71,7 @@ fn saslprep_nfkc_autentica_equivalente() {
         texto: "Maria Fictícia".into(),
         texto_original: String::new(),
         formato: Formatacao::default(),
+        deslocamento: (0.0, 0.0),
     });
     let relatorio = pdf_copia::salvar_copia_opcoes(
         &cifrado_path,
@@ -644,7 +645,7 @@ fn sbix_embute_como_type3() {
         sbix.extend_from_slice(&1u16.to_be_bytes()); // flags
         sbix.extend_from_slice(&1u32.to_be_bytes()); // numStrikes
         sbix.extend_from_slice(&12u32.to_be_bytes()); // strike offset
-                                                      // strike: ppem, ppi, offsets[3]
+        // strike: ppem, ppi, offsets[3]
         sbix.extend_from_slice(&100u16.to_be_bytes());
         sbix.extend_from_slice(&72u16.to_be_bytes());
         let base_dados = 4 + 12; // ppem/ppi + 3 offsets

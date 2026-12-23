@@ -566,6 +566,7 @@ fn campo_texto_mundial_sem_interrogacao() {
             tamanho: 16.0,
             ..Formatacao::default()
         },
+        deslocamento: (0.0, 0.0),
     });
     let relatorio = pdf_copia::salvar_copia(&original, &copia, &estado).unwrap();
     eprintln!("fontes do campo mundial: {:?}", relatorio.fontes);
@@ -625,7 +626,7 @@ fn bloco_acentos_subset_extraivel() {
         area: Retangulo::new(56.0, 398.0, 483.0, 48.0),
         texto_original: "Declaro que as informações prestadas nesta ficha são verdadeiras".into(),
         texto: "Declaro, com coração e açúcar, que as informações são verdadeiras.".into(),
-        formato,
+        formato: formato.clone(),
         formato_original: formato,
         fonte_original: None,
         fonte_recurso: None,
@@ -737,6 +738,7 @@ fn campo_emoji_sequencias_coloridas() {
             tamanho: 20.0,
             ..Formatacao::default()
         },
+        deslocamento: (0.0, 0.0),
     });
     let relatorio = pdf_copia::salvar_copia(&original, &copia, &estado).unwrap();
     eprintln!("fontes do emoji: {:?}", relatorio.fontes);

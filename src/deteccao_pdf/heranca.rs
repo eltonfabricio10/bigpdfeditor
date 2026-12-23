@@ -1,0 +1,210 @@
+//! Parte de `deteccao_pdf.rs` quebrada por responsabilidade (módulo pequeno).
+
+#![allow(unused_imports)]
+use super::*;
+use crate::conteudo::{self, Tipo};
+use crate::deteccao::{self, Colunas};
+use crate::modelo::{Caixinha, Campo, Formatacao, LinhaTexto, Retangulo};
+use lopdf::{Dictionary, Document, Object, ObjectId};
+use std::path::Path;
+
+pub fn herdar_fontes(caminho: &Path, pagina: usize, blocos: &mut [crate::modelo::Bloco]) {
+    herdar_fontes_com_senha(caminho, None, pagina, blocos)
+}
+
+/// Igual a `herdar_fontes`, com a senha do PDF cifrado.
+pub fn herdar_fontes_com_senha(
+    caminho: &Path,
+    senha: Option<&str>,
+    pagina: usize,
+    blocos: &mut [crate::modelo::Bloco],
+) {
+    let Some((doc, _)) = carregar(caminho, senha) else {
+        return;
+    };
+    let paginas = doc.get_pages();
+    let Some(&pagina_id) = paginas.get(&(pagina as u32 + 1)) else {
+        return;
+    };
+    herdar_no_doc(&doc, pagina_id, pagina, blocos);
+}
+
+pub(super) fn herdar_no_doc(
+    doc: &Document,
+    pagina_id: ObjectId,
+    pagina: usize,
+    blocos: &mut [crate::modelo::Bloco],
+) {
+    let recursos = conteudo::recursos_pagina(doc, pagina_id);
+    let caixa = conteudo::caixa_pagina(doc, pagina_id);
+    let mut grupos = conteudo::grupos_da_pagina(doc, pagina_id);
+    for grupo in &mut grupos {
+        grupo.area = grupo.area.map(|a| caixa.para_tela(a));
+    }
+    for bloco in blocos.iter_mut().filter(|b| b.pagina == pagina) {
+        let grupo = grupos.iter().find(|g| {
+            g.tipo == Tipo::Texto
+                && g.area
+                    .map(|a| {
+                        let centro_y = a.y + a.altura / 2.0;
+                        centro_y >= bloco.area.y - 2.0 && centro_y <= bloco.area.baixo() + 2.0
+                    })
+                    .unwrap_or(false)
+        });
+        // Herdar fiel: tamanho exato em pt e cor exata do
+        // trecho (não o aproximado da caixa da linha nem preto
+        // padrão) + família/peso/estilo da fonte original.
+        // Clicar pra editar não muda a letra; só a barra muda.
+        if let Some(grupo) = grupo {
+            if grupo.tamanho_fonte > 0.0 {
+                bloco.formato.tamanho = grupo.tamanho_fonte;
+            }
+            if let Some(cor) = grupo.cor {
+                bloco.formato.cor = cor;
+            }
+            if let Some(nome) = grupo.recurso.as_deref()
+                && let Some(original) = crate::fonte::analisar_original(doc, &recursos, nome)
+            {
+                bloco.formato.familia = original.familia;
+                bloco.formato.negrito = original.negrito;
+                bloco.formato.italico = original.italico;
+                if !original.base_font.is_empty() {
+                    bloco.fonte_original = Some(crate::fonte_tela::nome_limpo(&original.base_font));
+                    bloco.fonte_recurso = Some(nome.to_string());
+                }
+            }
+            bloco.formato.nome_fonte = None;
+            bloco.formato_original = bloco.formato.clone();
+        }
+        // Trechos com estilo próprio (negrito/itálico no meio):
+        // abrir pra editar não achata. Cada grupo de texto do
+        // bloco com estilo diferente do base vira um trecho,
+        // localizado pelo texto mostrado (WinAnsi) no bloco.
+        let mut trechos = Vec::new();
+        for grupo in grupos.iter().filter(|g| {
+            g.tipo == Tipo::Texto
+                && g.area
+                    .map(|a| {
+                        let centro_y = a.y + a.altura / 2.0;
+                        centro_y >= bloco.area.y - 2.0
+                            && centro_y <= bloco.area.baixo() + 2.0
+                            && a.x >= bloco.area.x - 4.0
+                            && a.direita() <= bloco.area.direita() + 8.0
+                    })
+                    .unwrap_or(false)
+        }) {
+            let Some(nome) = grupo.recurso.as_deref() else {
+                continue;
+            };
+            let Some(original) = crate::fonte::analisar_original(doc, &recursos, nome) else {
+                continue;
+            };
+            if original.negrito == bloco.formato.negrito
+                && original.italico == bloco.formato.italico
+            {
+                continue;
+            }
+            let mostrado = texto_mostrado(grupo);
+            let mostrado = mostrado.trim();
+            if mostrado.is_empty() {
+                continue;
+            }
+            if let Some(pos) = bloco.texto.find(mostrado) {
+                let inicio = bloco.texto[..pos].chars().count();
+                trechos.push(crate::modelo::TrechoEstilo {
+                    inicio,
+                    fim: inicio + mostrado.chars().count(),
+                    negrito: original.negrito,
+                    italico: original.italico,
+                });
+            }
+        }
+        trechos.sort_by_key(|t| t.inicio);
+        trechos.dedup();
+        bloco.trechos = trechos.clone();
+        bloco.trechos_originais = trechos;
+    }
+}
+
+/// Texto mostrado por um grupo (Tj/TJ), decodificado WinAnsi —
+/// o bastante pra localizar o trecho no texto do bloco.
+pub(super) fn texto_mostrado(grupo: &conteudo::Grupo) -> String {
+    let mut texto = String::new();
+    for op in &grupo.ops {
+        match op.operator.as_str() {
+            "Tj" | "'" | "\"" => {
+                if let Some(Object::String(bytes, _)) = op.operands.last() {
+                    texto.push_str(&decodificar_winansi(bytes));
+                }
+            }
+            "TJ" => {
+                if let Some(Object::Array(partes)) = op.operands.first() {
+                    for parte in partes {
+                        if let Object::String(bytes, _) = parte {
+                            texto.push_str(&decodificar_winansi(bytes));
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    texto
+}
+
+pub(super) fn decodificar_winansi(bytes: &[u8]) -> String {
+    bytes
+        .iter()
+        .map(|b| match b {
+            0x80 => '\u{20ac}',
+            0x82 => '\u{201a}',
+            0x83 => '\u{0192}',
+            0x84 => '\u{201e}',
+            0x85 => '\u{2026}',
+            0x86 => '\u{2020}',
+            0x87 => '\u{2021}',
+            0x88 => '\u{02c6}',
+            0x89 => '\u{2030}',
+            0x8a => '\u{0160}',
+            0x8b => '\u{2039}',
+            0x8c => '\u{0152}',
+            0x8e => '\u{017d}',
+            0x91 => '\u{2018}',
+            0x92 => '\u{2019}',
+            0x93 => '\u{201c}',
+            0x94 => '\u{201d}',
+            0x95 => '\u{2022}',
+            0x96 => '\u{2013}',
+            0x97 => '\u{2014}',
+            0x98 => '\u{02dc}',
+            0x99 => '\u{2122}',
+            0x9a => '\u{0161}',
+            0x9b => '\u{203a}',
+            0x9c => '\u{0153}',
+            0x9e => '\u{017e}',
+            0x9f => '\u{0178}',
+            outro => *outro as char,
+        })
+        .collect()
+}
+
+/// Imagens originais da página, pelo objeto (pra mover sem raster).
+pub fn imagens(caminho: &Path, pagina: usize) -> Vec<crate::modelo::ImagemOriginal> {
+    imagens_com_senha(caminho, None, pagina)
+}
+
+/// Igual a `imagens`, com a senha do PDF cifrado.
+pub fn imagens_com_senha(
+    caminho: &Path,
+    senha: Option<&str>,
+    pagina: usize,
+) -> Vec<crate::modelo::ImagemOriginal> {
+    let Some((doc, _)) = carregar(caminho, senha) else {
+        return Vec::new();
+    };
+    let paginas = doc.get_pages();
+    let Some(&pagina_id) = paginas.get(&(pagina as u32 + 1)) else {
+        return Vec::new();
+    };
+    conteudo::imagens_da_pagina(&doc, pagina_id, pagina)
+}

@@ -134,12 +134,12 @@ pub fn botao(nome: &str, dica: &str) -> gtk4::Button {
 pub fn atualizar_tema(raiz: &gtk4::Widget) {
     if let Some(imagem) = raiz.downcast_ref::<gtk4::Image>() {
         let nome = imagem.widget_name();
-        if let Some(resto) = nome.strip_prefix("icone:") {
-            if let Some((icone, tamanho)) = resto.rsplit_once(':') {
-                let tamanho: i32 = tamanho.parse().unwrap_or(18);
-                imagem.set_from_pixbuf(Some(&pixbuf_icone(icone)));
-                imagem.set_pixel_size(tamanho);
-            }
+        if let Some(resto) = nome.strip_prefix("icone:")
+            && let Some((icone, tamanho)) = resto.rsplit_once(':')
+        {
+            let tamanho: i32 = tamanho.parse().unwrap_or(18);
+            imagem.set_from_pixbuf(Some(&pixbuf_icone(icone)));
+            imagem.set_pixel_size(tamanho);
         }
     }
     let mut filho = raiz.first_child();

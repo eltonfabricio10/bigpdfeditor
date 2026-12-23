@@ -1,0 +1,573 @@
+//! Parte de `janela.rs` quebrada por responsabilidade (módulo pequeno).
+
+#![allow(unused_imports)]
+use super::super::acoes::{
+    abrir_configuracoes, alinhar_na_folha, apagar_imagem, apagar_pagina, escolher_imagem,
+    escolher_salvar, girar_imagem, girar_pagina, inserir_assinatura, inserir_data,
+    inserir_pagina_branco, tamanho_imagem_cm,
+};
+use super::super::barra::{AcaoBarra, Barra, ContextoPainel, PainelExtras, RECUO_PT};
+use super::super::clique::{atualizar_arrasto, clicar_folha, comecar_arrasto, proximo_campo};
+use super::super::dialogos::{
+    abrir_com_confirmacao, confirmar_fechamento, confirmar_saida, pedir_senha,
+};
+use super::super::tela::{desenhar, deslocamento_em, guardar_cache, renderizar_pagina};
+use super::*;
+use super::{icones, poppler};
+use bigpdfeditor::config::Config;
+use bigpdfeditor::historico::Historico;
+use bigpdfeditor::idioma::{Idioma, Textos, preencher};
+use bigpdfeditor::modelo::*;
+use bigpdfeditor::{deteccao, deteccao_pdf, reflow};
+use gtk4::cairo;
+use gtk4::prelude::*;
+use libadwaita::prelude::*;
+use std::cell::{Cell, RefCell};
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::path::PathBuf;
+use std::rc::Rc;
+
+// ---------------------------------------------------------------------
+// Abrir documento e detectar campos/blocos da página
+// ---------------------------------------------------------------------
+
+pub(in super::super) fn escolher_abrir(app: &Compartilhado, widgets: &Tela) {
+    let textos = app.borrow().textos();
+    let titulo = textos
+        .abrir_pdf_dica
+        .split(" (")
+        .next()
+        .unwrap_or("PDF")
+        .trim()
+        .to_string();
+    let pasta = app
+        .borrow()
+        .caminho
+        .as_ref()
+        .and_then(|c| c.parent().map(|p| p.to_path_buf()));
+    let app2 = app.clone();
+    let widgets2 = widgets.clone();
+    let app3 = app.clone();
+    let widgets3 = widgets.clone();
+    super::super::dialogos::abrir_arquivo(
+        &widgets.janela,
+        &titulo,
+        textos.abrir,
+        &[(textos.documentos_pdf, &["application/pdf"])],
+        pasta.as_deref(),
+        move |caminho| abrir_com_confirmacao(&app2, &widgets2, caminho),
+        move |erro| {
+            status(
+                &widgets3,
+                &preencher(
+                    app3.borrow().textos().nao_consegui_abrir_pdf,
+                    &[("mensagem", &erro)],
+                ),
+            )
+        },
+    );
+}
+
+pub(in super::super) fn abrir_documento(app: &Compartilhado, widgets: &Tela, caminho: PathBuf) {
+    abrir_documento_senha(app, widgets, caminho, None);
+}
+
+pub(in super::super) fn abrir_documento_senha(
+    app: &Compartilhado,
+    widgets: &Tela,
+    caminho: PathBuf,
+    senha: Option<String>,
+) {
+    match poppler::Documento::abrir_com_senha(&caminho, senha.as_deref()) {
+        Ok(documento) => {
+            let paginas = documento.paginas;
+            let (pode_modificar, pode_preencher) =
+                (documento.pode_modificar, documento.pode_preencher);
+            let tamanhos: Vec<(f64, f64)> =
+                (0..paginas).map(|i| documento.tamanho_pagina(i)).collect();
+            let mut a = app.borrow_mut();
+            a.limpar_fontes_tela();
+            a.tamanhos_originais = tamanhos.clone();
+            a.tamanhos = tamanhos;
+            a.documento = Some(documento);
+            a.caminho = Some(caminho.clone());
+            a.estado = Estado::default();
+            a.historico.limpar();
+            a.pagina = 0;
+            a.selecao = Selecao::Nenhuma;
+            a.paginas_detectadas.clear();
+            a.detectando.clear();
+            a.imagens_originais.clear();
+            a.cache.clear();
+            a.cache_ordem.clear();
+            a.superficies_imagem.clear();
+            a.retrato_pendente = false;
+            a.alterado = false;
+            a.salvando = false;
+            // Senha fica só em memória (zerada ao trocar/fechar);
+            // cifrado/caminhos a detecção confirma já já.
+            a.senha = senha.map(SenhaGuardada::nova);
+            a.cifrado = false;
+            a.caminhos.clear();
+            // Zoom que cabe na janela e rolagem no começo da folha.
+            let (largura_pag, _) = a.tamanho_pagina();
+            let largura_janela = widgets.janela.width().max(700) as f64;
+            a.zoom = ((largura_janela - 80.0) / largura_pag).clamp(0.3, 1.0);
+            drop(a);
+            widgets.rolagem.hadjustment().set_value(0.0);
+            widgets.rolagem.vadjustment().set_value(0.0);
+            let detectando = detectar_pagina(app, Some(widgets), false);
+            atualizar(app, widgets);
+            pre_renderizar_vizinhas(app, widgets);
+            let nome = caminho
+                .file_name()
+                .map(|n| n.to_string_lossy().to_string())
+                .unwrap_or_default();
+            let textos = app.borrow().textos();
+            let modelo = if detectando {
+                textos.detectando_pagina
+            } else if !pode_modificar && !pode_preencher {
+                textos.pdf_sem_permissao
+            } else {
+                textos.pdf_aberto
+            };
+            status(
+                widgets,
+                &preencher(
+                    modelo,
+                    &[("nome", &nome), ("paginas", &paginas.to_string())],
+                ),
+            );
+        }
+        Err(erro) => {
+            let protegido = {
+                let e = erro.to_lowercase();
+                e.contains("password") || e.contains("encrypted") || e.contains("senha")
+            };
+            if protegido && senha.is_none() {
+                pedir_senha(app, widgets, caminho);
+            } else if protegido {
+                status(widgets, app.borrow().textos().senha_incorreta);
+                pedir_senha(app, widgets, caminho);
+            } else {
+                status(
+                    widgets,
+                    &preencher(
+                        app.borrow().textos().nao_consegui_abrir_pdf,
+                        &[("mensagem", &erro)],
+                    ),
+                );
+            }
+        }
+    }
+}
+
+/// Acima disto a detecção roda noutra thread: carregar a
+/// estrutura de um PDF escaneado de 182 MB levava ~1 s com a
+/// janela congelada; a página já aparece e os campos chegam.
+pub(in super::super) const LIMITE_DETECCAO_SYNC: u64 = 16 * 1024 * 1024;
+
+/// Detecta campos/caixinhas/blocos/imagens da página atual, uma
+/// vez. Devolve `true` se foi pra outra thread (status de
+/// "detectando" é de quem chamou). `forcar_sync` é pro salvar,
+/// que precisa do estado completo antes de escrever a cópia.
+pub(in super::super) fn detectar_pagina(
+    app: &Compartilhado,
+    widgets: Option<&Tela>,
+    forcar_sync: bool,
+) -> bool {
+    let pagina = app.borrow().pagina;
+    detectar_pagina_em(app, widgets, pagina, forcar_sync)
+}
+
+pub(in super::super) fn detectar_pagina_em(
+    app: &Compartilhado,
+    widgets: Option<&Tela>,
+    pagina: usize,
+    forcar_sync: bool,
+) -> bool {
+    let (
+        pagina,
+        origem,
+        rotacao,
+        tamanho_origem,
+        linhas,
+        largura,
+        imagens_poppler,
+        formato,
+        caminho,
+        senha,
+    ) = {
+        let mut a = app.borrow_mut();
+        if a.documento.is_none() || a.paginas_detectadas.contains(&pagina) {
+            return false;
+        }
+        if a.detectando.contains(&pagina) && !forcar_sync {
+            return true;
+        }
+        // Página final -> original; em branco não detecta nada.
+        let (origem, rotacao) = match a.estado.paginas.get(pagina) {
+            Some(doc) => match doc.origem {
+                Some(origem) => (origem, doc.rotacao),
+                None => {
+                    a.paginas_detectadas.insert(pagina);
+                    return false;
+                }
+            },
+            None => (pagina, 0),
+        };
+        let documento = a.documento.as_ref().unwrap();
+        (
+            pagina,
+            origem,
+            rotacao,
+            documento.tamanho_pagina(origem),
+            documento.linhas(origem),
+            documento.tamanho_pagina(origem).0,
+            documento.imagens(origem),
+            a.config.formato_padrao.clone(),
+            a.caminho.clone(),
+            a.senha.as_ref().map(|s| s.copia()),
+        )
+    };
+    let grande = caminho
+        .as_ref()
+        .and_then(|c| std::fs::metadata(c).ok())
+        .map(|m| m.len() > LIMITE_DETECCAO_SYNC)
+        .unwrap_or(false);
+    if grande
+        && !forcar_sync
+        && let (Some(caminho), Some(widgets)) = (caminho.clone(), widgets)
+    {
+        app.borrow_mut().detectando.insert(pagina);
+        let (envia, recebe) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let mut senha = senha;
+            let senha_texto = senha
+                .as_ref()
+                .and_then(|b| std::str::from_utf8(b).ok().map(|s| s.to_string()));
+            let mut blocos = deteccao::blocos(origem, &linhas);
+            let mut detectados = deteccao_pdf::detectar_completo(
+                &caminho,
+                senha_texto.as_deref(),
+                origem,
+                &linhas,
+                largura,
+                formato,
+                &mut blocos,
+            );
+            transformar_deteccao(
+                &mut detectados,
+                &mut blocos,
+                pagina,
+                rotacao,
+                tamanho_origem,
+            );
+            if let Some(bytes) = &mut senha {
+                for byte in bytes.iter_mut() {
+                    *byte = 0;
+                }
+            }
+            let _ = envia.send((caminho, detectados, blocos));
+        });
+        let app = app.clone();
+        let widgets = widgets.clone();
+        gtk4::glib::timeout_add_local(std::time::Duration::from_millis(60), move || {
+            match recebe.try_recv() {
+                Ok((caminho, detectados, blocos)) => {
+                    let atual = {
+                        let mut a = app.borrow_mut();
+                        a.detectando.remove(&pagina);
+                        if a.caminho.as_ref() == Some(&caminho) {
+                            let imagens_poppler: Vec<Retangulo> = imagens_poppler
+                                .iter()
+                                .map(|area| {
+                                    girar_retangulo(
+                                        *area,
+                                        tamanho_origem.0,
+                                        tamanho_origem.1,
+                                        rotacao,
+                                    )
+                                })
+                                .collect();
+                            aplicar_deteccao(&mut a, pagina, detectados, blocos, &imagens_poppler);
+                            a.pagina == pagina
+                        } else {
+                            false
+                        }
+                    };
+                    atualizar(&app, &widgets);
+                    if atual {
+                        status_documento(&app, &widgets);
+                    }
+                    gtk4::glib::ControlFlow::Break
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => gtk4::glib::ControlFlow::Continue,
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    app.borrow_mut().detectando.remove(&pagina);
+                    gtk4::glib::ControlFlow::Break
+                }
+            }
+        });
+        return true;
+    }
+    // Caminho síncrono (arquivo comum, ou salvar exigindo).
+    let mut senha = senha;
+    let senha_texto = senha
+        .as_ref()
+        .and_then(|b| std::str::from_utf8(b).ok().map(|s| s.to_string()));
+    let (detectados, blocos) = match &caminho {
+        Some(caminho) => {
+            let mut blocos = deteccao::blocos(origem, &linhas);
+            let mut detectados = deteccao_pdf::detectar_completo(
+                caminho,
+                senha_texto.as_deref(),
+                origem,
+                &linhas,
+                largura,
+                formato,
+                &mut blocos,
+            );
+            transformar_deteccao(
+                &mut detectados,
+                &mut blocos,
+                pagina,
+                rotacao,
+                tamanho_origem,
+            );
+            (detectados, blocos)
+        }
+        None => {
+            let (campos, caixinhas) =
+                deteccao::campos_e_caixinhas(origem, &linhas, largura, formato);
+            (
+                deteccao_pdf::Detectados {
+                    campos,
+                    caixinhas,
+                    imagens: Vec::new(),
+                    caminhos: Vec::new(),
+                    cifrado: false,
+                },
+                deteccao::blocos(origem, &linhas),
+            )
+        }
+    };
+    let (mut detectados, mut blocos) = (detectados, blocos);
+    if caminho.is_none() {
+        transformar_deteccao(
+            &mut detectados,
+            &mut blocos,
+            pagina,
+            rotacao,
+            tamanho_origem,
+        );
+    }
+    if let Some(bytes) = &mut senha {
+        for byte in bytes.iter_mut() {
+            *byte = 0;
+        }
+    }
+    let mut a = app.borrow_mut();
+    a.detectando.remove(&pagina);
+    let imagens_poppler: Vec<Retangulo> = imagens_poppler
+        .iter()
+        .map(|area| girar_retangulo(*area, tamanho_origem.0, tamanho_origem.1, rotacao))
+        .collect();
+    aplicar_deteccao(&mut a, pagina, detectados, blocos, &imagens_poppler);
+    false
+}
+
+/// Detecção roda na orientação original; itens entram na
+/// página final, girados junto com ela.
+pub(in super::super) fn transformar_deteccao(
+    detectados: &mut deteccao_pdf::Detectados,
+    blocos: &mut [Bloco],
+    pagina_final: usize,
+    rotacao: i64,
+    tamanho_origem: (f64, f64),
+) {
+    let girar =
+        |area: Retangulo| girar_retangulo(area, tamanho_origem.0, tamanho_origem.1, rotacao);
+    for campo in &mut detectados.campos {
+        campo.pagina = pagina_final;
+        campo.area = girar(campo.area);
+    }
+    for caixinha in &mut detectados.caixinhas {
+        caixinha.pagina = pagina_final;
+        caixinha.area = girar(caixinha.area);
+    }
+    for imagem in &mut detectados.imagens {
+        imagem.pagina = pagina_final;
+        imagem.area = girar(imagem.area);
+    }
+    for caminho in &mut detectados.caminhos {
+        caminho.pagina = pagina_final;
+        caminho.area = girar(caminho.area);
+        for faixa in &mut caminho.faixas {
+            *faixa = girar(*faixa);
+        }
+    }
+    for bloco in blocos.iter_mut() {
+        bloco.pagina = pagina_final;
+        bloco.area = girar(bloco.area);
+    }
+}
+
+/// Aplica o resultado da detecção sem duplicar o que o usuário
+/// já criou enquanto ela rodava noutra thread.
+pub(in super::super) fn aplicar_deteccao(
+    a: &mut App,
+    pagina: usize,
+    detectados: deteccao_pdf::Detectados,
+    blocos: Vec<Bloco>,
+    imagens_poppler: &[Retangulo],
+) {
+    if a.paginas_detectadas.contains(&pagina) {
+        return;
+    }
+    a.cifrado = detectados.cifrado;
+    if !a.caminhos.iter().any(|c| c.pagina == pagina) {
+        a.caminhos.extend(detectados.caminhos);
+    }
+    for campo in detectados.campos {
+        let sobrepoe = a.estado.campos.iter().any(|existente| {
+            existente.pagina == pagina
+                && existente.area.sobreposicao(&campo.area)
+                    > 0.5 * existente.area.area().min(campo.area.area())
+        });
+        if !sobrepoe {
+            a.estado.campos.push(campo);
+        }
+    }
+    for caixinha in detectados.caixinhas {
+        let centro = (
+            caixinha.area.x + caixinha.area.largura / 2.0,
+            caixinha.area.y + caixinha.area.altura / 2.0,
+        );
+        let existe = a.estado.caixinhas.iter().any(|existente| {
+            existente.pagina == pagina
+                && centro.0 >= existente.area.x
+                && centro.0 <= existente.area.direita()
+                && centro.1 >= existente.area.y
+                && centro.1 <= existente.area.baixo()
+        });
+        if !existe {
+            a.estado.caixinhas.push(caixinha);
+        }
+    }
+    for bloco in blocos {
+        let existe = a.estado.blocos.iter().any(|existente| {
+            existente.pagina == pagina
+                && existente.texto_original == bloco.texto_original
+                && existente.area.sobreposicao(&bloco.area)
+                    > 0.5 * existente.area.area().min(bloco.area.area())
+        });
+        if !existe {
+            a.estado.blocos.push(bloco);
+        }
+    }
+    if detectados.imagens.is_empty() {
+        // Reserva: imagem que o fluxo não expõe (inline, por exemplo).
+        for area in imagens_poppler {
+            a.imagens_originais.push(ImagemOriginal {
+                pagina,
+                area: *area,
+                recurso: String::new(),
+                ocorrencia: usize::MAX,
+            });
+        }
+    } else {
+        for imagem in detectados.imagens {
+            let existe = a.imagens_originais.iter().any(|existente| {
+                existente.pagina == pagina && existente.ocorrencia == imagem.ocorrencia
+            });
+            if !existe {
+                a.imagens_originais.push(imagem);
+            }
+        }
+    }
+    a.paginas_detectadas.insert(pagina);
+}
+
+/// Pré-renderiza páginas vizinhas em outra thread (cache quente).
+pub(in super::super) fn pre_renderizar_vizinhas(app: &Compartilhado, widgets: &Tela) {
+    if !app.borrow().estado.paginas.is_empty() {
+        // Ordem final difere da original: cache é por índice
+        // final e só a visível renderiza (arquivo grande leve).
+        return;
+    }
+    let (caminho, pagina, zoom, total, senha) = {
+        let a = app.borrow();
+        match (&a.caminho, &a.documento) {
+            (Some(c), Some(d)) => (
+                c.clone(),
+                a.pagina,
+                a.zoom,
+                d.paginas,
+                a.senha.as_ref().map(|s| s.copia()),
+            ),
+            _ => return,
+        }
+    };
+    let vizinhas: Vec<usize> = [pagina.wrapping_sub(1), pagina + 1]
+        .into_iter()
+        .filter(|&p| p < total)
+        .filter(|&p| !app.borrow().cache.contains_key(&(p, (zoom * 100.0) as i32)))
+        .collect();
+    if vizinhas.is_empty() {
+        return;
+    }
+    let caminho_carimbo = caminho.clone();
+    let (envia, recebe) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut senha = senha;
+        let senha_texto = senha
+            .as_ref()
+            .and_then(|bytes| std::str::from_utf8(bytes).ok().map(|s| s.to_string()));
+        if let Ok(documento) = poppler::Documento::abrir_com_senha(&caminho, senha_texto.as_deref())
+        {
+            for p in vizinhas {
+                if let Some(superficie) = renderizar_pagina(&documento, p, zoom) {
+                    // Superfície Cairo é segura pra transferir entre threads
+                    // quando ninguém mais a usa (documentação do Cairo).
+                    pub(in super::super) struct Enviavel(cairo::ImageSurface);
+                    unsafe impl Send for Enviavel {}
+                    let _ = envia.send((p, Enviavel(superficie)));
+                }
+            }
+        }
+        if let Some(bytes) = &mut senha {
+            for byte in bytes.iter_mut() {
+                *byte = 0;
+            }
+        }
+    });
+    let app = app.clone();
+    let widgets = widgets.clone();
+    gtk4::glib::timeout_add_local(std::time::Duration::from_millis(60), move || {
+        let mut continuar = true;
+        loop {
+            match recebe.try_recv() {
+                Ok((p, superficie)) => {
+                    let mut a = app.borrow_mut();
+                    // Só entra se ainda é o mesmo documento; a chave
+                    // usa o zoom da renderização, não o atual.
+                    if a.caminho.as_ref() == Some(&caminho_carimbo) {
+                        guardar_cache(&mut a, p, zoom, superficie.0);
+                    }
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => break,
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    continuar = false;
+                    break;
+                }
+            }
+        }
+        if continuar {
+            gtk4::glib::ControlFlow::Continue
+        } else {
+            widgets.area.queue_draw();
+            gtk4::glib::ControlFlow::Break
+        }
+    });
+}

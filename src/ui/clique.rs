@@ -2,13 +2,16 @@
 //! Tab entre campos, arrastar imagem. Área em branco não cria
 //! nada: editor só abre onde já tem campo, texto ou imagem.
 
-use super::janela::{atualizar, focar_selecao, status, App, Arrasto, Compartilhado, Selecao, Tela};
-use super::tela::{
-    deslocamento_em, deslocamentos_blocos, girar_superficie, renderizar_pagina, y_original,
-};
+use super::janela::{App, Compartilhado, Selecao, Tela, atualizar, focar_selecao, status};
+use super::tela::{deslocamento_em, deslocamentos_blocos};
 use bigpdfeditor::modelo::*;
 use bigpdfeditor::reflow;
 use gtk4::prelude::*;
+
+mod arrasto_comeco;
+pub(super) use arrasto_comeco::*;
+mod arrasto_atualizar;
+pub(super) use arrasto_atualizar::*;
 
 // ---------------------------------------------------------------------
 // Clique e arrasto na folha
@@ -59,6 +62,101 @@ fn alvo_clique(
     } else {
         AlvoClique::Nada
     }
+}
+
+/// Botão direito: seleciona o alvo sem abrir editor, sem
+/// marcar caixinha e sem perder a edição aberta (quem chama
+/// faz flush antes). Branco limpa a seleção.
+pub(super) fn selecionar_alvo(
+    app: &Compartilhado,
+    widgets: &Tela,
+    x_tela: f64,
+    y_tela: f64,
+) -> Selecao {
+    let mut a = app.borrow_mut();
+    if a.documento.is_none() {
+        return Selecao::Nenhuma;
+    }
+    let (pagina, x, y) = para_pdf(&a, x_tela, y_tela);
+    a.pagina = pagina;
+    let imagem = a
+        .estado
+        .imagens
+        .iter()
+        .enumerate()
+        .rev()
+        .find(|(_, i)| {
+            i.pagina == pagina
+                && !i.apagada
+                && i.area
+                    .deslocado(0.0, deslocamento_em(&a, pagina, i.area.y))
+                    .contem(x, y)
+        })
+        .map(|(i, _)| i);
+    let campo = a
+        .estado
+        .campos
+        .iter()
+        .enumerate()
+        .find(|(_, c)| {
+            c.pagina == pagina
+                && (c
+                    .area
+                    .deslocado(0.0, deslocamento_em(&a, pagina, c.area.y))
+                    .contem(x, y)
+                    || c.area_texto()
+                        .deslocado(0.0, deslocamento_em(&a, pagina, c.area.y))
+                        .contem(x, y))
+        })
+        .map(|(i, _)| i);
+    let original = a
+        .imagens_originais
+        .iter()
+        .enumerate()
+        .rev()
+        .find(|(_, o)| {
+            o.pagina == pagina
+                && o.area
+                    .deslocado(0.0, deslocamento_em(&a, pagina, o.area.y))
+                    .contem(x, y)
+        })
+        .map(|(i, _)| i);
+    let deslocamentos = deslocamentos_blocos(&a);
+    let paragrafo = a
+        .estado
+        .blocos
+        .iter()
+        .enumerate()
+        .find(|(i, bloco)| {
+            if bloco.pagina != pagina {
+                return false;
+            }
+            let desloc = deslocamentos.get(i).copied().unwrap_or(0.0);
+            let altura = if bloco.foi_editado() {
+                reflow::altura(&bloco.texto, bloco.area.largura, &bloco.formato)
+            } else {
+                bloco.area.altura
+            };
+            Retangulo::new(
+                bloco.area.x + bloco.deslocamento.0 - 2.0,
+                bloco.area.y + bloco.deslocamento.1 + desloc - 2.0,
+                bloco.area.largura + 4.0,
+                altura + 4.0,
+            )
+            .contem(x, y)
+        })
+        .map(|(i, _)| i);
+    let selecao = match alvo_clique(imagem, None, campo, original, paragrafo) {
+        AlvoClique::ImagemColocada(i) => Selecao::Imagem(i),
+        AlvoClique::Campo(i) => Selecao::Campo(i),
+        AlvoClique::ImagemOriginal(i) => Selecao::ImagemOriginal(i),
+        AlvoClique::Paragrafo(i) => Selecao::Bloco(i),
+        _ => Selecao::Nenhuma,
+    };
+    a.selecao = selecao;
+    drop(a);
+    atualizar(app, widgets);
+    selecao
 }
 
 pub(super) fn clicar_folha(app: &Compartilhado, widgets: &Tela, x_tela: f64, y_tela: f64) {
@@ -236,6 +334,25 @@ pub(super) fn atualizar_hover(app: &Compartilhado, widgets: &Tela, x_tela: f64, 
         return;
     }
     let (pagina, x, y) = para_pdf(&a, x_tela, y_tela);
+    if a.mostrar_margens {
+        let tamanho = a.tamanhos.get(pagina).copied().unwrap_or((595.0, 842.0));
+        let nova = margem_sob_cursor(a.estado.margens, tamanho, x, y, 5.0 / a.zoom.max(0.1));
+        if nova != a.margem_hover {
+            a.margem_hover = nova;
+            let cursor = match nova {
+                Some(0) | Some(1) => Some("ns-resize"),
+                Some(_) => Some("ew-resize"),
+                None => None,
+            };
+            drop(a);
+            widgets.area.set_cursor_from_name(cursor);
+            widgets.area.queue_draw();
+            return;
+        }
+        if nova.is_some() {
+            return;
+        }
+    }
     let caixinha = a
         .estado
         .caixinhas
@@ -335,353 +452,4 @@ pub(super) fn proximo_campo(app: &Compartilhado, widgets: &Tela, voltar: bool) {
     drop(a);
     atualizar(app, widgets);
     focar_selecao(app, widgets);
-}
-
-pub(super) fn comecar_arrasto(app: &Compartilhado, x_tela: f64, y_tela: f64) {
-    let mut a = app.borrow_mut();
-    let (pagina, x, y) = para_pdf(&a, x_tela, y_tela);
-    a.pagina = pagina;
-    // Clicar-e-arrastar num gesto só: se a imagem sob o cursor não
-    // é a selecionada, ela vira a seleção agora.
-    let sob_cursor = a
-        .estado
-        .imagens
-        .iter()
-        .enumerate()
-        .rev()
-        .find(|(_, imagem)| {
-            imagem.pagina == pagina
-                && !imagem.apagada
-                && imagem
-                    .area
-                    .deslocado(0.0, deslocamento_em(&a, pagina, imagem.area.y))
-                    .contem(x, y)
-        })
-        .map(|(i, _)| i);
-    if let Some(i) = sob_cursor {
-        if a.selecao != Selecao::Imagem(i) {
-            a.selecao = Selecao::Imagem(i);
-        }
-    } else {
-        // Arrastar imagem original num gesto só, onde ela está
-        // na prévia deslocada.
-        let original_sob = a
-            .imagens_originais
-            .iter()
-            .enumerate()
-            .rev()
-            .find(|(_, original)| {
-                original.pagina == pagina
-                    && original
-                        .area
-                        .deslocado(0.0, deslocamento_em(&a, pagina, original.area.y))
-                        .contem(x, y)
-            })
-            .map(|(i, _)| i);
-        if let Some(i) = original_sob {
-            if a.selecao != Selecao::ImagemOriginal(i) {
-                a.selecao = Selecao::ImagemOriginal(i);
-            }
-        }
-    }
-    let area = match a.selecao {
-        Selecao::Imagem(i) => a
-            .cortando
-            .or_else(|| a.estado.imagens.get(i).map(|img| img.area)),
-        Selecao::ImagemOriginal(i) => a.imagens_originais.get(i).map(|o| o.area),
-        _ => None,
-    };
-    if let Some(area) = area {
-        // Colocada e original: as duas estão deslocadas na prévia.
-        let na_tela = area.deslocado(0.0, deslocamento_em(&a, pagina, area.y));
-        // Alças em pixels de tela, não em pontos: em zoom
-        // pequeno continuam pegáveis. Cantos e laterais.
-        let alcance = 12.0 / a.zoom.max(0.1);
-        let expandida = Retangulo::new(
-            na_tela.x - alcance,
-            na_tela.y - alcance,
-            na_tela.largura + alcance * 2.0,
-            na_tela.altura + alcance * 2.0,
-        );
-        if expandida.contem(x, y) {
-            let dir_x = if (x - na_tela.x).abs() < alcance {
-                -1
-            } else if (x - na_tela.direita()).abs() < alcance {
-                1
-            } else {
-                0
-            };
-            let dir_y = if (y - na_tela.y).abs() < alcance {
-                -1
-            } else if (y - na_tela.baixo()).abs() < alcance {
-                1
-            } else {
-                0
-            };
-            a.arrasto = Some(Arrasto {
-                area_inicial: area,
-                redimensionando: dir_x != 0 || dir_y != 0,
-                alca: (dir_x, dir_y),
-                mexeu: false,
-            });
-        }
-    }
-}
-
-pub(super) fn atualizar_arrasto(app: &Compartilhado, widgets: &Tela, dx_tela: f64, dy_tela: f64) {
-    let mut a = app.borrow_mut();
-    let Some(arrasto) = a
-        .arrasto
-        .as_ref()
-        .map(|x| (x.area_inicial, x.redimensionando, x.alca, x.mexeu))
-    else {
-        return;
-    };
-    let arrasto = &Arrasto {
-        area_inicial: arrasto.0,
-        redimensionando: arrasto.1,
-        alca: arrasto.2,
-        mexeu: arrasto.3,
-    };
-    let (dx, dy) = (dx_tela / a.zoom, dy_tela / a.zoom);
-    if dx.abs() < 0.5 && dy.abs() < 0.5 && !arrasto.mexeu {
-        return;
-    }
-    let inicial = arrasto.area_inicial;
-    let (largura_pag, altura_pag) = a.tamanho_pagina();
-    // O arrasto é na folha deslocada; a área guardada é a
-    // original que, deslocada, cai onde o mouse soltou.
-    let pagina_arrasto = a.pagina;
-    let nova = if arrasto.redimensionando {
-        let (dir_x, dir_y) = arrasto.alca;
-        let mut x = inicial.x;
-        let mut y = inicial.y;
-        let mut largura = inicial.largura;
-        let mut altura = inicial.altura;
-        if dir_x == 1 {
-            largura = (inicial.largura + dx).max(16.0);
-        } else if dir_x == -1 {
-            largura = (inicial.largura - dx).max(16.0);
-            x = inicial.direita() - largura;
-        }
-        if dir_y == 1 {
-            altura = (inicial.altura + dy).max(8.0);
-        } else if dir_y == -1 {
-            altura = (inicial.altura - dy).max(8.0);
-            y = inicial.baixo() - altura;
-        }
-        if a.manter_proporcao && inicial.altura > 0.0 {
-            // Proporção travada (assinatura não estica torta):
-            // o lado mexido manda, o outro acompanha.
-            let proporcao = inicial.largura / inicial.altura;
-            if dir_x != 0 {
-                altura = (largura / proporcao).max(8.0);
-                if dir_y == -1 {
-                    y = inicial.baixo() - altura;
-                }
-            } else if dir_y != 0 {
-                largura = (altura * proporcao).max(16.0);
-            }
-        }
-        x = x.clamp(0.0, (largura_pag - largura).max(0.0));
-        y = y.clamp(0.0, (altura_pag - altura).max(0.0));
-        Retangulo::new(x, y, largura.min(largura_pag), altura.min(altura_pag))
-    } else {
-        // Nunca some pra fora da página. Encaixe suave no
-        // centro e nas margens do layout, com guia na tela.
-        let y_visual = inicial.y + deslocamento_em(&a, pagina_arrasto, inicial.y) + dy;
-        let mut x = (inicial.x + dx).clamp(0.0, (largura_pag - inicial.largura).max(0.0));
-        let mut y = y_original(&a, pagina_arrasto, y_visual)
-            .clamp(0.0, (altura_pag - inicial.altura).max(0.0));
-        let margens = a.estado.margens;
-        let tolerancia = 6.0 / a.zoom.max(0.25);
-        let mut guia_x = None;
-        for alvo in [
-            (largura_pag - inicial.largura) / 2.0,
-            margens.esquerda,
-            largura_pag - margens.direita - inicial.largura,
-        ] {
-            if (x - alvo).abs() <= tolerancia {
-                x = alvo.max(0.0);
-                guia_x = Some(x + inicial.largura / 2.0);
-                break;
-            }
-        }
-        let mut guia_y = None;
-        for alvo in [
-            (altura_pag - inicial.altura) / 2.0,
-            margens.cima,
-            altura_pag - margens.baixo - inicial.altura,
-        ] {
-            if (y - alvo).abs() <= tolerancia {
-                y = alvo.max(0.0);
-                guia_y = Some(y + inicial.altura / 2.0);
-                break;
-            }
-        }
-        a.guia = if guia_x.is_some() || guia_y.is_some() {
-            Some((pagina_arrasto, guia_x, guia_y))
-        } else {
-            None
-        };
-        Retangulo::new(x, y, inicial.largura, inicial.altura)
-    };
-    if !a.arrasto.as_ref().map(|x| x.mexeu).unwrap_or(false) {
-        // Só registra no histórico quando mexeu de verdade.
-        a.registrar();
-        if let Some(arrasto) = &mut a.arrasto {
-            arrasto.mexeu = true;
-        }
-    }
-    if a.cortando.is_some() && arrasto.redimensionando {
-        a.cortando = Some(nova);
-        drop(a);
-        widgets.area.queue_draw();
-        return;
-    }
-    match a.selecao {
-        Selecao::Imagem(i) => {
-            if let Some(imagem) = a.estado.imagens.get_mut(i) {
-                imagem.area = nova;
-            }
-        }
-        Selecao::ImagemOriginal(i) => {
-            let pagina = a.pagina;
-            if let Some(original) = a.imagens_originais.get(i).cloned() {
-                let previa = recortar_imagem_original(&a, pagina, original.area, nova);
-                let imagem = match previa {
-                    Some(mut previa) => {
-                        previa.original = if original.recurso.is_empty() {
-                            None
-                        } else {
-                            Some(original.clone())
-                        };
-                        previa
-                    }
-                    None => Imagem {
-                        pagina,
-                        area: nova,
-                        largura_px: 0,
-                        altura_px: 0,
-                        rgba: std::sync::Arc::from([] as [u8; 0]),
-                        original: Some(original.clone()),
-                        cobrir_original: Some(original.area),
-                        substituir: false,
-                        apagada: false,
-                        rotacao: 0,
-                        brilho: 0.0,
-                        contraste: 0.0,
-                        saturacao: 1.0,
-                        preto_branco: false,
-                        transparencia: 0.0,
-                        corte: None,
-                        sombra: 0.0,
-                    },
-                };
-                a.estado.imagens.push(imagem);
-                a.selecao = Selecao::Imagem(a.estado.imagens.len() - 1);
-            }
-        }
-        _ => {}
-    }
-    drop(a);
-    widgets.area.queue_draw();
-}
-
-/// Recorta a região da imagem original da página renderizada em
-/// alta resolução, pra poder mover/redimensionar/substituir.
-pub(super) fn recortar_imagem_original(
-    a: &App,
-    pagina: usize,
-    area_original: Retangulo,
-    nova_area: Retangulo,
-) -> Option<Imagem> {
-    let documento = a.documento.as_ref()?;
-    let zoom = 2.0;
-    // Página final pode estar girada/inserida: renderiza a
-    // original e gira igual à folha.
-    let (origem, rotacao) = match a.estado.paginas.get(pagina) {
-        Some(doc) => (doc.origem?, doc.rotacao),
-        None => (pagina, 0),
-    };
-    let mut superficie = girar_superficie(renderizar_pagina(documento, origem, zoom)?, rotacao);
-    let (x0, y0) = (
-        (area_original.x * zoom) as i32,
-        (area_original.y * zoom) as i32,
-    );
-    let (largura, altura) = (
-        (area_original.largura * zoom) as i32,
-        (area_original.altura * zoom) as i32,
-    );
-    if largura <= 0 || altura <= 0 {
-        return None;
-    }
-    let passo = superficie.stride();
-    let dados = superficie.data().ok()?;
-    let mut rgba = Vec::with_capacity((largura * altura * 4) as usize);
-    for y in 0..altura {
-        for x in 0..largura {
-            let origem = ((y0 + y) * passo + (x0 + x) * 4) as usize;
-            if origem + 3 < dados.len() {
-                // BGRA pré-multiplicado -> RGBA.
-                rgba.extend_from_slice(&[dados[origem + 2], dados[origem + 1], dados[origem], 255]);
-            } else {
-                rgba.extend_from_slice(&[255, 255, 255, 255]);
-            }
-        }
-    }
-    Some(Imagem {
-        pagina,
-        area: nova_area,
-        largura_px: largura as u32,
-        altura_px: altura as u32,
-        rgba: rgba.into(),
-        original: None,
-        cobrir_original: Some(area_original),
-        substituir: false,
-        apagada: false,
-        rotacao: 0,
-        brilho: 0.0,
-        contraste: 0.0,
-        saturacao: 1.0,
-        preto_branco: false,
-        transparencia: 0.0,
-        corte: None,
-        sombra: 0.0,
-    })
-}
-
-#[cfg(test)]
-mod testes_clique {
-    use super::{alvo_clique, AlvoClique};
-
-    #[test]
-    fn branco_nao_abre_nada() {
-        // Clique em área em branco: nenhum alvo, nenhum editor.
-        assert_eq!(alvo_clique(None, None, None, None, None), AlvoClique::Nada);
-    }
-
-    #[test]
-    fn preencher_e_reescrever_nao_misturam() {
-        // Só campo: preencher. Só parágrafo: reescrever.
-        assert_eq!(
-            alvo_clique(None, None, Some(2), None, None),
-            AlvoClique::Campo(2)
-        );
-        assert_eq!(
-            alvo_clique(None, None, None, None, Some(3)),
-            AlvoClique::Paragrafo(3)
-        );
-        // Sobreposição de verdade no desenho: campo ganha (uso
-        // pesado), e abre um só — nunca os dois.
-        assert_eq!(
-            alvo_clique(None, None, Some(2), None, Some(3)),
-            AlvoClique::Campo(2)
-        );
-        // Caixinha ganha do campo/parágrafo embaixo dela.
-        assert_eq!(
-            alvo_clique(None, Some(1), Some(2), None, Some(3)),
-            AlvoClique::Caixinha(1)
-        );
-    }
 }

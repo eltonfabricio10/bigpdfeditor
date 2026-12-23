@@ -575,12 +575,11 @@ pub fn campos_e_caixinhas(
         // de opção na mesma linha).
         let x = linha.area.direita() + 6.0;
         let mut limite = largura_pagina - MARGEM_DIREITA;
-        if let Some(c) = &colunas {
-            if let Some(indice) = c.indice_coluna(&linha.area) {
-                if let Some(limite_coluna) = c.limite_da_coluna(indice) {
-                    limite = limite.min(limite_coluna);
-                }
-            }
+        if let Some(c) = &colunas
+            && let Some(indice) = c.indice_coluna(&linha.area)
+            && let Some(limite_coluna) = c.limite_da_coluna(indice)
+        {
+            limite = limite.min(limite_coluna);
         }
         let mut opcao_na_linha = false;
         for outra in linhas {
@@ -605,7 +604,8 @@ pub fn campos_e_caixinhas(
             area: Retangulo::new(x, linha.area.y - 2.0, limite - x, linha.tamanho + 2.0),
             texto: String::new(),
             texto_original: String::new(),
-            formato: formato_padrao,
+            formato: formato_padrao.clone(),
+            deslocamento: (0.0, 0.0),
         });
     }
     ordenar_por_coluna(&mut campos, colunas.as_ref(), |c| c.area);
@@ -732,7 +732,7 @@ pub fn blocos(pagina: usize, linhas: &[LinhaTexto]) -> Vec<Bloco> {
                     area: linha.area,
                     texto_original: linha.texto.trim().to_string(),
                     texto: linha.texto.trim().to_string(),
-                    formato,
+                    formato: formato.clone(),
                     formato_original: formato,
                     fonte_original: None,
                     fonte_recurso: None,

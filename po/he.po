@@ -723,3 +723,45 @@ msgstr "שמאל"
 #. campo: lado_direito
 msgid "Right"
 msgstr "ימין"
+
+msgid "Geometry"
+msgstr "גאומטריה"
+
+msgid "Effects"
+msgstr "אפקטים"
+
+msgid "Paragraph"
+msgstr "פסקה"
+
+msgid "Position"
+msgstr "מיקום"
+
+msgid "Page"
+msgstr "עמוד"
+
+msgid "Copy text"
+msgstr "העתקת טקסט"
+
+msgid "Paste"
+msgstr "הדבקה"
+
+msgid "Move (drag)"
+msgstr "הזזה (גרירה)"
+
+msgid "Delete edited text"
+msgstr "מחיקת טקסט ערוך"
+
+msgid "Size in cm"
+msgstr "גודל בס״מ"
+
+msgid "Copy"
+msgstr "העתקה"
+
+msgid "Delete selected"
+msgstr "מחיקת הנבחרים"
+
+msgid "Move selected (drag)"
+msgstr "הזזת הנבחרים (גרירה)"
+
+msgid "Clear selection"
+msgstr "ניקוי בחירה"

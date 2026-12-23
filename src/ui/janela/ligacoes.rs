@@ -1,0 +1,575 @@
+//! Parte de `janela.rs` quebrada por responsabilidade (módulo pequeno).
+
+#![allow(unused_imports)]
+use super::super::acoes::{
+    abrir_configuracoes, alinhar_na_folha, apagar_imagem, apagar_pagina, escolher_imagem,
+    escolher_salvar, girar_imagem, girar_pagina, inserir_assinatura, inserir_data,
+    inserir_pagina_branco, tamanho_imagem_cm,
+};
+use super::super::barra::{AcaoBarra, Barra, ContextoPainel, PainelExtras, RECUO_PT};
+use super::super::clique::{atualizar_arrasto, clicar_folha, comecar_arrasto, proximo_campo};
+use super::super::dialogos::{
+    abrir_com_confirmacao, confirmar_fechamento, confirmar_saida, pedir_senha,
+};
+use super::super::tela::{desenhar, deslocamento_em, guardar_cache, renderizar_pagina};
+use super::*;
+use super::{icones, poppler};
+use bigpdfeditor::config::Config;
+use bigpdfeditor::historico::Historico;
+use bigpdfeditor::idioma::{Idioma, Textos, preencher};
+use bigpdfeditor::modelo::*;
+use bigpdfeditor::{deteccao, deteccao_pdf, reflow};
+use gtk4::cairo;
+use gtk4::prelude::*;
+use libadwaita::prelude::*;
+use std::cell::{Cell, RefCell};
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::path::PathBuf;
+use std::rc::Rc;
+
+pub(in super::super) fn ligar(app: &Compartilhado, widgets: &Tela, botoes: Botoes) {
+    // Ações do menu simples: cada recurso com nome, sem botão
+    // só-ícone pra adivinhar.
+    {
+        let grupo = gtk4::gio::SimpleActionGroup::new();
+        let acoes: [(&str, AcaoJanela); 5] = [
+            ("abrir", escolher_abrir),
+            ("configuracoes", abrir_configuracoes),
+            ("sobre", mostrar_sobre),
+            ("fechar", fechar_documento),
+            ("lateral", alternar_lateral),
+        ];
+        for (nome, funcao) in acoes {
+            let acao = if nome == "fechar" {
+                widgets.acao_fechar.clone()
+            } else {
+                gtk4::gio::SimpleAction::new(nome, None)
+            };
+            let app2 = app.clone();
+            let widgets2 = widgets.clone();
+            acao.connect_activate(move |_, _| funcao(&app2, &widgets2));
+            grupo.add_action(&acao);
+        }
+        for (acao, funcao) in [
+            (
+                widgets.acao_salvar.clone(),
+                escolher_salvar as fn(&Compartilhado, &Tela),
+            ),
+            (
+                widgets.acao_apagar.clone(),
+                apagar_imagem as fn(&Compartilhado, &Tela),
+            ),
+        ] {
+            let app2 = app.clone();
+            let widgets2 = widgets.clone();
+            acao.connect_activate(move |_, _| funcao(&app2, &widgets2));
+            grupo.add_action(&acao);
+        }
+        widgets.janela.insert_action_group("win", Some(&grupo));
+    }
+    // Desenho da folha.
+    {
+        let app = app.clone();
+        let widgets2 = widgets.clone();
+        widgets.area.set_draw_func(move |_, contexto, _, _| {
+            desenhar(&app, contexto, origem_visual(&app, &widgets2));
+        });
+    }
+    // Hover: demarcação aparece só sob o mouse (selecionado
+    // continua demarcado). Só redesenha quando o alvo muda.
+    {
+        let app_hover = app.clone();
+        let widgets_hover = widgets.clone();
+        let movimento = gtk4::EventControllerMotion::new();
+        movimento.connect_motion(move |_, x, y| {
+            let (ox, oy) = origem_visual(&app_hover, &widgets_hover);
+            super::super::clique::atualizar_hover(&app_hover, &widgets_hover, x - ox, y - oy);
+        });
+        let app = app.clone();
+        let widgets2 = widgets.clone();
+        movimento.connect_leave(move |_| {
+            if app.borrow_mut().hover.take().is_some() {
+                widgets2.area.queue_draw();
+            }
+        });
+        widgets.area.add_controller(movimento);
+    }
+    // Clique na folha.
+    {
+        let app_menu = app.clone();
+        let widgets_menu = widgets.clone();
+        let app = app.clone();
+        let widgets2 = widgets.clone();
+        let clique = gtk4::GestureClick::new();
+        clique.set_button(1);
+        clique.connect_pressed(move |_, _, x, y| {
+            let (ox, oy) = origem_visual(&app, &widgets2);
+            clicar_folha(&app, &widgets2, x - ox, y - oy);
+        });
+        widgets.area.add_controller(clique);
+        // Botão direito: menu de clique nomeado conforme o alvo.
+        let menu = gtk4::GestureClick::new();
+        menu.set_button(3);
+        menu.connect_pressed(move |_, _, x, y| {
+            mostrar_menu_clique(&app_menu, &widgets_menu, x, y);
+        });
+        widgets.area.add_controller(menu);
+    }
+    // Arrastar na folha: imagem/texto/campo movem, branco
+    // rola a folha (pan). Botão do meio sempre rola.
+    for (botao, forcar_folha) in [(1u32, false), (2u32, true)] {
+        let app_inicio = app.clone();
+        let widgets_inicio = widgets.clone();
+        let app2 = app.clone();
+        let widgets3 = widgets.clone();
+        let app3 = app.clone();
+        let widgets2 = widgets.clone();
+        let app4 = app.clone();
+        let widgets4 = widgets.clone();
+        let arrasto = gtk4::GestureDrag::new();
+        arrasto.set_button(botao);
+        arrasto.connect_drag_begin(move |_, x, y| {
+            let (ox, oy) = origem_visual(&app_inicio, &widgets_inicio);
+            comecar_arrasto(
+                &app_inicio,
+                &widgets_inicio,
+                x - ox,
+                y - oy,
+                (x, y),
+                forcar_folha,
+            );
+        });
+        arrasto.connect_drag_update(move |_, dx, dy| {
+            atualizar_arrasto(&app2, &widgets3, dx, dy);
+            verificar_borda_arrasto(&app2, &widgets3);
+        });
+        arrasto.connect_drag_end(move |_, _, _| {
+            parar_timer_borda(&widgets2);
+            let mut a = app3.borrow_mut();
+            a.guia = None;
+            if let Some(arr) = a.arrasto.take()
+                && arr.mexeu
+                && arr.tipo != TipoArrasto::Folha
+            {
+                a.retrato_pendente = false;
+            }
+            drop(a);
+            widgets2.area.set_cursor_from_name(None);
+            atualizar(&app3, &widgets2);
+        });
+        arrasto.connect_cancel(move |_, _| {
+            parar_timer_borda(&widgets4);
+            let mut a = app4.borrow_mut();
+            a.arrasto = None;
+            a.guia = None;
+            drop(a);
+            widgets4.area.set_cursor_from_name(None);
+        });
+        widgets.area.add_controller(arrasto);
+    }
+    // Tema claro/escuro com o app aberto: ícones acompanham.
+    {
+        let widgets2 = widgets.clone();
+        libadwaita::StyleManager::default().connect_dark_notify(move |_| {
+            icones::atualizar_tema(widgets2.janela.upcast_ref::<gtk4::Widget>());
+        });
+    }
+    // Geometria: redimensionar/maximizar/arrastar a divisória
+    // guarda com debounce leve (nunca a cada pixel).
+    {
+        let app2 = app.clone();
+        let widgets2 = widgets.clone();
+        widgets.janela.connect_default_width_notify(move |_| {
+            agendar_geometria(&app2, &widgets2);
+        });
+        let app2 = app.clone();
+        let widgets2 = widgets.clone();
+        widgets.janela.connect_default_height_notify(move |_| {
+            agendar_geometria(&app2, &widgets2);
+        });
+        let app2 = app.clone();
+        let widgets2 = widgets.clone();
+        widgets.janela.connect_maximized_notify(move |_| {
+            agendar_geometria(&app2, &widgets2);
+        });
+        let app2 = app.clone();
+        let widgets2 = widgets.clone();
+        widgets.divisoria.connect_position_notify(move |_| {
+            agendar_geometria(&app2, &widgets2);
+        });
+    }
+    // Fechar com edição não salva: pergunta antes de perder.
+    {
+        let app = app.clone();
+        let widgets2 = widgets.clone();
+        widgets.janela.connect_close_request(move |_| {
+            guardar_geometria(&app, &widgets2);
+            if app.borrow().alterado {
+                confirmar_saida(&app, &widgets2);
+                gtk4::glib::Propagation::Stop
+            } else {
+                gtk4::glib::Propagation::Proceed
+            }
+        });
+    }
+    {
+        let app = app.clone();
+        let widgets2 = widgets.clone();
+        widgets
+            .rolagem
+            .vadjustment()
+            .connect_value_changed(move |_| acompanhar_rolagem(&app, &widgets2));
+    }
+    // Barra flutuante e editores acompanham a rolagem.
+    for ajuste in [widgets.rolagem.hadjustment(), widgets.rolagem.vadjustment()] {
+        let app2 = app.clone();
+        let widgets2 = widgets.clone();
+        ajuste.connect_value_changed(move |_| {
+            widgets2.area.queue_draw();
+            posicionar_editores(&app2, &widgets2);
+        });
+    }
+    // Ctrl+roda sobre a folha: zoom ancorado no cursor. Sem
+    // Ctrl, a roda rola normal (não intercepta). Só na área da
+    // folha — painel/configurações não dão zoom.
+    {
+        let cursor = Rc::new(Cell::new((0.0f64, 0.0f64)));
+        let movimento = gtk4::EventControllerMotion::new();
+        let cursor2 = cursor.clone();
+        movimento.connect_motion(move |_, x, y| cursor2.set((x, y)));
+        widgets.sobreposicao.add_controller(movimento);
+        let roda = gtk4::EventControllerScroll::new(
+            gtk4::EventControllerScrollFlags::VERTICAL
+                | gtk4::EventControllerScrollFlags::HORIZONTAL,
+        );
+        roda.set_propagation_phase(gtk4::PropagationPhase::Capture);
+        let app = app.clone();
+        let widgets2 = widgets.clone();
+        roda.connect_scroll(move |controle, _dx, dy| {
+            let estado = controle.current_event_state();
+            if !estado.contains(gtk4::gdk::ModifierType::CONTROL_MASK) {
+                // A folha cobre a área de rolagem: roda sem Ctrl
+                // rola o fluxo (Shift = horizontal).
+                if dy != 0.0 || _dx != 0.0 {
+                    let horizontal = estado.contains(gtk4::gdk::ModifierType::SHIFT_MASK);
+                    let ajuste = if horizontal {
+                        widgets2.rolagem.hadjustment()
+                    } else {
+                        widgets2.rolagem.vadjustment()
+                    };
+                    let delta = if dy != 0.0 { dy } else { _dx };
+                    ajuste.set_value((ajuste.value() + delta * 90.0).clamp(
+                        ajuste.lower(),
+                        (ajuste.upper() - ajuste.page_size()).max(ajuste.lower()),
+                    ));
+                    return gtk4::glib::Propagation::Stop;
+                }
+                return gtk4::glib::Propagation::Proceed;
+            }
+            if dy == 0.0 {
+                return gtk4::glib::Propagation::Proceed;
+            }
+            let (cx, cy) = cursor.get();
+            // Ponto (página + pt) sob o cursor, no zoom antigo.
+            let (zoom_antigo, pagina, ponto_x, ponto_y, largura_max) = {
+                let a = app.borrow();
+                if a.documento.is_none() {
+                    return gtk4::glib::Propagation::Proceed;
+                }
+                let (ox, oy) = origem_visual(&app, &widgets2);
+                let pagina = a.pagina_em_y(cy - oy);
+                let (px, py) = a.origem_pagina(pagina);
+                (
+                    a.zoom,
+                    pagina,
+                    (cx - ox - px) / a.zoom,
+                    (cy - oy - py) / a.zoom,
+                    a.largura_maxima(),
+                )
+            };
+            let fator = (-dy * 0.12).exp().clamp(0.5, 2.0);
+            let zoom_novo = definir_zoom(&app, &widgets2, zoom_antigo * fator);
+            let (origem_x, origem_y) = app.borrow().origem_pagina(pagina);
+            // Reancora depois da alocação nova, sem roubar o foco.
+            let widgets3 = widgets2.clone();
+            gtk4::glib::idle_add_local_once(move || {
+                let hadj = widgets3.rolagem.hadjustment();
+                let vadj = widgets3.rolagem.vadjustment();
+                let conteudo_x = largura_max * zoom_novo + MARGEM_FOLHA * 2.0;
+                let centro_x = ((hadj.page_size() - conteudo_x) / 2.0).max(0.0);
+                hadj.set_value((centro_x + origem_x + ponto_x * zoom_novo - cx).clamp(
+                    hadj.lower(),
+                    (hadj.upper() - hadj.page_size()).max(hadj.lower()),
+                ));
+                vadj.set_value((origem_y + ponto_y * zoom_novo - cy).clamp(
+                    vadj.lower(),
+                    (vadj.upper() - vadj.page_size()).max(vadj.lower()),
+                ));
+            });
+            gtk4::glib::Propagation::Stop
+        });
+        widgets.sobreposicao.add_controller(roda);
+    }
+    // Campo de preencher: digitar, Tab, sugestão.
+    {
+        let app_entrada = app.clone();
+        let widgets_entrada = widgets.clone();
+        widgets.entrada.connect_changed(move |entrada| {
+            if widgets_entrada.sincronizando.get() {
+                return;
+            }
+            let app = &app_entrada;
+            let widgets2 = &widgets_entrada;
+            let mut a = app.borrow_mut();
+            if let Selecao::Campo(i) = a.selecao {
+                let texto = entrada.text().to_string();
+                if a.estado.campos.get(i).map(|c| &c.texto) != Some(&texto) {
+                    a.retrato();
+                    if let Some(campo) = a.estado.campos.get_mut(i) {
+                        campo.texto = texto;
+                    }
+                }
+            }
+            drop(a);
+            widgets2.area.queue_draw();
+            mostrar_sugestao(app, widgets2);
+        });
+        let app_teclas = app.clone();
+        let widgets_teclas = widgets.clone();
+        let teclas = gtk4::EventControllerKey::new();
+        teclas.connect_key_pressed(move |_, tecla, _, estado| {
+            let app = &app_teclas;
+            let widgets2 = &widgets_teclas;
+            if tecla == gtk4::gdk::Key::Return || tecla == gtk4::gdk::Key::KP_Enter {
+                proximo_campo(app, widgets2, false);
+                return gtk4::glib::Propagation::Stop;
+            }
+            if tecla == gtk4::gdk::Key::Tab || tecla == gtk4::gdk::Key::ISO_Left_Tab {
+                let voltar = estado.contains(gtk4::gdk::ModifierType::SHIFT_MASK);
+                proximo_campo(app, widgets2, voltar);
+                return gtk4::glib::Propagation::Stop;
+            }
+            gtk4::glib::Propagation::Proceed
+        });
+        widgets.entrada.add_controller(teclas);
+        let app = app.clone();
+        let widgets2 = widgets.clone();
+        widgets.sugestao.connect_clicked(move |_| {
+            let mut a = app.borrow_mut();
+            if let Selecao::Campo(i) = a.selecao
+                && let Some(campo) = a.estado.campos.get(i).cloned()
+                && let Some(valor) = a.config.sugestao(&campo.rotulo).map(|s| s.to_string())
+            {
+                a.retrato();
+                a.estado.campos[i].texto = valor;
+                a.retrato_pendente = false;
+            }
+            drop(a);
+            atualizar(&app, &widgets2);
+            focar_selecao(&app, &widgets2);
+        });
+    }
+    // Bloco de editar: digitar com debounce (Enter só quebra a linha,
+    // que é o comportamento natural do TextView sem respiro extra).
+    {
+        let app = app.clone();
+        let widgets2 = widgets.clone();
+        let pendente: Rc<RefCell<Option<gtk4::glib::SourceId>>> = Rc::new(RefCell::new(None));
+        widgets.texto.buffer().connect_changed(move |buffer| {
+            if widgets2.sincronizando.get() {
+                return;
+            }
+            if let Some(id) = pendente.borrow_mut().take() {
+                id.remove();
+            }
+            let app = app.clone();
+            let widgets2 = widgets2.clone();
+            let buffer = buffer.clone();
+            let pendente2 = pendente.clone();
+            let id =
+                gtk4::glib::timeout_add_local(std::time::Duration::from_millis(120), move || {
+                    *pendente2.borrow_mut() = None;
+                    let (inicio, fim) = buffer.bounds();
+                    let texto = buffer.text(&inicio, &fim, false).to_string();
+                    let mut a = app.borrow_mut();
+                    if let Selecao::Bloco(i) = a.selecao
+                        && a.estado.blocos.get(i).map(|b| &b.texto) != Some(&texto)
+                    {
+                        a.retrato();
+                        if let Some(bloco) = a.estado.blocos.get_mut(i) {
+                            bloco.texto = texto;
+                        }
+                    }
+                    drop(a);
+                    posicionar_editores(&app, &widgets2);
+                    widgets2.area.queue_draw();
+                    gtk4::glib::ControlFlow::Break
+                });
+            *pendente.borrow_mut() = Some(id);
+        });
+    }
+    // Botões.
+    macro_rules! ligar_botao {
+        ($botao:expr_2021, $acao:expr_2021) => {{
+            let app = app.clone();
+            let widgets2 = widgets.clone();
+            $botao.connect_clicked(move |_| {
+                let acao: fn(&Compartilhado, &Tela) = $acao;
+                acao(&app, &widgets2);
+            });
+        }};
+    }
+    ligar_botao!(botoes.abrir, escolher_abrir);
+    {
+        let app2 = app.clone();
+        let widgets2 = widgets.clone();
+        widgets
+            .botao_vazio
+            .connect_clicked(move |_| escolher_abrir(&app2, &widgets2));
+        // Arrastar um PDF pra janela abre ele (com a mesma
+        // confirmação se houver edição não salva).
+        let soltar =
+            gtk4::DropTarget::new(gtk4::gio::File::static_type(), gtk4::gdk::DragAction::COPY);
+        let app = app.clone();
+        let widgets2 = widgets.clone();
+        soltar.connect_drop(move |_, valor, _, _| {
+            if let Ok(arquivo) = valor.get::<gtk4::gio::File>()
+                && let Some(caminho) = arquivo.path()
+            {
+                abrir_com_confirmacao(&app, &widgets2, caminho);
+                return true;
+            }
+            false
+        });
+        widgets.janela.add_controller(soltar);
+    }
+    {
+        let app = app.clone();
+        let widgets2 = widgets.clone();
+        widgets.entrada_pagina.connect_activate(move |entrada| {
+            if let Ok(numero) = entrada.text().trim().parse::<i64>() {
+                ir_para_pagina(&app, &widgets2, numero - 1);
+            }
+            atualizar(&app, &widgets2);
+        });
+    }
+    {
+        let app2 = app.clone();
+        let widgets2 = widgets.clone();
+        widgets.botao_lateral.connect_clicked(move |_| {
+            alternar_lateral(&app2, &widgets2);
+        });
+    }
+    ligar_botao!(botoes.salvar, escolher_salvar);
+    ligar_botao!(botoes.configuracoes, abrir_configuracoes);
+    ligar_botao!(botoes.botao_data, inserir_data);
+    ligar_botao!(botoes.botao_assinatura, inserir_assinatura);
+    ligar_botao!(botoes.botao_imagem, escolher_imagem);
+    ligar_botao!(widgets.desfazer, desfazer);
+    ligar_botao!(widgets.refazer, refazer);
+    for (botao, delta) in [(&botoes.anterior, -1i64), (&botoes.proxima, 1i64)] {
+        let app = app.clone();
+        let widgets2 = widgets.clone();
+        botao.connect_clicked(move |_| mudar_pagina(&app, &widgets2, delta));
+    }
+    for (botao, fator) in [(&botoes.zoom_menos, 0.8f64), (&botoes.zoom_mais, 1.25f64)] {
+        let app = app.clone();
+        let widgets2 = widgets.clone();
+        botao.connect_clicked(move |_| mudar_zoom(&app, &widgets2, fator));
+    }
+    // Atalhos.
+    {
+        let app_solta = app.clone();
+        let widgets_solta = widgets.clone();
+        let app = app.clone();
+        let widgets2 = widgets.clone();
+        let teclas = gtk4::EventControllerKey::new();
+        teclas.connect_key_pressed(move |_, tecla, _, estado| {
+            let ctrl = estado.contains(gtk4::gdk::ModifierType::CONTROL_MASK);
+            let shift = estado.contains(gtk4::gdk::ModifierType::SHIFT_MASK);
+            let tecla = tecla.to_lower();
+            if ctrl {
+                match tecla {
+                    gtk4::gdk::Key::z if shift => refazer(&app, &widgets2),
+                    gtk4::gdk::Key::z => desfazer(&app, &widgets2),
+                    gtk4::gdk::Key::y => refazer(&app, &widgets2),
+                    gtk4::gdk::Key::o => escolher_abrir(&app, &widgets2),
+                    gtk4::gdk::Key::s => escolher_salvar(&app, &widgets2),
+                    gtk4::gdk::Key::plus | gtk4::gdk::Key::equal => {
+                        mudar_zoom(&app, &widgets2, 1.25)
+                    }
+                    gtk4::gdk::Key::minus => mudar_zoom(&app, &widgets2, 0.8),
+                    gtk4::gdk::Key::_0 => {
+                        definir_zoom(&app, &widgets2, 1.0);
+                    }
+                    _ => return gtk4::glib::Propagation::Proceed,
+                }
+                return gtk4::glib::Propagation::Stop;
+            }
+            // Digitando num editor, Delete/PageUp são do texto.
+            let digitando = widgets2.entrada.has_focus() || widgets2.texto.has_focus();
+            if tecla == gtk4::gdk::Key::space && !digitando {
+                app.borrow_mut().espaco = true;
+                widgets2.area.set_cursor_from_name(Some("grab"));
+                return gtk4::glib::Propagation::Stop;
+            }
+            match tecla {
+                gtk4::gdk::Key::F9 => {
+                    alternar_lateral(&app, &widgets2);
+                    gtk4::glib::Propagation::Stop
+                }
+                gtk4::gdk::Key::Return | gtk4::gdk::Key::KP_Enter
+                    if app.borrow().cortando.is_some() =>
+                {
+                    super::super::acoes::confirmar_corte(&app, &widgets2);
+                    gtk4::glib::Propagation::Stop
+                }
+                gtk4::gdk::Key::Escape if app.borrow().cortando.is_some() => {
+                    super::super::acoes::cancelar_corte(&app, &widgets2);
+                    gtk4::glib::Propagation::Stop
+                }
+                gtk4::gdk::Key::Escape => {
+                    flush_editor(&app, &widgets2);
+                    {
+                        let mut a = app.borrow_mut();
+                        a.selecao = Selecao::Nenhuma;
+                        a.selecao_area = None;
+                    }
+                    atualizar(&app, &widgets2);
+                    widgets2.area.grab_focus();
+                    gtk4::glib::Propagation::Stop
+                }
+                gtk4::gdk::Key::Delete if !digitando => {
+                    if app
+                        .borrow()
+                        .selecao_area
+                        .as_ref()
+                        .map(|s| !s.vazia())
+                        .unwrap_or(false)
+                    {
+                        apagar_selecao(&app, &widgets2);
+                    } else {
+                        apagar_imagem(&app, &widgets2);
+                    }
+                    gtk4::glib::Propagation::Stop
+                }
+                gtk4::gdk::Key::Page_Down if !digitando => {
+                    mudar_pagina(&app, &widgets2, 1);
+                    gtk4::glib::Propagation::Stop
+                }
+                gtk4::gdk::Key::Page_Up if !digitando => {
+                    mudar_pagina(&app, &widgets2, -1);
+                    gtk4::glib::Propagation::Stop
+                }
+                _ => gtk4::glib::Propagation::Proceed,
+            }
+        });
+        teclas.connect_key_released(move |_, tecla, _, _| {
+            if tecla.to_lower() == gtk4::gdk::Key::space {
+                app_solta.borrow_mut().espaco = false;
+                widgets_solta.area.set_cursor_from_name(None);
+            }
+        });
+        widgets.janela.add_controller(teclas);
+    }
+}

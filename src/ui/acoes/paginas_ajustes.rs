@@ -1,0 +1,380 @@
+//! Parte de `acoes.rs` quebrada por responsabilidade (módulo pequeno).
+
+#![allow(unused_imports)]
+use super::super::janela::{
+    Compartilhado, Selecao, Tela, atualizar, detectar_pagina, flush_editor, retraduzir, status,
+    status_documento,
+};
+use super::*;
+use bigpdfeditor::cifrado::{ErroCifrado, EscolhaProtecao, ProtecaoAplicada};
+use bigpdfeditor::idioma::{TODOS, preencher};
+use bigpdfeditor::modelo::{alinhar_na_folha as alinhar_na_folha_modelo, *};
+use bigpdfeditor::pdf_copia::{ErroSalvar, OpcoesSalvar};
+use bigpdfeditor::{assinatura, data, pdf_copia};
+use gtk4::prelude::*;
+use std::path::PathBuf;
+
+pub(in super::super) fn deslocar_indices(
+    a: &mut super::super::janela::App,
+    depois_de: usize,
+    delta: i64,
+) {
+    let ajustar = |pagina: &mut usize| {
+        if *pagina > depois_de {
+            *pagina = (*pagina as i64 + delta).max(0) as usize;
+        }
+    };
+    for campo in &mut a.estado.campos {
+        ajustar(&mut campo.pagina);
+    }
+    for caixinha in &mut a.estado.caixinhas {
+        ajustar(&mut caixinha.pagina);
+    }
+    for bloco in &mut a.estado.blocos {
+        ajustar(&mut bloco.pagina);
+    }
+    for imagem in &mut a.estado.imagens {
+        ajustar(&mut imagem.pagina);
+        if let Some(original) = &mut imagem.original {
+            ajustar(&mut original.pagina);
+        }
+    }
+    for original in &mut a.imagens_originais {
+        ajustar(&mut original.pagina);
+    }
+    for caminho in &mut a.caminhos {
+        ajustar(&mut caminho.pagina);
+    }
+    a.paginas_detectadas = a
+        .paginas_detectadas
+        .iter()
+        .map(|p| {
+            if *p > depois_de {
+                (*p as i64 + delta).max(0) as usize
+            } else {
+                *p
+            }
+        })
+        .collect();
+}
+
+pub(in super::super) fn girar_pagina(app: &Compartilhado, widgets: &Tela) {
+    if !permissao_modificar(app, widgets) {
+        return;
+    }
+    flush_editor(app, widgets);
+    let mut a = app.borrow_mut();
+    let pagina = a.pagina;
+    a.registrar();
+    a.garantir_paginas();
+    let Some(doc) = a.estado.paginas.get_mut(pagina) else {
+        return;
+    };
+    let (largura_antiga, altura_antiga) = (doc.largura, doc.altura);
+    doc.rotacao = ((doc.rotacao + 90) % 360 + 360) % 360;
+    std::mem::swap(&mut doc.largura, &mut doc.altura);
+    // Edição/preenchimento já feitos acompanham o giro.
+    let girar = |area: Retangulo| girar_retangulo(area, largura_antiga, altura_antiga, 90);
+    for campo in a.estado.campos.iter_mut().filter(|c| c.pagina == pagina) {
+        campo.area = girar(campo.area);
+    }
+    for caixinha in a.estado.caixinhas.iter_mut().filter(|c| c.pagina == pagina) {
+        caixinha.area = girar(caixinha.area);
+    }
+    for bloco in a.estado.blocos.iter_mut().filter(|b| b.pagina == pagina) {
+        bloco.area = girar(bloco.area);
+    }
+    for imagem in a.estado.imagens.iter_mut().filter(|i| i.pagina == pagina) {
+        imagem.area = girar(imagem.area);
+        imagem.cobrir_original = imagem.cobrir_original.map(girar);
+        if let Some(original) = &mut imagem.original {
+            original.area = girar(original.area);
+        }
+        imagem.rotacao = ((imagem.rotacao + 90) % 360 + 360) % 360;
+    }
+    for original in a
+        .imagens_originais
+        .iter_mut()
+        .filter(|o| o.pagina == pagina)
+    {
+        original.area = girar(original.area);
+    }
+    for caminho in a.caminhos.iter_mut().filter(|c| c.pagina == pagina) {
+        caminho.area = girar(caminho.area);
+        for faixa in &mut caminho.faixas {
+            *faixa = girar(*faixa);
+        }
+    }
+    a.selecao = Selecao::Nenhuma;
+    a.normalizar_paginas();
+    a.cache.clear();
+    a.cache_ordem.clear();
+    drop(a);
+    atualizar(app, widgets);
+    status_documento(app, widgets);
+}
+
+pub(in super::super) fn inserir_pagina_branco(app: &Compartilhado, widgets: &Tela) {
+    if !permissao_modificar(app, widgets) {
+        return;
+    }
+    flush_editor(app, widgets);
+    let mut a = app.borrow_mut();
+    let pagina = a.pagina;
+    let (largura, altura) = a.tamanho_pagina();
+    a.registrar();
+    a.garantir_paginas();
+    deslocar_indices(&mut a, pagina, 1);
+    a.estado
+        .paginas
+        .insert(pagina + 1, PaginaDoc::em_branco(largura, altura));
+    a.pagina = pagina + 1;
+    a.selecao = Selecao::Nenhuma;
+    a.paginas_detectadas.insert(pagina + 1);
+    // Sem sincronizar, `tamanhos` continuava com o total
+    // antigo: a página nova existia no estado mas a folha
+    // contínua e o indicador nunca a mostravam ("não faz nada").
+    a.sincronizar_paginas();
+    a.pagina = pagina + 1;
+    a.cache.clear();
+    a.cache_ordem.clear();
+    drop(a);
+    atualizar(app, widgets);
+    super::super::janela::ir_para_pagina(app, widgets, (pagina + 1) as i64);
+    status_documento(app, widgets);
+}
+
+pub(in super::super) fn apagar_pagina(app: &Compartilhado, widgets: &Tela) {
+    if !permissao_modificar(app, widgets) {
+        return;
+    }
+    flush_editor(app, widgets);
+    let (total, pagina, tem_edicao, textos) = {
+        let a = app.borrow();
+        let pagina = a.pagina;
+        let tem_edicao = a
+            .estado
+            .campos
+            .iter()
+            .any(|c| c.pagina == pagina && !c.texto.is_empty())
+            || a.estado
+                .caixinhas
+                .iter()
+                .any(|c| c.pagina == pagina && c.marcada)
+            || a.estado
+                .blocos
+                .iter()
+                .any(|b| b.pagina == pagina && b.foi_editado())
+            || a.estado.imagens.iter().any(|i| i.pagina == pagina);
+        (a.total_paginas(), pagina, tem_edicao, a.textos())
+    };
+    if total <= 1 {
+        status(widgets, textos.ultima_pagina);
+        return;
+    }
+    let apagar = {
+        let app = app.clone();
+        let widgets = widgets.clone();
+        move || apagar_pagina_agora(&app, &widgets, pagina)
+    };
+    if tem_edicao {
+        super::super::dialogos::confirmar(
+            widgets,
+            textos.apagar_pagina_titulo,
+            textos.apagar_pagina_texto,
+            textos.apagar_pagina,
+            textos.cancelar,
+            apagar,
+        );
+    } else {
+        apagar();
+    }
+}
+
+pub(in super::super) fn apagar_pagina_agora(app: &Compartilhado, widgets: &Tela, pagina: usize) {
+    let mut a = app.borrow_mut();
+    if a.total_paginas() <= 1 || pagina >= a.total_paginas() {
+        return;
+    }
+    a.registrar();
+    a.garantir_paginas();
+    a.estado.campos.retain(|c| c.pagina != pagina);
+    a.estado.caixinhas.retain(|c| c.pagina != pagina);
+    a.estado.blocos.retain(|b| b.pagina != pagina);
+    a.estado.imagens.retain(|i| i.pagina != pagina);
+    a.imagens_originais.retain(|o| o.pagina != pagina);
+    a.caminhos.retain(|c| c.pagina != pagina);
+    a.paginas_detectadas.remove(&pagina);
+    a.estado.paginas.remove(pagina);
+    deslocar_indices(&mut a, pagina, -1);
+    a.pagina = pagina.min(a.estado.paginas.len().saturating_sub(1));
+    a.selecao = Selecao::Nenhuma;
+    a.normalizar_paginas();
+    a.cache.clear();
+    a.cache_ordem.clear();
+    a.superficies_imagem.clear();
+    drop(a);
+    detectar_pagina(app, Some(widgets), false);
+    atualizar(app, widgets);
+    status_documento(app, widgets);
+}
+
+// ---------------------------------------------------------------------
+// Ajustes, corte, sombra e posição da imagem
+// ---------------------------------------------------------------------
+
+pub(in super::super) fn preparar_ajuste(a: &mut super::super::janela::App, i: usize) {
+    // Original sem pixels: materializa pelo recorte da página
+    // pra ajustar/cortar; na cópia vira objeto novo sem perda
+    // (Flate), no lugar do original.
+    if a.estado.imagens[i].rgba.is_empty() && a.estado.imagens[i].original.is_some() {
+        let pagina = a.estado.imagens[i].pagina;
+        let area = a.estado.imagens[i].area;
+        if let Some(previa) = super::super::clique::recortar_imagem_original(a, pagina, area, area)
+        {
+            a.estado.imagens[i].largura_px = previa.largura_px;
+            a.estado.imagens[i].altura_px = previa.altura_px;
+            a.estado.imagens[i].rgba = previa.rgba;
+            a.estado.imagens[i].substituir = true;
+        }
+    }
+    a.superficies_imagem.remove(&i);
+}
+
+pub(in super::super) fn ajustar_imagem(app: &Compartilhado, widgets: &Tela, tipo: u8, valor: f64) {
+    if !permissao_modificar(app, widgets) {
+        return;
+    }
+    let mut a = app.borrow_mut();
+    a.retrato_publico();
+    let Some(i) = imagem_selecionada(&mut a) else {
+        return;
+    };
+    preparar_ajuste(&mut a, i);
+    let imagem = &mut a.estado.imagens[i];
+    match tipo {
+        0 => imagem.brilho = valor.clamp(-1.0, 1.0),
+        1 => imagem.contraste = valor.clamp(-1.0, 1.0),
+        2 => imagem.saturacao = valor.clamp(0.0, 2.0),
+        3 => imagem.transparencia = valor.clamp(0.0, 1.0),
+        _ => imagem.sombra = valor.clamp(0.0, 1.0),
+    }
+    drop(a);
+    atualizar(app, widgets);
+}
+
+pub(in super::super) fn preto_branco_imagem(app: &Compartilhado, widgets: &Tela, ligado: bool) {
+    if !permissao_modificar(app, widgets) {
+        return;
+    }
+    let mut a = app.borrow_mut();
+    a.registrar();
+    let Some(i) = imagem_selecionada(&mut a) else {
+        return;
+    };
+    preparar_ajuste(&mut a, i);
+    a.estado.imagens[i].preto_branco = ligado;
+    drop(a);
+    atualizar(app, widgets);
+}
+
+pub(in super::super) fn voltar_original_imagem(app: &Compartilhado, widgets: &Tela) {
+    if !permissao_modificar(app, widgets) {
+        return;
+    }
+    let mut a = app.borrow_mut();
+    a.registrar();
+    let Some(i) = imagem_selecionada(&mut a) else {
+        return;
+    };
+    let imagem = &mut a.estado.imagens[i];
+    imagem.brilho = 0.0;
+    imagem.contraste = 0.0;
+    imagem.saturacao = 1.0;
+    imagem.preto_branco = false;
+    imagem.transparencia = 0.0;
+    imagem.sombra = 0.0;
+    imagem.corte = None;
+    a.superficies_imagem.remove(&i);
+    drop(a);
+    atualizar(app, widgets);
+}
+
+pub(in super::super) fn iniciar_corte(app: &Compartilhado, widgets: &Tela) {
+    if !permissao_modificar(app, widgets) {
+        return;
+    }
+    let mut a = app.borrow_mut();
+    let Some(i) = imagem_selecionada(&mut a) else {
+        return;
+    };
+    preparar_ajuste(&mut a, i);
+    let area = a.estado.imagens[i].area;
+    a.cortando = Some(Retangulo::new(
+        area.x + area.largura * 0.05,
+        area.y + area.altura * 0.05,
+        area.largura * 0.9,
+        area.altura * 0.9,
+    ));
+    drop(a);
+    atualizar(app, widgets);
+}
+
+pub(in super::super) fn confirmar_corte(app: &Compartilhado, widgets: &Tela) {
+    let mut a = app.borrow_mut();
+    let Some(corte_area) = a.cortando.take() else {
+        return;
+    };
+    let Some(i) = imagem_selecionada(&mut a) else {
+        return;
+    };
+    a.registrar();
+    let area = a.estado.imagens[i].area;
+    // Corte relativo compõe com corte anterior.
+    let anterior = a.estado.imagens[i]
+        .corte
+        .unwrap_or(Retangulo::new(0.0, 0.0, 1.0, 1.0));
+    let rel_x = ((corte_area.x - area.x) / area.largura).clamp(0.0, 1.0);
+    let rel_y = ((corte_area.y - area.y) / area.altura).clamp(0.0, 1.0);
+    let rel_l = (corte_area.largura / area.largura).clamp(0.01, 1.0);
+    let rel_a = (corte_area.altura / area.altura).clamp(0.01, 1.0);
+    a.estado.imagens[i].corte = Some(Retangulo::new(
+        anterior.x + rel_x * anterior.largura,
+        anterior.y + rel_y * anterior.altura,
+        rel_l * anterior.largura,
+        rel_a * anterior.altura,
+    ));
+    a.estado.imagens[i].area = corte_area;
+    a.superficies_imagem.remove(&i);
+    drop(a);
+    atualizar(app, widgets);
+}
+
+pub(in super::super) fn cancelar_corte(app: &Compartilhado, widgets: &Tela) {
+    app.borrow_mut().cortando = None;
+    atualizar(app, widgets);
+}
+
+pub(in super::super) fn posicao_imagem_cm(app: &Compartilhado, widgets: &Tela, x: bool, cm: f64) {
+    if !permissao_modificar(app, widgets) {
+        return;
+    }
+    let mut a = app.borrow_mut();
+    a.retrato_publico();
+    let Some(i) = imagem_selecionada(&mut a) else {
+        return;
+    };
+    let (largura_pag, altura_pag) = a
+        .tamanhos
+        .get(a.estado.imagens[i].pagina)
+        .copied()
+        .unwrap_or((595.0, 842.0));
+    let imagem = &mut a.estado.imagens[i];
+    if x {
+        imagem.area.x = (cm * 72.0 / 2.54).clamp(0.0, (largura_pag - imagem.area.largura).max(0.0));
+    } else {
+        imagem.area.y = (cm * 72.0 / 2.54).clamp(0.0, (altura_pag - imagem.area.altura).max(0.0));
+    }
+    drop(a);
+    atualizar(app, widgets);
+}

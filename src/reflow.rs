@@ -57,19 +57,30 @@ fn fonte_do_estilo(
 ) -> Option<std::sync::Arc<crate::fonte_sistema::FonteSistema>> {
     use std::collections::HashMap;
     use std::sync::{Mutex, OnceLock};
-    type Cache =
-        HashMap<(u8, bool, bool), Option<std::sync::Arc<crate::fonte_sistema::FonteSistema>>>;
+    type Cache = HashMap<
+        (u8, Option<String>, bool, bool),
+        Option<std::sync::Arc<crate::fonte_sistema::FonteSistema>>,
+    >;
     static CACHE: OnceLock<Mutex<Cache>> = OnceLock::new();
-    let chave = (formato.familia as u8, formato.negrito, formato.italico);
+    let chave = (
+        formato.familia as u8,
+        formato.nome_fonte.clone(),
+        formato.negrito,
+        formato.italico,
+    );
     let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
-    if let Ok(guardado) = cache.lock() {
-        if let Some(fonte) = guardado.get(&chave) {
-            return fonte.clone();
-        }
+    if let Ok(guardado) = cache.lock()
+        && let Some(fonte) = guardado.get(&chave)
+    {
+        return fonte.clone();
     }
-    let fonte =
-        crate::fonte_sistema::localizar_sistema(formato.familia, formato.negrito, formato.italico)
-            .map(std::sync::Arc::new);
+    let fonte = crate::fonte_sistema::localizar_formatacao(
+        formato.familia,
+        formato.nome_fonte.as_deref(),
+        formato.negrito,
+        formato.italico,
+    )
+    .map(std::sync::Arc::new);
     if let Ok(mut guardado) = cache.lock() {
         guardado.insert(chave, fonte.clone());
     }
@@ -81,26 +92,28 @@ fn fonte_do_estilo(
 fn largura_moldada_cache(texto: &str, formato: &Formatacao) -> Option<f64> {
     use std::collections::HashMap;
     use std::sync::{Mutex, OnceLock};
-    type CacheMoldada = Mutex<HashMap<(u8, bool, bool, String), Option<f64>>>;
+    type CacheMoldada = Mutex<HashMap<(u8, Option<String>, bool, bool, String), Option<f64>>>;
     static CACHE: OnceLock<CacheMoldada> = OnceLock::new();
     if texto.chars().count() > 512 {
         return None;
     }
     let chave = (
         formato.familia as u8,
+        formato.nome_fonte.clone(),
         formato.negrito,
         formato.italico,
         texto.to_string(),
     );
     let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
-    if let Ok(guardado) = cache.lock() {
-        if let Some(largura) = guardado.get(&chave) {
-            return *largura;
-        }
+    if let Ok(guardado) = cache.lock()
+        && let Some(largura) = guardado.get(&chave)
+    {
+        return *largura;
     }
     let largura = crate::texto_mundial::largura_moldada(
         texto,
         formato.familia,
+        formato.nome_fonte.as_deref(),
         formato.negrito,
         formato.italico,
     );
@@ -189,7 +202,7 @@ pub fn quebrar_medido(
     medir: &dyn Fn(&str) -> f64,
 ) -> Vec<String> {
     // Sem recuo: a quebra simples é a do parágrafo com recuo zero.
-    let mut formato = *formato;
+    let mut formato = formato.clone();
     formato.recuo_primeira_linha = 0.0;
     quebrar_interno(texto, largura, &formato, medir)
         .into_iter()

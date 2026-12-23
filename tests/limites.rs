@@ -163,7 +163,7 @@ fn fonte_original_embutida_e_reutilizada() {
         area: Retangulo::new(56.0, 128.0, 483.0, 40.0),
         texto_original: "Declaração com fonte embutida e acentuação: coração, açúcar,".into(),
         texto: "Declaração refeita com coração, açúcar, informações, serviço e ação.".into(),
-        formato,
+        formato: formato.clone(),
         formato_original: formato,
         fonte_original: None,
         fonte_recurso: None,
@@ -204,7 +204,7 @@ fn fonte_do_sistema_e_embutida_quando_precisa() {
         area: Retangulo::new(56.0, 398.0, 483.0, 48.0),
         texto_original: "Declaro que as informações prestadas nesta ficha são verdadeiras".into(),
         texto: "Declaro, com coração e açúcar, que as informações são verdadeiras.".into(),
-        formato,
+        formato: formato.clone(),
         formato_original: formato,
         fonte_original: None,
         fonte_recurso: None,
@@ -247,19 +247,18 @@ fn decodificar_texto_cid(caminho: &PathBuf) -> String {
         std::collections::HashMap::new();
     for (nome, objeto) in fontes.iter() {
         let dict = conteudo::dicionario(&doc, objeto);
-        if let Ok(tounicode) = dict.get(b"ToUnicode") {
-            if let Ok(fluxo) = conteudo::resolver(&doc, tounicode).as_stream() {
-                if let Ok(bytes) = fluxo.decompressed_content() {
-                    let mapa = fonte::ler_tounicode(&String::from_utf8_lossy(&bytes));
-                    mapas.insert(
-                        String::from_utf8_lossy(nome).to_string(),
-                        mapa.into_iter().map(|(c, codigo)| (codigo, c)).collect(),
-                    );
-                }
-            }
+        if let Ok(tounicode) = dict.get(b"ToUnicode")
+            && let Ok(fluxo) = conteudo::resolver(&doc, tounicode).as_stream()
+            && let Ok(bytes) = fluxo.decompressed_content()
+        {
+            let mapa = fonte::ler_tounicode(&String::from_utf8_lossy(&bytes));
+            mapas.insert(
+                String::from_utf8_lossy(nome).to_string(),
+                mapa.into_iter().map(|(c, codigo)| (codigo, c)).collect(),
+            );
         }
     }
-    let bytes = doc.get_page_content(pagina_id).unwrap();
+    let bytes = doc.get_page_content(pagina_id);
     let conteudo = lopdf::content::Content::decode(&bytes).unwrap();
     let mut saida = String::new();
     let mut fonte_atual = String::new();

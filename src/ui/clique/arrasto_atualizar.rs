@@ -1,0 +1,457 @@
+//! Parte de `clique.rs` quebrada por responsabilidade (módulo pequeno).
+
+#![allow(unused_imports)]
+use super::super::janela::{
+    App, Arrasto, Compartilhado, Selecao, Tela, atualizar, focar_selecao, status,
+};
+use super::super::tela::{
+    deslocamento_em, deslocamentos_blocos, girar_superficie, renderizar_pagina,
+};
+use super::*;
+use bigpdfeditor::modelo::*;
+use bigpdfeditor::reflow;
+use gtk4::prelude::*;
+
+pub(in super::super) fn atualizar_arrasto(
+    app: &Compartilhado,
+    widgets: &Tela,
+    dx_tela: f64,
+    dy_tela: f64,
+) {
+    let mut a = app.borrow_mut();
+    let Some(arrasto) = a.arrasto.as_ref().map(|x| {
+        (
+            x.tipo,
+            x.area_inicial,
+            x.redimensionando,
+            x.alca,
+            x.mexeu,
+            x.pagina_inicial,
+            x.desloc_inicial,
+            x.rolagem_inicial,
+            x.extra_rolagem,
+            x.mover_inicial.clone(),
+        )
+    }) else {
+        return;
+    };
+    let (
+        tipo,
+        inicial,
+        redimensionando,
+        alca,
+        mexeu,
+        pagina_inicial,
+        desloc_inicial,
+        rolagem_inicial,
+        extra,
+        mover_inicial,
+    ) = arrasto;
+    if let Some(arr) = &mut a.arrasto {
+        arr.ultimo = (dx_tela, dy_tela);
+    }
+    // Limiar pequeno: clicar abre, arrastar move/rola.
+    if dx_tela.abs() < 4.0 && dy_tela.abs() < 4.0 && !mexeu {
+        return;
+    }
+    // Deslocamento total em px, incluindo o que a rolagem
+    // automática andou: o item fica grudado no cursor.
+    let (dx_px, dy_px) = (dx_tela + extra.0, dy_tela + extra.1);
+    if tipo == super::super::janela::TipoArrasto::Folha {
+        if let Some(arr) = &mut a.arrasto {
+            arr.mexeu = true;
+        }
+        let hadj = widgets.rolagem.hadjustment();
+        let vadj = widgets.rolagem.vadjustment();
+        hadj.set_value((rolagem_inicial.0 - dx_tela + extra.0).clamp(
+            hadj.lower(),
+            (hadj.upper() - hadj.page_size()).max(hadj.lower()),
+        ));
+        vadj.set_value((rolagem_inicial.1 - dy_tela + extra.1).clamp(
+            vadj.lower(),
+            (vadj.upper() - vadj.page_size()).max(vadj.lower()),
+        ));
+        drop(a);
+        widgets.area.set_cursor_from_name(Some("grabbing"));
+        return;
+    }
+    let (dx, dy) = (dx_px / a.zoom, dy_px / a.zoom);
+    if tipo == super::super::janela::TipoArrasto::SelecaoArea {
+        if let Some(arr) = &mut a.arrasto {
+            arr.mexeu = true;
+        }
+        let ret = Retangulo::new(
+            inicial.x.min(inicial.x + dx),
+            inicial.y.min(inicial.y + dy),
+            dx.abs(),
+            dy.abs(),
+        );
+        a.selecao_area = Some(itens_no_retangulo(&a, pagina_inicial, ret));
+        drop(a);
+        widgets.area.queue_draw();
+        return;
+    }
+    let (largura_pag, altura_pag) = a
+        .tamanhos
+        .get(pagina_inicial)
+        .copied()
+        .unwrap_or((595.0, 842.0));
+    if !mexeu {
+        a.registrar();
+        if let Some(arr) = &mut a.arrasto {
+            arr.mexeu = true;
+        }
+    }
+    match tipo {
+        super::super::janela::TipoArrasto::Bloco(i) => {
+            let mut nova = Retangulo::new(
+                (inicial.x + dx).clamp(0.0, (largura_pag - inicial.largura).max(0.0)),
+                inicial.y + dy,
+                inicial.largura,
+                inicial.altura,
+            );
+            let (x, y) = encaixar(&mut a, pagina_inicial, nova);
+            nova.x = x;
+            nova.y = y;
+            if let Some(bloco) = a.estado.blocos.get_mut(i) {
+                bloco.deslocamento = (
+                    desloc_inicial.0 + (nova.x - inicial.x),
+                    desloc_inicial.1 + (nova.y - inicial.y),
+                );
+            }
+            a.pagina = pagina_inicial;
+            drop(a);
+            atualizar(app, widgets);
+        }
+        super::super::janela::TipoArrasto::Campo(i) => {
+            let mut nova = Retangulo::new(
+                (inicial.x + dx).clamp(0.0, (largura_pag - inicial.largura).max(0.0)),
+                inicial.y + dy,
+                inicial.largura,
+                inicial.altura,
+            );
+            let (x, y) = encaixar(&mut a, pagina_inicial, nova);
+            nova.x = x;
+            nova.y = y;
+            if let Some(campo) = a.estado.campos.get_mut(i) {
+                campo.deslocamento = (
+                    desloc_inicial.0 + (nova.x - inicial.x),
+                    desloc_inicial.1 + (nova.y - inicial.y),
+                );
+            }
+            a.pagina = pagina_inicial;
+            drop(a);
+            atualizar(app, widgets);
+        }
+        super::super::janela::TipoArrasto::Imagem => {
+            let nova = if redimensionando {
+                let (dir_x, dir_y) = alca;
+                let mut x = inicial.x;
+                let mut y = inicial.y;
+                let mut largura = inicial.largura;
+                let mut altura = inicial.altura;
+                if dir_x == 1 {
+                    largura = (inicial.largura + dx).max(16.0);
+                } else if dir_x == -1 {
+                    largura = (inicial.largura - dx).max(16.0);
+                    x = inicial.direita() - largura;
+                }
+                if dir_y == 1 {
+                    altura = (inicial.altura + dy).max(8.0);
+                } else if dir_y == -1 {
+                    altura = (inicial.altura - dy).max(8.0);
+                    y = inicial.baixo() - altura;
+                }
+                if a.manter_proporcao && inicial.altura > 0.0 {
+                    let proporcao = inicial.largura / inicial.altura;
+                    if dir_x != 0 {
+                        altura = (largura / proporcao).max(8.0);
+                        if dir_y == -1 {
+                            y = inicial.baixo() - altura;
+                        }
+                    } else if dir_y != 0 {
+                        largura = (altura * proporcao).max(16.0);
+                    }
+                }
+                x = x.clamp(0.0, (largura_pag - largura).max(0.0));
+                y = y.clamp(0.0, (altura_pag - altura).max(0.0));
+                Retangulo::new(x, y, largura.min(largura_pag), altura.min(altura_pag))
+            } else {
+                // Mover: pode atravessar pra página seguinte/
+                // anterior na rolagem contínua.
+                let y_visual = inicial.y + deslocamento_em(&a, pagina_inicial, inicial.y) + dy;
+                let origem = a.origem_pagina(pagina_inicial);
+                let y_conteudo = origem.1 + y_visual * a.zoom;
+                let pagina_alvo = a.pagina_em_y(y_conteudo);
+                let origem_alvo = a.origem_pagina(pagina_alvo);
+                let y_alvo = (y_conteudo - origem_alvo.1) / a.zoom;
+                let (larg_alvo, alt_alvo) = a
+                    .tamanhos
+                    .get(pagina_alvo)
+                    .copied()
+                    .unwrap_or((595.0, 842.0));
+                let mut nova = Retangulo::new(
+                    (inicial.x + dx).clamp(0.0, (larg_alvo - inicial.largura).max(0.0)),
+                    y_alvo.clamp(0.0, (alt_alvo - inicial.altura).max(0.0)),
+                    inicial.largura,
+                    inicial.altura,
+                );
+                let (x, y) = encaixar(&mut a, pagina_alvo, nova);
+                nova.x = x;
+                nova.y = y;
+                a.pagina = pagina_alvo;
+                nova
+            };
+            if a.cortando.is_some() && redimensionando {
+                a.cortando = Some(nova);
+                drop(a);
+                widgets.area.queue_draw();
+                return;
+            }
+            let pagina_alvo = a.pagina;
+            match a.selecao {
+                Selecao::Imagem(i) => {
+                    if let Some(imagem) = a.estado.imagens.get_mut(i) {
+                        imagem.area = nova;
+                        imagem.pagina = pagina_alvo;
+                    }
+                }
+                Selecao::ImagemOriginal(i) => {
+                    if let Some(original) = a.imagens_originais.get(i).cloned() {
+                        let previa =
+                            recortar_imagem_original(&a, pagina_inicial, original.area, nova);
+                        let imagem = match previa {
+                            Some(mut previa) => {
+                                previa.pagina = pagina_alvo;
+                                previa.original = if original.recurso.is_empty() {
+                                    None
+                                } else {
+                                    Some(original.clone())
+                                };
+                                previa
+                            }
+                            None => Imagem {
+                                pagina: pagina_alvo,
+                                area: nova,
+                                largura_px: 0,
+                                altura_px: 0,
+                                rgba: std::sync::Arc::from([] as [u8; 0]),
+                                original: Some(original.clone()),
+                                cobrir_original: Some(original.area),
+                                substituir: false,
+                                apagada: false,
+                                rotacao: 0,
+                                brilho: 0.0,
+                                contraste: 0.0,
+                                saturacao: 1.0,
+                                preto_branco: false,
+                                transparencia: 0.0,
+                                corte: None,
+                                sombra: 0.0,
+                            },
+                        };
+                        a.estado.imagens.push(imagem);
+                        a.selecao = Selecao::Imagem(a.estado.imagens.len() - 1);
+                    }
+                }
+                _ => {}
+            }
+            drop(a);
+            widgets.area.queue_draw();
+        }
+        super::super::janela::TipoArrasto::Margem(qual) => {
+            let delta = if qual <= 1 { dy } else { dx };
+            let novo = margem_arrastada(
+                a.estado.margens,
+                (largura_pag, altura_pag),
+                qual,
+                desloc_inicial.0,
+                delta,
+            );
+            match qual {
+                0 => a.estado.margens.cima = novo,
+                1 => a.estado.margens.baixo = novo,
+                2 => a.estado.margens.esquerda = novo,
+                _ => a.estado.margens.direita = novo,
+            }
+            // Refluxo igual ao campo em cm da lateral.
+            let margens = a.estado.margens;
+            let tamanhos = a.tamanhos.clone();
+            for bloco in a.estado.blocos.iter_mut().filter(|b| b.foi_editado()) {
+                if let Some(pag) = tamanhos.get(bloco.pagina) {
+                    let util = (pag.0 - margens.esquerda - margens.direita).max(72.0);
+                    if bloco.area.largura > util {
+                        bloco.area.largura = util;
+                    }
+                }
+            }
+            drop(a);
+            atualizar(app, widgets);
+        }
+        super::super::janela::TipoArrasto::MoverSelecao => {
+            let mut nova = Retangulo::new(
+                (inicial.x + dx).clamp(0.0, (largura_pag - inicial.largura).max(0.0)),
+                (inicial.y + dy).clamp(0.0, (altura_pag - inicial.altura).max(0.0)),
+                inicial.largura,
+                inicial.altura,
+            );
+            let (x, y) = encaixar(&mut a, pagina_inicial, nova);
+            nova.x = x;
+            nova.y = y;
+            let (ddx, ddy) = (nova.x - inicial.x, nova.y - inicial.y);
+            for (tipo_item, i, ix, iy) in &mover_inicial {
+                match tipo_item {
+                    0 => {
+                        if let Some(b) = a.estado.blocos.get_mut(*i) {
+                            b.deslocamento = (ix + ddx, iy + ddy);
+                        }
+                    }
+                    1 => {
+                        if let Some(c) = a.estado.campos.get_mut(*i) {
+                            c.deslocamento = (ix + ddx, iy + ddy);
+                        }
+                    }
+                    _ => {
+                        if let Some(img) = a.estado.imagens.get_mut(*i) {
+                            img.area.x = ix + ddx;
+                            img.area.y = iy + ddy;
+                        }
+                    }
+                }
+            }
+            if let Some(sel) = &mut a.selecao_area {
+                sel.retangulo = nova;
+            }
+            drop(a);
+            atualizar(app, widgets);
+        }
+        super::super::janela::TipoArrasto::SelecaoArea => unreachable!(),
+        super::super::janela::TipoArrasto::Folha => unreachable!(),
+    }
+}
+
+/// Recorta a região da imagem original da página renderizada em
+/// alta resolução, pra poder mover/redimensionar/substituir.
+pub(in super::super) fn recortar_imagem_original(
+    a: &App,
+    pagina: usize,
+    area_original: Retangulo,
+    nova_area: Retangulo,
+) -> Option<Imagem> {
+    let documento = a.documento.as_ref()?;
+    let zoom = 2.0;
+    // Página final pode estar girada/inserida: renderiza a
+    // original e gira igual à folha.
+    let (origem, rotacao) = match a.estado.paginas.get(pagina) {
+        Some(doc) => (doc.origem?, doc.rotacao),
+        None => (pagina, 0),
+    };
+    let mut superficie = girar_superficie(renderizar_pagina(documento, origem, zoom)?, rotacao);
+    let (x0, y0) = (
+        (area_original.x * zoom) as i32,
+        (area_original.y * zoom) as i32,
+    );
+    let (largura, altura) = (
+        (area_original.largura * zoom) as i32,
+        (area_original.altura * zoom) as i32,
+    );
+    if largura <= 0 || altura <= 0 {
+        return None;
+    }
+    let passo = superficie.stride();
+    let dados = superficie.data().ok()?;
+    let mut rgba = Vec::with_capacity((largura * altura * 4) as usize);
+    for y in 0..altura {
+        for x in 0..largura {
+            let origem = ((y0 + y) * passo + (x0 + x) * 4) as usize;
+            if origem + 3 < dados.len() {
+                // BGRA pré-multiplicado -> RGBA.
+                rgba.extend_from_slice(&[dados[origem + 2], dados[origem + 1], dados[origem], 255]);
+            } else {
+                rgba.extend_from_slice(&[255, 255, 255, 255]);
+            }
+        }
+    }
+    Some(Imagem {
+        pagina,
+        area: nova_area,
+        largura_px: largura as u32,
+        altura_px: altura as u32,
+        rgba: rgba.into(),
+        original: None,
+        cobrir_original: Some(area_original),
+        substituir: false,
+        apagada: false,
+        rotacao: 0,
+        brilho: 0.0,
+        contraste: 0.0,
+        saturacao: 1.0,
+        preto_branco: false,
+        transparencia: 0.0,
+        corte: None,
+        sombra: 0.0,
+    })
+}
+
+#[cfg(test)]
+mod testes_clique {
+    use super::{AlvoClique, alvo_clique};
+
+    #[test]
+    pub(in super::super) fn margem_so_pega_no_traco_e_arrasta_em_cm() {
+        let margens = bigpdfeditor::modelo::Margens::default();
+        let pagina = (595.0, 842.0);
+        assert_eq!(
+            super::margem_sob_cursor(margens, pagina, margens.esquerda, 400.0, 5.0),
+            Some(2)
+        );
+        assert_eq!(
+            super::margem_sob_cursor(margens, pagina, 300.0, 400.0, 5.0),
+            None
+        );
+        // Arrastar esquerda +28,35pt = +1cm.
+        let novo = super::margem_arrastada(margens, pagina, 2, margens.esquerda, 72.0 / 2.54);
+        assert!((novo * 2.54 / 72.0 - 3.0).abs() < 0.01);
+        // Direita arrastando pra esquerda aumenta a margem.
+        let novo = super::margem_arrastada(margens, pagina, 3, margens.direita, -72.0 / 2.54);
+        assert!((novo * 2.54 / 72.0 - 3.0).abs() < 0.01);
+    }
+
+    #[test]
+    pub(in super::super) fn rolagem_na_borda_acelera_e_fora_para() {
+        assert_eq!(super::velocidade_rolagem(100.0), 0.0);
+        assert!(super::velocidade_rolagem(50.0) > 0.0);
+        assert!(super::velocidade_rolagem(0.0) > super::velocidade_rolagem(50.0));
+        assert!(super::velocidade_rolagem(0.0) <= 18.0);
+    }
+
+    #[test]
+    pub(in super::super) fn branco_nao_abre_nada() {
+        // Clique em área em branco: nenhum alvo, nenhum editor.
+        assert_eq!(alvo_clique(None, None, None, None, None), AlvoClique::Nada);
+    }
+
+    #[test]
+    pub(in super::super) fn preencher_e_reescrever_nao_misturam() {
+        // Só campo: preencher. Só parágrafo: reescrever.
+        assert_eq!(
+            alvo_clique(None, None, Some(2), None, None),
+            AlvoClique::Campo(2)
+        );
+        assert_eq!(
+            alvo_clique(None, None, None, None, Some(3)),
+            AlvoClique::Paragrafo(3)
+        );
+        // Sobreposição de verdade no desenho: campo ganha (uso
+        // pesado), e abre um só — nunca os dois.
+        assert_eq!(
+            alvo_clique(None, None, Some(2), None, Some(3)),
+            AlvoClique::Campo(2)
+        );
+        // Caixinha ganha do campo/parágrafo embaixo dela.
+        assert_eq!(
+            alvo_clique(None, Some(1), Some(2), None, Some(3)),
+            AlvoClique::Caixinha(1)
+        );
+    }
+}

@@ -723,3 +723,45 @@ msgstr "Gauche"
 #. campo: lado_direito
 msgid "Right"
 msgstr "Droite"
+
+msgid "Geometry"
+msgstr "Géométrie"
+
+msgid "Effects"
+msgstr "Effets"
+
+msgid "Paragraph"
+msgstr "Paragraphe"
+
+msgid "Position"
+msgstr "Position"
+
+msgid "Page"
+msgstr "Page"
+
+msgid "Copy text"
+msgstr "Copier le texte"
+
+msgid "Paste"
+msgstr "Coller"
+
+msgid "Move (drag)"
+msgstr "Déplacer (glisser)"
+
+msgid "Delete edited text"
+msgstr "Supprimer le texte modifié"
+
+msgid "Size in cm"
+msgstr "Taille en cm"
+
+msgid "Copy"
+msgstr "Copier"
+
+msgid "Delete selected"
+msgstr "Supprimer la sélection"
+
+msgid "Move selected (drag)"
+msgstr "Déplacer la sélection (glisser)"
+
+msgid "Clear selection"
+msgstr "Effacer la sélection"

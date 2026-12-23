@@ -723,3 +723,45 @@ msgstr "Слева"
 #. campo: lado_direito
 msgid "Right"
 msgstr "Справа"
+
+msgid "Geometry"
+msgstr "Геометрия"
+
+msgid "Effects"
+msgstr "Эффекты"
+
+msgid "Paragraph"
+msgstr "Абзац"
+
+msgid "Position"
+msgstr "Положение"
+
+msgid "Page"
+msgstr "Страница"
+
+msgid "Copy text"
+msgstr "Копировать текст"
+
+msgid "Paste"
+msgstr "Вставить"
+
+msgid "Move (drag)"
+msgstr "Переместить (перетащить)"
+
+msgid "Delete edited text"
+msgstr "Удалить изменённый текст"
+
+msgid "Size in cm"
+msgstr "Размер в см"
+
+msgid "Copy"
+msgstr "Копировать"
+
+msgid "Delete selected"
+msgstr "Удалить выбранное"
+
+msgid "Move selected (drag)"
+msgstr "Переместить выбранное (перетащить)"
+
+msgid "Clear selection"
+msgstr "Снять выделение"

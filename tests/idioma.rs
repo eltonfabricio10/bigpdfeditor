@@ -2,7 +2,7 @@
 //! traduzida nos 12, marcadores preservados) e escolha de idioma.
 
 use bigpdfeditor::config::Config;
-use bigpdfeditor::idioma::{preencher, Idioma, TODOS};
+use bigpdfeditor::idioma::{Idioma, TODOS, preencher};
 use std::collections::BTreeSet;
 
 fn marcadores(texto: &str) -> BTreeSet<String> {
@@ -26,12 +26,11 @@ fn ler_po(caminho: &std::path::Path) -> Vec<(String, String)> {
     for linha in conteudo.lines() {
         if let Some(resto) = linha.strip_prefix("msgid \"") {
             msgid = Some(desescapar(resto.strip_suffix('\"').unwrap_or(resto)));
-        } else if let Some(resto) = linha.strip_prefix("msgstr \"") {
-            if let Some(id) = msgid.take() {
-                if !id.is_empty() {
-                    pares.push((id, desescapar(resto.strip_suffix('\"').unwrap_or(resto))));
-                }
-            }
+        } else if let Some(resto) = linha.strip_prefix("msgstr \"")
+            && let Some(id) = msgid.take()
+            && !id.is_empty()
+        {
+            pares.push((id, desescapar(resto.strip_suffix('\"').unwrap_or(resto))));
         }
     }
     pares

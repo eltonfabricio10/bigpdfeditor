@@ -723,3 +723,45 @@ msgstr "اليسار"
 #. campo: lado_direito
 msgid "Right"
 msgstr "اليمين"
+
+msgid "Geometry"
+msgstr "الهندسة"
+
+msgid "Effects"
+msgstr "التأثيرات"
+
+msgid "Paragraph"
+msgstr "الفقرة"
+
+msgid "Position"
+msgstr "الموضع"
+
+msgid "Page"
+msgstr "الصفحة"
+
+msgid "Copy text"
+msgstr "نسخ النص"
+
+msgid "Paste"
+msgstr "لصق"
+
+msgid "Move (drag)"
+msgstr "نقل (سحب)"
+
+msgid "Delete edited text"
+msgstr "حذف النص المعدّل"
+
+msgid "Size in cm"
+msgstr "الحجم بالسنتيمتر"
+
+msgid "Copy"
+msgstr "نسخ"
+
+msgid "Delete selected"
+msgstr "حذف المحدد"
+
+msgid "Move selected (drag)"
+msgstr "نقل المحدد (سحب)"
+
+msgid "Clear selection"
+msgstr "مسح التحديد"

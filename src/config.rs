@@ -110,11 +110,15 @@ impl Config {
                         _ => Familia::SemSerifa,
                     }
                 }
+                "fonte_nome" => {
+                    let nome = valor.trim().to_string();
+                    c.formato_padrao.nome_fonte = (!nome.is_empty()).then_some(nome);
+                }
                 "tamanho" => {
-                    if let Ok(t) = valor.parse::<f64>() {
-                        if t.is_finite() {
-                            c.formato_padrao.tamanho = t.clamp(6.0, 72.0);
-                        }
+                    if let Ok(t) = valor.parse::<f64>()
+                        && t.is_finite()
+                    {
+                        c.formato_padrao.tamanho = t.clamp(6.0, 72.0);
                     }
                 }
                 "cor" => {
@@ -163,7 +167,7 @@ impl Config {
         format!(
             "# BigPDFEditor — configurações locais\n\
              nome={}\nendereco={}\ntelefone={}\ncidade={}\nassinatura={}\n\
-             fonte={}\ntamanho={}\ncor={}\nnegrito={}\nitalico={}\nsublinhado={}\nalinhamento={}\n\
+             fonte={}\nfonte_nome={}\ntamanho={}\ncor={}\nnegrito={}\nitalico={}\nsublinhado={}\nalinhamento={}\n\
              formato_data={}\npasta_copia={}\nidioma={}\n\
              janela_largura={}\njanela_altura={}\njanela_maximizada={}\npainel_largura={}\npainel_esquerda={}\npainel_oculto={}\n",
             escapar(&self.nome),
@@ -172,6 +176,7 @@ impl Config {
             escapar(&self.cidade),
             escapar(&self.assinatura),
             fonte,
+            escapar(self.formato_padrao.nome_fonte.as_deref().unwrap_or("")),
             self.formato_padrao.tamanho,
             self.formato_padrao.cor.para_hex(),
             if self.formato_padrao.negrito {
@@ -306,10 +311,6 @@ impl Config {
         } else {
             return None;
         };
-        if valor.is_empty() {
-            None
-        } else {
-            Some(valor)
-        }
+        if valor.is_empty() { None } else { Some(valor) }
     }
 }

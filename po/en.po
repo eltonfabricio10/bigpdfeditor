@@ -723,3 +723,45 @@ msgstr "Left"
 #. campo: lado_direito
 msgid "Right"
 msgstr "Right"
+
+msgid "Geometry"
+msgstr "Geometry"
+
+msgid "Effects"
+msgstr "Effects"
+
+msgid "Paragraph"
+msgstr "Paragraph"
+
+msgid "Position"
+msgstr "Position"
+
+msgid "Page"
+msgstr "Page"
+
+msgid "Copy text"
+msgstr "Copy text"
+
+msgid "Paste"
+msgstr "Paste"
+
+msgid "Move (drag)"
+msgstr "Move (drag)"
+
+msgid "Delete edited text"
+msgstr "Delete edited text"
+
+msgid "Size in cm"
+msgstr "Size in cm"
+
+msgid "Copy"
+msgstr "Copy"
+
+msgid "Delete selected"
+msgstr "Delete selected"
+
+msgid "Move selected (drag)"
+msgstr "Move selected (drag)"
+
+msgid "Clear selection"
+msgstr "Clear selection"

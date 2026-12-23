@@ -723,3 +723,45 @@ msgstr "Sinistra"
 #. campo: lado_direito
 msgid "Right"
 msgstr "Destra"
+
+msgid "Geometry"
+msgstr "Geometria"
+
+msgid "Effects"
+msgstr "Effetti"
+
+msgid "Paragraph"
+msgstr "Paragrafo"
+
+msgid "Position"
+msgstr "Posizione"
+
+msgid "Page"
+msgstr "Pagina"
+
+msgid "Copy text"
+msgstr "Copia testo"
+
+msgid "Paste"
+msgstr "Incolla"
+
+msgid "Move (drag)"
+msgstr "Sposta (trascina)"
+
+msgid "Delete edited text"
+msgstr "Elimina testo modificato"
+
+msgid "Size in cm"
+msgstr "Dimensione in cm"
+
+msgid "Copy"
+msgstr "Copia"
+
+msgid "Delete selected"
+msgstr "Elimina selezionati"
+
+msgid "Move selected (drag)"
+msgstr "Sposta selezionati (trascina)"
+
+msgid "Clear selection"
+msgstr "Cancella selezione"

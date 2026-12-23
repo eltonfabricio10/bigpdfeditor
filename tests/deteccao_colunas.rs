@@ -170,12 +170,16 @@ fn blocos_nao_misturam_colunas() {
         .position(|b| b.texto_original.contains("coluna direita"))
         .expect("parágrafo direito sumiu");
     // Cada parágrafo juntou as próprias 3 linhas…
-    assert!(blocos[esquerdo]
-        .texto_original
-        .contains("com o outro lado da folha."));
-    assert!(blocos[direito]
-        .texto_original
-        .contains("com o outro lado da folha."));
+    assert!(
+        blocos[esquerdo]
+            .texto_original
+            .contains("com o outro lado da folha.")
+    );
+    assert!(
+        blocos[direito]
+            .texto_original
+            .contains("com o outro lado da folha.")
+    );
     assert!(blocos[esquerdo].area.direita() <= 313.0);
     assert!(blocos[direito].area.x >= 313.0);
     // …e a leitura é esquerda antes da direita.

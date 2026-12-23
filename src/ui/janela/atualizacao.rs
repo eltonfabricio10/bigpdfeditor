@@ -1,0 +1,354 @@
+//! Parte de `janela.rs` quebrada por responsabilidade (módulo pequeno).
+
+#![allow(unused_imports)]
+use super::super::acoes::{
+    abrir_configuracoes, alinhar_na_folha, apagar_imagem, apagar_pagina, escolher_imagem,
+    escolher_salvar, girar_imagem, girar_pagina, inserir_assinatura, inserir_data,
+    inserir_pagina_branco, tamanho_imagem_cm,
+};
+use super::super::barra::{AcaoBarra, Barra, ContextoPainel, PainelExtras, RECUO_PT};
+use super::super::clique::{atualizar_arrasto, clicar_folha, comecar_arrasto, proximo_campo};
+use super::super::dialogos::{
+    abrir_com_confirmacao, confirmar_fechamento, confirmar_saida, pedir_senha,
+};
+use super::super::tela::{desenhar, deslocamento_em, guardar_cache, renderizar_pagina};
+use super::*;
+use super::{icones, poppler};
+use bigpdfeditor::config::Config;
+use bigpdfeditor::historico::Historico;
+use bigpdfeditor::idioma::{Idioma, Textos, preencher};
+use bigpdfeditor::modelo::*;
+use bigpdfeditor::{deteccao, deteccao_pdf, reflow};
+use gtk4::cairo;
+use gtk4::prelude::*;
+use libadwaita::prelude::*;
+use std::cell::{Cell, RefCell};
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::path::PathBuf;
+use std::rc::Rc;
+
+pub(in super::super) fn atualizar(app: &Compartilhado, widgets: &Tela) {
+    resolver_fonte_tela(app, widgets);
+    // Fotografia do estado e solta o borrow ANTES de mexer em
+    // widget: set_size_request/set_text emitem sinais na hora
+    // (rolagem muda, foco muda) e callback com borrow segurado
+    // era o panic "RefCell already borrowed".
+    let foto = {
+        let a = app.borrow();
+        let (largura_tela, altura_tela) = a.tamanho_conteudo();
+        let total = a.total_paginas();
+        let rotulo = if a.documento.is_some() {
+            preencher(a.textos().pagina_de, &[("total", &total.to_string())])
+        } else {
+            a.textos().sem_documento.to_string()
+        };
+        let formato = a
+            .formato_selecionado()
+            .unwrap_or_else(|| a.config.formato_padrao.clone());
+        let contexto = match a.selecao {
+            Selecao::Campo(_) => ContextoPainel::Campo,
+            Selecao::Bloco(_) => ContextoPainel::Paragrafo,
+            Selecao::Imagem(_) | Selecao::ImagemOriginal(_) => ContextoPainel::Imagem,
+            Selecao::Nenhuma => ContextoPainel::Nada,
+        };
+        let dado_guardado = match a.selecao {
+            Selecao::Campo(i) => a.estado.campos.get(i).and_then(|campo| {
+                if campo.texto.is_empty() {
+                    a.config
+                        .sugestao(&campo.rotulo)
+                        .map(|valor| preencher(a.textos().usar_valor, &[("valor", valor)]))
+                } else {
+                    None
+                }
+            }),
+            _ => None,
+        };
+        let textos = a.textos();
+        let extras = {
+            let dados = [
+                (0usize, textos.nome_guardado, &a.config.nome),
+                (1, textos.endereco_guardado, &a.config.endereco),
+                (2, textos.telefone_guardado, &a.config.telefone),
+                (3, textos.cidade_guardada, &a.config.cidade),
+            ]
+            .into_iter()
+            .filter(|(_, _, valor)| !valor.trim().is_empty())
+            .map(|(i, rotulo, valor)| (i, rotulo.to_string(), valor.clone()))
+            .collect();
+            let (campo_tem_texto, imagem_area, fonte_original, fonte_familia) = match a.selecao {
+                Selecao::Campo(i) => {
+                    let campo = a.estado.campos.get(i);
+                    (
+                        campo.map(|c| !c.texto.is_empty()).unwrap_or(false),
+                        None,
+                        // Campo mostra a fonte que vai usar.
+                        campo.map(|c| c.formato.nome_tela_fonte().to_string()),
+                        campo.map(|c| c.formato.familia),
+                    )
+                }
+                Selecao::Bloco(i) => {
+                    let bloco = a.estado.blocos.get(i);
+                    (
+                        false,
+                        None,
+                        // Parágrafo mostra a herdada do original;
+                        // sem nome no PDF, a equivalente usada.
+                        bloco.map(|b| {
+                            b.fonte_original.clone().unwrap_or_else(|| {
+                                b.formato_original.familia.nome_tela().to_string()
+                            })
+                        }),
+                        bloco.map(|b| b.formato_original.familia),
+                    )
+                }
+                Selecao::Imagem(i) => (
+                    false,
+                    a.estado.imagens.get(i).map(|img| img.area),
+                    None,
+                    None,
+                ),
+                Selecao::ImagemOriginal(i) => (
+                    false,
+                    a.imagens_originais.get(i).map(|o| o.area),
+                    None,
+                    None,
+                ),
+                Selecao::Nenhuma => (false, None, None, None),
+            };
+            let imagem_ajustes = match a.selecao {
+                Selecao::Imagem(i) => a.estado.imagens.get(i).map(|img| {
+                    (
+                        img.brilho,
+                        img.contraste,
+                        img.saturacao,
+                        img.preto_branco,
+                        img.transparencia,
+                        img.sombra,
+                        img.largura_px,
+                        img.altura_px,
+                        img.rotacao,
+                        a.cortando.is_some(),
+                    )
+                }),
+                Selecao::ImagemOriginal(_) => Some((
+                    0.0,
+                    0.0,
+                    1.0,
+                    false,
+                    0.0,
+                    0.0,
+                    0,
+                    0,
+                    0,
+                    a.cortando.is_some(),
+                )),
+                _ => None,
+            };
+            PainelExtras {
+                dados,
+                campo_tem_texto,
+                imagem_area,
+                imagem_ajustes,
+                fonte_original,
+                fonte_familia,
+                selecao_area: a
+                    .selecao_area
+                    .as_ref()
+                    .map(|sel| !sel.vazia())
+                    .unwrap_or(false),
+                margens: (
+                    a.estado.margens.cima,
+                    a.estado.margens.baixo,
+                    a.estado.margens.esquerda,
+                    a.estado.margens.direita,
+                ),
+            }
+        };
+        (
+            largura_tela,
+            altura_tela,
+            a.documento.is_some(),
+            total,
+            a.pagina,
+            rotulo,
+            format!("{}%", (a.zoom * 100.0).round() as i64),
+            a.historico.pode_desfazer(),
+            a.historico.pode_refazer(),
+            a.salvando,
+            matches!(a.selecao, Selecao::Imagem(_) | Selecao::ImagemOriginal(_)),
+            formato,
+            contexto,
+            dado_guardado,
+            textos,
+            extras,
+        )
+    };
+    let (
+        largura_tela,
+        altura_tela,
+        tem_doc,
+        total,
+        pagina,
+        rotulo,
+        rotulo_zoom,
+        pode_desfazer,
+        pode_refazer,
+        salvando,
+        imagem_selecionada,
+        formato,
+        contexto,
+        dado_guardado,
+        textos,
+        extras,
+    ) = foto;
+    widgets
+        .fixo
+        .set_size_request(largura_tela as i32, altura_tela as i32);
+    widgets.area.queue_draw();
+    widgets.entrada_pagina.set_visible(tem_doc);
+    if tem_doc && !widgets.entrada_pagina.has_focus() {
+        widgets.entrada_pagina.set_text(&(pagina + 1).to_string());
+    }
+    widgets.rotulo_pagina.set_text(&rotulo);
+    widgets.rotulo_zoom.set_text(&rotulo_zoom);
+    widgets.vazio.set_visible(!tem_doc);
+    widgets.desfazer.set_sensitive(pode_desfazer);
+    widgets.refazer.set_sensitive(pode_refazer);
+    widgets.salvar.set_sensitive(tem_doc && !salvando);
+    widgets
+        .botao_data
+        .set_sensitive(tem_doc && contexto == ContextoPainel::Campo);
+    widgets.botao_assinatura.set_sensitive(tem_doc);
+    widgets.botao_imagem.set_sensitive(tem_doc);
+    widgets.anterior.set_sensitive(tem_doc && pagina > 0);
+    widgets.proxima.set_sensitive(tem_doc && pagina + 1 < total);
+    widgets.zoom_menos.set_sensitive(tem_doc);
+    widgets.rotulo_zoom.set_sensitive(tem_doc);
+    widgets.zoom_mais.set_sensitive(tem_doc);
+    widgets.acao_salvar.set_enabled(tem_doc && !salvando);
+    widgets.acao_fechar.set_enabled(tem_doc);
+    widgets.acao_apagar.set_enabled(imagem_selecionada);
+    // Painel lateral só com documento; sem documento, tela
+    // vazia limpa. Seção e valores sempre do que está
+    // selecionado.
+    aplicar_lateral(app, widgets, tem_doc);
+    widgets.barra.mostrar(
+        textos,
+        &formato,
+        contexto,
+        dado_guardado.as_deref(),
+        &extras,
+    );
+    {
+        let mostrar = tem_doc && widgets.barra.layout_ativo();
+        let mut a = app.borrow_mut();
+        if a.mostrar_margens != mostrar {
+            a.mostrar_margens = mostrar;
+            if !mostrar {
+                a.margem_hover = None;
+            }
+        }
+    }
+    posicionar_editores(app, widgets);
+    widgets.area.queue_draw();
+}
+
+pub(in super::super) fn parar_timer_borda(widgets: &Tela) {
+    if let Some(id) = widgets.timer_borda.borrow_mut().take() {
+        id.remove();
+    }
+}
+
+/// Arrastando perto da borda, a folha rola sozinha (move com
+/// rolagem): item grudado no cursor, atravessa páginas sem
+/// soltar. Timer curto só enquanto está na zona da borda.
+pub(in super::super) fn verificar_borda_arrasto(app: &Compartilhado, widgets: &Tela) {
+    if widgets.timer_borda.borrow().is_some() {
+        return;
+    }
+    let app = app.clone();
+    let widgets2 = widgets.clone();
+    let id = gtk4::glib::timeout_add_local(std::time::Duration::from_millis(16), move || {
+        let (inicio, ultimo, mexeu) = {
+            let a = app.borrow();
+            match &a.arrasto {
+                Some(arr) => (arr.inicio, arr.ultimo, arr.mexeu),
+                None => return gtk4::glib::ControlFlow::Break,
+            }
+        };
+        if !mexeu {
+            return gtk4::glib::ControlFlow::Continue;
+        }
+        let hadj = widgets2.rolagem.hadjustment();
+        let vadj = widgets2.rolagem.vadjustment();
+        let visivel_x = inicio.0 + ultimo.0 - hadj.value();
+        let visivel_y = inicio.1 + ultimo.1 - vadj.value();
+        let largura = hadj.page_size();
+        let altura = vadj.page_size();
+        let vx = super::super::clique::velocidade_rolagem(visivel_x)
+            - super::super::clique::velocidade_rolagem(largura - visivel_x);
+        let vy = super::super::clique::velocidade_rolagem(visivel_y)
+            - super::super::clique::velocidade_rolagem(altura - visivel_y);
+        // velocidade_rolagem devolve magnitude; sinal pela borda.
+        let passo_x = if visivel_x < largura / 2.0 {
+            -vx.abs()
+        } else {
+            vx.abs()
+        };
+        let passo_y = if visivel_y < altura / 2.0 {
+            -vy.abs()
+        } else {
+            vy.abs()
+        };
+        let passo_x = if super::super::clique::velocidade_rolagem(visivel_x) > 0.0
+            || super::super::clique::velocidade_rolagem(largura - visivel_x) > 0.0
+        {
+            passo_x
+        } else {
+            0.0
+        };
+        let passo_y = if super::super::clique::velocidade_rolagem(visivel_y) > 0.0
+            || super::super::clique::velocidade_rolagem(altura - visivel_y) > 0.0
+        {
+            passo_y
+        } else {
+            0.0
+        };
+        if passo_x == 0.0 && passo_y == 0.0 {
+            *widgets2.timer_borda.borrow_mut() = None;
+            return gtk4::glib::ControlFlow::Break;
+        }
+        hadj.set_value((hadj.value() + passo_x).clamp(
+            hadj.lower(),
+            (hadj.upper() - hadj.page_size()).max(hadj.lower()),
+        ));
+        vadj.set_value((vadj.value() + passo_y).clamp(
+            vadj.lower(),
+            (vadj.upper() - vadj.page_size()).max(vadj.lower()),
+        ));
+        {
+            let mut a = app.borrow_mut();
+            if let Some(arr) = &mut a.arrasto {
+                arr.extra_rolagem.0 += passo_x;
+                arr.extra_rolagem.1 += passo_y;
+            }
+        }
+        atualizar_arrasto(&app, &widgets2, ultimo.0, ultimo.1);
+        gtk4::glib::ControlFlow::Continue
+    });
+    *widgets.timer_borda.borrow_mut() = Some(id);
+}
+
+/// Origem visual do fluxo contínuo dentro da janela: já conta
+/// folha centrada e rolagem. Coordenada da folha + isto =
+/// coordenada na janela; clique faz o caminho inverso.
+/// Conta pelos ajustes de rolagem, não pela alocação do fluxo:
+/// no sinal de rolagem a alocação ainda é a antiga, e editor/
+/// barra posicionados por ela descolavam do texto ao rolar.
+pub(in super::super) fn origem_visual(app: &Compartilhado, widgets: &Tela) -> (f64, f64) {
+    let (largura_conteudo, _) = app.borrow().tamanho_conteudo();
+    let hadj = widgets.rolagem.hadjustment();
+    let vadj = widgets.rolagem.vadjustment();
+    let centro_x = ((hadj.page_size() - largura_conteudo) / 2.0).max(0.0);
+    (centro_x - hadj.value(), -vadj.value())
+}

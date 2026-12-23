@@ -59,6 +59,7 @@ fn historico_desfaz_e_refaz() {
         texto: "Fulano".into(),
         texto_original: String::new(),
         formato: formato(),
+        deslocamento: (0.0, 0.0),
     });
     let anterior = historico.desfazer(&estado).unwrap();
     assert!(anterior.campos.is_empty());
@@ -137,10 +138,12 @@ fn deteccao_de_campos_caixinhas_e_blocos() {
     assert_eq!(caixinhas.len(), 1);
     assert_eq!(caixinhas[0].rotulo, "Elétrica");
     let blocos = deteccao::blocos(0, &linhas);
-    assert!(blocos
-        .iter()
-        .any(|b| b.texto_original.contains("Primeira linha")
-            && b.texto_original.contains("segunda linha")));
+    assert!(
+        blocos
+            .iter()
+            .any(|b| b.texto_original.contains("Primeira linha")
+                && b.texto_original.contains("segunda linha"))
+    );
 }
 
 fn pasta_temporaria(nome: &str) -> std::path::PathBuf {
@@ -165,6 +168,7 @@ fn copia_preenchida_sem_tocar_original() {
         texto: "Fulano de Tal".into(),
         texto_original: String::new(),
         formato: formato(),
+        deslocamento: (0.0, 0.0),
     });
     estado.caixinhas.push(Caixinha {
         pagina: 0,
@@ -212,8 +216,8 @@ fn editar_empurra_e_estoura_pra_pagina_nova() {
         area: Retangulo::new(56.0, 398.0, 483.0, 48.0),
         texto_original: declaracao.into(),
         texto: format!("{} {}", declaracao.repeat(30), "palavragigante".repeat(30)),
-        formato: formato_bloco,
-        formato_original: formato_bloco,
+        formato: formato_bloco.clone(),
+        formato_original: formato_bloco.clone(),
         fonte_original: None,
         fonte_recurso: None,
         trechos: Vec::new(),
@@ -225,8 +229,8 @@ fn editar_empurra_e_estoura_pra_pagina_nova() {
         area: Retangulo::new(56.0, 466.0, 483.0, 48.0),
         texto_original: "Este parágrafo vem depois e deve ser empurrado.".into(),
         texto: "Este parágrafo vem depois e deve ser empurrado.".into(),
-        formato: formato_bloco,
-        formato_original: formato_bloco,
+        formato: formato_bloco.clone(),
+        formato_original: formato_bloco.clone(),
         fonte_original: None,
         fonte_recurso: None,
         trechos: Vec::new(),

@@ -250,10 +250,10 @@ fn ler_cmap(cmap: &[u8]) -> Option<HashMap<char, u16>> {
                             ((g as i32 + delta_id) & 0xFFFF) as u16
                         }
                     };
-                    if glifo != 0 {
-                        if let Some(c) = char::from_u32(codigo) {
-                            mapa.insert(c, glifo);
-                        }
+                    if glifo != 0
+                        && let Some(c) = char::from_u32(codigo)
+                    {
+                        mapa.insert(c, glifo);
                     }
                 }
             }
@@ -284,11 +284,7 @@ fn ler_cmap(cmap: &[u8]) -> Option<HashMap<char, u16>> {
         }
         _ => return None,
     }
-    if mapa.is_empty() {
-        None
-    } else {
-        Some(mapa)
-    }
+    if mapa.is_empty() { None } else { Some(mapa) }
 }
 
 /// Nome de família pro fontconfig e base do arquivo conhecido.
@@ -327,14 +323,14 @@ pub fn localizar_sistema(familia: Familia, negrito: bool, italico: bool) -> Opti
     {
         let texto = String::from_utf8_lossy(&saida.stdout);
         let mut partes = texto.trim().split('\t');
-        if let Some(caminho) = partes.next() {
-            if !caminho.is_empty() {
-                let indice = partes
-                    .next()
-                    .and_then(|i| i.trim().parse().ok())
-                    .unwrap_or(0);
-                candidatos.push((PathBuf::from(caminho), indice));
-            }
+        if let Some(caminho) = partes.next()
+            && !caminho.is_empty()
+        {
+            let indice = partes
+                .next()
+                .and_then(|i| i.trim().parse().ok())
+                .unwrap_or(0);
+            candidatos.push((PathBuf::from(caminho), indice));
         }
     }
     let sufixo = match (negrito, italico) {
@@ -387,6 +383,56 @@ pub fn localizar_sistema(familia: Familia, negrito: bool, italico: bool) -> Opti
         }
     }
     None
+}
+
+/// Localiza uma fonte do sistema pelo nome da família
+/// (escolhida no seletor). Só aceita se o fontconfig devolver
+/// exatamente essa família — substituir por outra em silêncio
+/// faria a escolha virar mentira na cópia.
+pub fn localizar_por_nome(nome: &str, negrito: bool, italico: bool) -> Option<FonteSistema> {
+    let nome = nome.trim();
+    if nome.is_empty() || nome.contains([':', '=', '\n']) {
+        return None;
+    }
+    let estilo = estilo_fc(negrito, italico);
+    let saida = std::process::Command::new("fc-match")
+        .args([
+            "-f",
+            "%{family}\t%{file}\t%{index}",
+            &format!("{nome}:style={estilo}"),
+        ])
+        .output()
+        .ok()?;
+    let texto = String::from_utf8_lossy(&saida.stdout);
+    let mut partes = texto.trim().split('\t');
+    let familias = partes.next()?;
+    let exata = familias
+        .split(',')
+        .any(|familia| familia.trim().eq_ignore_ascii_case(nome));
+    if !exata {
+        return None;
+    }
+    let caminho = partes.next().filter(|c| !c.is_empty())?;
+    let indice = partes
+        .next()
+        .and_then(|i| i.trim().parse().ok())
+        .unwrap_or(0);
+    let bytes = std::fs::read(caminho).ok()?;
+    ler_fonte(bytes, nome.to_string(), indice)
+}
+
+/// A fonte que a formatação pede: nome escolhido primeiro,
+/// família genérica equivalente quando não há nome.
+pub fn localizar_formatacao(
+    familia: Familia,
+    nome: Option<&str>,
+    negrito: bool,
+    italico: bool,
+) -> Option<FonteSistema> {
+    match nome {
+        Some(nome) => localizar_por_nome(nome, negrito, italico),
+        None => localizar_sistema(familia, negrito, italico),
+    }
 }
 
 /// O que aconteceu ao embutir: subset ou inteira sinalizada.
@@ -540,19 +586,13 @@ pub fn embutir_glifos(
             fonte
                 .caixa
                 .iter()
-                .map(|v| Object::Real((*v as f64 * escala) as f32))
+                .map(|v| Object::Real(*v as f64 * escala))
                 .collect(),
         ),
     );
     descritor.set("ItalicAngle", Object::Integer(0));
-    descritor.set(
-        "Ascent",
-        Object::Real((fonte.ascendente as f64 * escala) as f32),
-    );
-    descritor.set(
-        "Descent",
-        Object::Real((fonte.descendente as f64 * escala) as f32),
-    );
+    descritor.set("Ascent", Object::Real(fonte.ascendente as f64 * escala));
+    descritor.set("Descent", Object::Real(fonte.descendente as f64 * escala));
     descritor.set("CapHeight", Object::Integer(700));
     descritor.set("StemV", Object::Integer(80));
     descritor.set(
@@ -576,7 +616,7 @@ pub fn embutir_glifos(
     for (codigo, gid) in &codigos_ordenados {
         larguras_w.push(Object::Integer(*codigo as i64));
         larguras_w.push(Object::Array(vec![Object::Real(
-            (fonte.largura_glifo(*gid) * 1000.0) as f32,
+            fonte.largura_glifo(*gid) * 1000.0,
         )]));
     }
     let mut cid_info = Dictionary::new();
@@ -623,11 +663,11 @@ pub fn embutir_glifos(
         if *gid == 0 || texto.is_empty() {
             continue;
         }
-        if let Some(codigo) = mapa_glifo.get(gid) {
-            if codigos_vistos.insert(*codigo) {
-                let destino: String = texto.encode_utf16().map(|u| format!("{u:04X}")).collect();
-                entradas.push(format!("<{codigo:04X}> <{destino}>"));
-            }
+        if let Some(codigo) = mapa_glifo.get(gid)
+            && codigos_vistos.insert(*codigo)
+        {
+            let destino: String = texto.encode_utf16().map(|u| format!("{u:04X}")).collect();
+            entradas.push(format!("<{codigo:04X}> <{destino}>"));
         }
     }
     entradas.sort();
@@ -694,7 +734,33 @@ pub fn embutir_sistema_detalhado(
     italico: bool,
     texto_usado: &str,
 ) -> Option<(ObjectId, FontePronta, InfoEmbutida)> {
-    let fonte = localizar_sistema(familia, negrito, italico)?;
+    embutir_formatacao_detalhado(doc, familia, None, negrito, italico, texto_usado)
+}
+
+/// Embute a fonte da formatação (nome escolhido ou família).
+pub fn embutir_formatacao(
+    doc: &mut Document,
+    familia: Familia,
+    nome: Option<&str>,
+    negrito: bool,
+    italico: bool,
+    texto_usado: &str,
+) -> Option<(ObjectId, FontePronta)> {
+    embutir_formatacao_detalhado(doc, familia, nome, negrito, italico, texto_usado)
+        .map(|(id, pronta, _)| (id, pronta))
+}
+
+/// Igual, embutindo a fonte do sistema escolhida pelo nome
+/// quando há nome (seletor da lateral).
+pub fn embutir_formatacao_detalhado(
+    doc: &mut Document,
+    familia: Familia,
+    nome: Option<&str>,
+    negrito: bool,
+    italico: bool,
+    texto_usado: &str,
+) -> Option<(ObjectId, FontePronta, InfoEmbutida)> {
+    let fonte = localizar_formatacao(familia, nome, negrito, italico)?;
     let (glifos, pares) = subset_fonte::pares_do_texto(texto_usado, fonte.mapa());
     // Cobre tudo que não é estrutura (quebra/tab)?
     let cobre = texto_usado

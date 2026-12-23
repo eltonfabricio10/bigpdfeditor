@@ -1,7 +1,7 @@
 //! Diálogos de confirmação e senha: nunca perder trabalho calado.
 
 use super::janela::{
-    abrir_documento, abrir_documento_senha, flush_editor, limpar_documento, Compartilhado, Tela,
+    Compartilhado, Tela, abrir_documento, abrir_documento_senha, flush_editor, limpar_documento,
 };
 use gtk4::prelude::*;
 use std::path::PathBuf;

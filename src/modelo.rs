@@ -130,9 +130,14 @@ pub enum Alinhamento {
     Justificado,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Formatacao {
     pub familia: Familia,
+    /// Fonte do sistema escolhida pelo nome (seletor da
+    /// lateral). `None` = família genérica / fonte detectada
+    /// do PDF, que tem prioridade. Escolher de verdade muda
+    /// tela, quebra de linha e cópia — não é só rótulo.
+    pub nome_fonte: Option<String>,
     pub tamanho: f64,
     pub cor: Cor,
     pub negrito: bool,
@@ -149,6 +154,7 @@ impl Default for Formatacao {
     fn default() -> Self {
         Self {
             familia: Familia::SemSerifa,
+            nome_fonte: None,
             tamanho: 11.0,
             cor: Cor::AZUL_CANETA,
             negrito: false,
@@ -162,6 +168,13 @@ impl Default for Formatacao {
 }
 
 impl Formatacao {
+    /// Nome da fonte pra tela: a escolhida, senão a
+    /// equivalente da família genérica.
+    pub fn nome_tela_fonte(&self) -> &str {
+        self.nome_fonte
+            .as_deref()
+            .unwrap_or_else(|| self.familia.nome_tela())
+    }
     pub fn altura_linha(&self) -> f64 {
         self.tamanho * 1.25 * self.espacamento_linhas.clamp(0.5, 3.0)
     }
@@ -182,6 +195,19 @@ pub struct Campo {
     /// apagar cobre o original na tela e na cópia.
     pub texto_original: String,
     pub formato: Formatacao,
+    /// Deslocamento do texto preenchido ao arrastar: a área
+    /// original (linha impressa) fica onde estava; só o texto
+    /// dele se move.
+    pub deslocamento: (f64, f64),
+}
+
+impl Campo {
+    /// Área onde o texto preenchido aparece (original +
+    /// deslocamento do arrasto).
+    pub fn area_texto(&self) -> Retangulo {
+        self.area
+            .deslocado(self.deslocamento.0, self.deslocamento.1)
+    }
 }
 
 /// Caixinha de marcar X.
@@ -468,7 +494,7 @@ pub fn segmentos_linha(
             continue;
         }
         let meio = inicio_linha + de;
-        let mut formato_segmento = *formato;
+        let mut formato_segmento = formato.clone();
         if let Some(trecho) = trechos.iter().find(|t| meio >= t.inicio && meio < t.fim) {
             formato_segmento.negrito = trecho.negrito;
             formato_segmento.italico = trecho.italico;
@@ -480,7 +506,7 @@ pub fn segmentos_linha(
         ));
     }
     if segmentos.is_empty() {
-        segmentos.push((linha.to_string(), *formato, 0));
+        segmentos.push((linha.to_string(), formato.clone(), 0));
     }
     segmentos
 }

@@ -109,6 +109,7 @@ fn muitas_paginas_salva_campo_na_ultima() {
         texto: "Pessoa Fictícia".into(),
         texto_original: String::new(),
         formato: Formatacao::default(),
+        deslocamento: (0.0, 0.0),
     });
     let copia = pasta.join("muitas-copia.pdf");
     let relatorio = pdf_copia::salvar_copia(&original, &copia, &estado).unwrap();
@@ -154,6 +155,7 @@ fn historico_longo_desfaz_e_refaz() {
             texto: String::new(),
             texto_original: String::new(),
             formato: Formatacao::default(),
+            deslocamento: (0.0, 0.0),
         });
     }
     let mut desfazeres = 0;
@@ -230,6 +232,7 @@ fn pagina_rotacionada_salva_campo_no_lugar() {
         texto: "Pessoa Fictícia".into(),
         texto_original: String::new(),
         formato: Formatacao::default(),
+        deslocamento: (0.0, 0.0),
     });
     let copia = pasta.join("rotacionada-copia.pdf");
     pdf_copia::salvar_copia(&original, &copia, &estado).unwrap();
@@ -313,6 +316,7 @@ fn reeditar_a_propria_copia_nao_colide_recurso() {
         texto: texto.into(),
         texto_original: String::new(),
         formato: Formatacao::default(),
+        deslocamento: (0.0, 0.0),
     };
     let mut estado = Estado::default();
     estado.campos.push(campo("Primeiro Nome", 112.0));

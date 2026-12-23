@@ -8,7 +8,7 @@ use lopdf::{Dictionary, Document, Object, ObjectId, StringFormat};
 use std::collections::BTreeMap;
 
 pub(crate) fn real(v: f64) -> Object {
-    Object::Real(v as f32)
+    Object::Real(v)
 }
 
 /// Uma linha de texto a desenhar na cópia.
@@ -336,8 +336,11 @@ pub(crate) struct Fontes {
 
 fn chave_estilo(formato: &Formatacao) -> String {
     format!(
-        "{:?}-{}-{}",
-        formato.familia, formato.negrito, formato.italico
+        "{:?}-{}-{}-{}",
+        formato.familia,
+        formato.negrito,
+        formato.italico,
+        formato.nome_fonte.as_deref().unwrap_or("")
     )
 }
 
@@ -440,25 +443,26 @@ impl Fontes {
             .get(&chave_estilo(formato))
             .cloned()
             .unwrap_or_default();
-        let Some((id, pronta)) = fonte::embutir_sistema(
+        let Some((id, pronta)) = fonte::embutir_formatacao(
             doc,
             formato.familia,
+            formato.nome_fonte.as_deref(),
             formato.negrito,
             formato.italico,
             &texto,
         ) else {
             // Fonte restrita (fsType): regra dela, e o status
             // explica em vez de cair pra padrão calado.
-            if let Some(sistema) = crate::fonte_sistema::localizar_sistema(
+            if let Some(sistema) = crate::fonte_sistema::localizar_formatacao(
                 formato.familia,
+                formato.nome_fonte.as_deref(),
                 formato.negrito,
                 formato.italico,
-            ) {
-                if sistema.restrita() {
-                    let descricao = format!("restrita|{}", sistema.nome);
-                    if !self.descricoes.contains(&descricao) {
-                        self.descricoes.push(descricao);
-                    }
+            ) && sistema.restrita()
+            {
+                let descricao = format!("restrita|{}", sistema.nome);
+                if !self.descricoes.contains(&descricao) {
+                    self.descricoes.push(descricao);
                 }
             }
             return None;
@@ -491,6 +495,7 @@ impl Fontes {
         let Some(embutido) = crate::texto_mundial::embutir_mundial(
             doc,
             formato.familia,
+            formato.nome_fonte.as_deref(),
             formato.negrito,
             formato.italico,
             &textos,
@@ -525,41 +530,42 @@ impl Fontes {
         // Texto que precisa de moldagem (árabe, hebraico, marcas,
         // emoji...) não sai certo nem na fonte original nem numa
         // fonte só sem moldar: vai pelo caminho mundial.
-        if crate::texto_mundial::precisa_shaping(&bloco.texto) {
-            if let Some(pronta) = self.mundial(doc, &bloco.formato) {
-                if pronta.codificador.cobre(&bloco.texto) {
-                    return pronta;
-                }
-            }
+        if crate::texto_mundial::precisa_shaping(&bloco.texto)
+            && let Some(pronta) = self.mundial(doc, &bloco.formato)
+            && pronta.codificador.cobre(&bloco.texto)
+        {
+            return pronta;
         }
-        if let Some(nome) = recurso_original {
-            if let Some(original) = fonte::analisar_original(doc, recursos, nome) {
-                let mesmo_estilo = original.familia == bloco.formato.familia
-                    && original.negrito == bloco.formato.negrito
-                    && original.italico == bloco.formato.italico;
-                if mesmo_estilo {
-                    if let Some(mut pronta) =
-                        original.reutilizavel_para(&bloco.texto, &bloco.texto_original)
-                    {
-                        pronta.apelido = nome.to_string();
-                        if !self.descricoes.contains(&pronta.descricao) {
-                            self.descricoes.push(pronta.descricao.clone());
-                        }
-                        return pronta;
-                    }
+        // Fonte escolhida pelo nome manda: não reutiliza a
+        // original por cima da escolha dele.
+        if bloco.formato.nome_fonte.is_none()
+            && let Some(nome) = recurso_original
+            && let Some(original) = fonte::analisar_original(doc, recursos, nome)
+        {
+            let mesmo_estilo = original.familia == bloco.formato.familia
+                && original.negrito == bloco.formato.negrito
+                && original.italico == bloco.formato.italico;
+            if mesmo_estilo
+                && let Some(mut pronta) =
+                    original.reutilizavel_para(&bloco.texto, &bloco.texto_original)
+            {
+                pronta.apelido = nome.to_string();
+                if !self.descricoes.contains(&pronta.descricao) {
+                    self.descricoes.push(pronta.descricao.clone());
                 }
-            }
-        }
-        if let Some(pronta) = self.embutida(doc, &bloco.formato) {
-            if pronta.codificador.cobre(&bloco.texto) {
                 return pronta;
             }
+        }
+        if let Some(pronta) = self.embutida(doc, &bloco.formato)
+            && pronta.codificador.cobre(&bloco.texto)
+        {
+            return pronta;
         }
         // Uma fonte só não cobre (CJK, emoji...): mundial.
-        if let Some(pronta) = self.mundial(doc, &bloco.formato) {
-            if pronta.codificador.cobre(&bloco.texto) {
-                return pronta;
-            }
+        if let Some(pronta) = self.mundial(doc, &bloco.formato)
+            && pronta.codificador.cobre(&bloco.texto)
+        {
+            return pronta;
         }
         self.padrao(doc, &bloco.formato)
     }
@@ -574,16 +580,16 @@ impl Fontes {
         formato: &Formatacao,
     ) -> FontePronta {
         let mut copia = bloco.clone();
-        copia.formato = *formato;
-        if let Some(pronta) = self.embutida(doc, formato) {
-            if pronta.codificador.cobre(&copia.texto) {
-                return pronta;
-            }
+        copia.formato = formato.clone();
+        if let Some(pronta) = self.embutida(doc, formato)
+            && pronta.codificador.cobre(&copia.texto)
+        {
+            return pronta;
         }
-        if let Some(pronta) = self.mundial(doc, formato) {
-            if pronta.codificador.cobre(&copia.texto) {
-                return pronta;
-            }
+        if let Some(pronta) = self.mundial(doc, formato)
+            && pronta.codificador.cobre(&copia.texto)
+        {
+            return pronta;
         }
         self.padrao(doc, formato)
     }
@@ -596,25 +602,27 @@ impl Fontes {
         formato: &Formatacao,
         texto: &str,
     ) -> FontePronta {
-        if Codificador::WinAnsi.cobre(texto) && !crate::texto_mundial::precisa_shaping(texto) {
+        if formato.nome_fonte.is_none()
+            && Codificador::WinAnsi.cobre(texto)
+            && !crate::texto_mundial::precisa_shaping(texto)
+        {
             return self.padrao(doc, formato);
         }
-        if !crate::texto_mundial::precisa_shaping(texto) {
-            if let Some(pronta) = self.embutida(doc, formato) {
-                if pronta.codificador.cobre(texto) {
-                    return pronta;
-                }
-            }
+        if !crate::texto_mundial::precisa_shaping(texto)
+            && let Some(pronta) = self.embutida(doc, formato)
+            && pronta.codificador.cobre(texto)
+        {
+            return pronta;
         }
-        if let Some(pronta) = self.mundial(doc, formato) {
-            if pronta.codificador.cobre(texto) {
-                return pronta;
-            }
+        if let Some(pronta) = self.mundial(doc, formato)
+            && pronta.codificador.cobre(texto)
+        {
+            return pronta;
         }
-        if let Some(pronta) = self.embutida(doc, formato) {
-            if pronta.codificador.cobre(texto) {
-                return pronta;
-            }
+        if let Some(pronta) = self.embutida(doc, formato)
+            && pronta.codificador.cobre(texto)
+        {
+            return pronta;
         }
         self.padrao(doc, formato)
     }

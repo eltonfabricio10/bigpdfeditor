@@ -150,11 +150,13 @@ cp data/applications/br.bigpdfeditor.Editor.desktop ~/.local/share/applications/
 cp -r locale/* ~/.local/share/locale/
 ```
 
-Dependências de propósito poucas: três crates (`gtk4`,
-`libadwaita`, `lopdf`), Poppler-GLib pra renderizar a página e
+Dependências de propósito poucas: três crates (`gtk4` 0.11,
+`libadwaita` 0.9, `lopdf` 0.48), Poppler-GLib pra renderizar a página e
 extrair texto com posição, e ícones [Tabler](https://tabler.io/icons)
 embutidos (licença MIT, atribuição em `THIRD-PARTY-LICENSES.md`).
-Nada é baixado ao abrir o app.
+Nada é baixado ao abrir o app. Compilar pede Rust 1.92 ou mais
+novo (edition 2024); rodar pede GTK 4.10+ e Libadwaita 1.5+ (o Arch atual
+está bem acima disso).
 
 ## Atalhos principais
 
@@ -170,6 +172,9 @@ Nada é baixado ao abrir o app.
 | Ctrl+`+` / Ctrl+`-` / Ctrl+`0` | Zoom |
 | PageUp / PageDown | Página anterior / próxima |
 | F9 | Mostrar/ocultar barra lateral |
+| Botão direito | Menu de clique conforme onde clicou |
+| Arrastar no branco | Retângulo de seleção (copiar/apagar/mover) |
+| Espaço+arrastar ou botão do meio | Rolar a folha (pan) |
 
 ## Arquivos grandes
 

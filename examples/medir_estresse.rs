@@ -88,6 +88,7 @@ fn main() {
             texto: "Maria Fictícia".into(),
             texto_original: String::new(),
             formato: Formatacao::default(),
+            deslocamento: (0.0, 0.0),
         });
     }
     let destino = caminho.with_extension("copia.pdf");

@@ -282,23 +282,23 @@ fn analisar_simples(
                     }
                 }
             }
-            if let Ok(diferencas) = enc.get(b"Differences") {
-                if let Ok(itens) = resolver(doc, diferencas).as_array() {
-                    let mut codigo: i64 = 0;
-                    for item in itens {
-                        match item {
-                            Object::Integer(n) => codigo = *n,
-                            Object::Name(nome) => {
-                                if let (Some(c), Ok(codigo_u8)) = (
-                                    caractere_do_glifo(&String::from_utf8_lossy(nome)),
-                                    u8::try_from(codigo),
-                                ) {
-                                    mapa.insert(c, vec![codigo_u8]);
-                                }
-                                codigo += 1;
+            if let Ok(diferencas) = enc.get(b"Differences")
+                && let Ok(itens) = resolver(doc, diferencas).as_array()
+            {
+                let mut codigo: i64 = 0;
+                for item in itens {
+                    match item {
+                        Object::Integer(n) => codigo = *n,
+                        Object::Name(nome) => {
+                            if let (Some(c), Ok(codigo_u8)) = (
+                                caractere_do_glifo(&String::from_utf8_lossy(nome)),
+                                u8::try_from(codigo),
+                            ) {
+                                mapa.insert(c, vec![codigo_u8]);
                             }
-                            _ => {}
+                            codigo += 1;
                         }
+                        _ => {}
                     }
                 }
             }
@@ -345,53 +345,51 @@ fn analisar_cid(
     }
     // Larguras do descendente (W / DW).
     let mut larguras = None;
-    if let Ok(descendentes) = dict.get(b"DescendantFonts") {
-        if let Ok(itens) = resolver(doc, descendentes).as_array() {
-            if let Some(primeiro) = itens.first() {
-                let descendente = dicionario(doc, primeiro);
-                let padrao = descendente.get(b"DW").map(numero).unwrap_or(1000.0) / 1000.0;
-                let mut por_cid: HashMap<u32, f64> = HashMap::new();
-                if let Ok(w) = descendente.get(b"W") {
-                    if let Ok(itens_w) = resolver(doc, w).as_array() {
-                        let mut i = 0;
-                        while i < itens_w.len() {
-                            let inicio = numero(&itens_w[i]) as u32;
-                            match itens_w.get(i + 1) {
-                                Some(Object::Array(lista)) => {
-                                    for (j, largura) in lista.iter().enumerate() {
-                                        por_cid.insert(inicio + j as u32, numero(largura) / 1000.0);
-                                    }
-                                    i += 2;
-                                }
-                                Some(_) => {
-                                    // inicio fim largura
-                                    let fim = numero(&itens_w[i + 1]) as u32;
-                                    let largura =
-                                        itens_w.get(i + 2).map(numero).unwrap_or(1000.0) / 1000.0;
-                                    // Faixa absurda do PDF não vira
-                                    // bilhões de inserções.
-                                    if fim >= inicio && fim - inicio <= 65536 {
-                                        for cid in inicio..=fim {
-                                            por_cid.insert(cid, largura);
-                                        }
-                                    }
-                                    i += 3;
-                                }
-                                None => break,
+    if let Ok(descendentes) = dict.get(b"DescendantFonts")
+        && let Ok(itens) = resolver(doc, descendentes).as_array()
+        && let Some(primeiro) = itens.first()
+    {
+        let descendente = dicionario(doc, primeiro);
+        let padrao = descendente.get(b"DW").map(numero).unwrap_or(1000.0) / 1000.0;
+        let mut por_cid: HashMap<u32, f64> = HashMap::new();
+        if let Ok(w) = descendente.get(b"W")
+            && let Ok(itens_w) = resolver(doc, w).as_array()
+        {
+            let mut i = 0;
+            while i < itens_w.len() {
+                let inicio = numero(&itens_w[i]) as u32;
+                match itens_w.get(i + 1) {
+                    Some(Object::Array(lista)) => {
+                        for (j, largura) in lista.iter().enumerate() {
+                            por_cid.insert(inicio + j as u32, numero(largura) / 1000.0);
+                        }
+                        i += 2;
+                    }
+                    Some(_) => {
+                        // inicio fim largura
+                        let fim = numero(&itens_w[i + 1]) as u32;
+                        let largura = itens_w.get(i + 2).map(numero).unwrap_or(1000.0) / 1000.0;
+                        // Faixa absurda do PDF não vira
+                        // bilhões de inserções.
+                        if fim >= inicio && fim - inicio <= 65536 {
+                            for cid in inicio..=fim {
+                                por_cid.insert(cid, largura);
                             }
                         }
+                        i += 3;
                     }
+                    None => break,
                 }
-                larguras = Some(Arc::new(
-                    mapa.iter()
-                        .map(|(c, codigo)| {
-                            let cid = codigo.iter().fold(0u32, |acc, b| (acc << 8) | *b as u32);
-                            (*c, por_cid.get(&cid).copied().unwrap_or(padrao))
-                        })
-                        .collect(),
-                ));
             }
         }
+        larguras = Some(Arc::new(
+            mapa.iter()
+                .map(|(c, codigo)| {
+                    let cid = codigo.iter().fold(0u32, |acc, b| (acc << 8) | *b as u32);
+                    (*c, por_cid.get(&cid).copied().unwrap_or(padrao))
+                })
+                .collect(),
+        ));
     }
     (Some(Codificador::Mapa(Arc::new(mapa))), larguras)
 }
@@ -425,30 +423,31 @@ pub fn ler_tounicode(texto: &str) -> HashMap<char, Vec<u8>> {
     for linha in texto.lines() {
         let partes: Vec<&str> = linha.split_whitespace().collect();
         // <XXXX> <YYYY>  (bfchar)
-        if partes.len() == 2 && partes[0].starts_with('<') {
-            if let (Some(codigo), Some(destino)) = (hex(partes[0]), hex(partes[1])) {
-                if let Some(c) = unicode_de(&destino) {
-                    mapa.insert(c, codigo);
-                }
-            }
+        if partes.len() == 2
+            && partes[0].starts_with('<')
+            && let (Some(codigo), Some(destino)) = (hex(partes[0]), hex(partes[1]))
+            && let Some(c) = unicode_de(&destino)
+        {
+            mapa.insert(c, codigo);
         }
         // <XXXX> <YYYY> <ZZZZ>  (bfrange sequencial)
-        if partes.len() == 3 && partes[0].starts_with('<') && partes[2].starts_with('<') {
-            if let (Some(inicio), Some(fim), Some(destino)) =
+        if partes.len() == 3
+            && partes[0].starts_with('<')
+            && partes[2].starts_with('<')
+            && let (Some(inicio), Some(fim), Some(destino)) =
                 (hex(partes[0]), hex(partes[1]), hex(partes[2]))
-            {
-                let valor = |b: &[u8]| b.iter().fold(0u32, |a, x| (a << 8) | *x as u32);
-                let (a, b) = (valor(&inicio), valor(&fim));
-                if let Some(primeiro) = unicode_de(&destino) {
-                    for desloc in 0..=(b.saturating_sub(a)).min(4096) {
-                        if let Some(c) = char::from_u32(primeiro as u32 + desloc) {
-                            let codigo = a + desloc;
-                            let bytes: Vec<u8> = (0..inicio.len())
-                                .rev()
-                                .map(|i| (codigo >> (i * 8)) as u8)
-                                .collect();
-                            mapa.insert(c, bytes);
-                        }
+        {
+            let valor = |b: &[u8]| b.iter().fold(0u32, |a, x| (a << 8) | *x as u32);
+            let (a, b) = (valor(&inicio), valor(&fim));
+            if let Some(primeiro) = unicode_de(&destino) {
+                for desloc in 0..=(b.saturating_sub(a)).min(4096) {
+                    if let Some(c) = char::from_u32(primeiro as u32 + desloc) {
+                        let codigo = a + desloc;
+                        let bytes: Vec<u8> = (0..inicio.len())
+                            .rev()
+                            .map(|i| (codigo >> (i * 8)) as u8)
+                            .collect();
+                        mapa.insert(c, bytes);
                     }
                 }
             }
@@ -463,10 +462,10 @@ fn caractere_do_glifo(nome: &str) -> Option<char> {
     if nome.chars().count() == 1 {
         return nome.chars().next();
     }
-    if let Some(hex) = nome.strip_prefix("uni") {
-        if hex.len() == 4 {
-            return u32::from_str_radix(hex, 16).ok().and_then(char::from_u32);
-        }
+    if let Some(hex) = nome.strip_prefix("uni")
+        && hex.len() == 4
+    {
+        return u32::from_str_radix(hex, 16).ok().and_then(char::from_u32);
     }
     let tabela: &[(&str, char)] = &[
         ("space", ' '),
@@ -522,12 +521,12 @@ fn caractere_do_glifo(nome: &str) -> Option<char> {
         ("ring", 0x030A),
     ];
     for (sufixo, combinante) in acentos {
-        if let Some(base) = nome.strip_suffix(sufixo) {
-            if base.chars().count() == 1 {
-                let letra = base.chars().next()?;
-                // Compõe via tabela direta dos casos latinos comuns.
-                return compor(letra, *combinante);
-            }
+        if let Some(base) = nome.strip_suffix(sufixo)
+            && base.chars().count() == 1
+        {
+            let letra = base.chars().next()?;
+            // Compõe via tabela direta dos casos latinos comuns.
+            return compor(letra, *combinante);
         }
     }
     None
@@ -592,6 +591,6 @@ fn compor(letra: char, combinante: u32) -> Option<char> {
 }
 
 pub use crate::fonte_sistema::{
-    embutir_glifos, embutir_sistema, embutir_sistema_detalhado, ler_fonte, localizar_sistema,
-    Embutida, FonteSistema, InfoEmbutida,
+    Embutida, FonteSistema, InfoEmbutida, embutir_formatacao, embutir_glifos, embutir_sistema,
+    embutir_sistema_detalhado, ler_fonte, localizar_formatacao, localizar_sistema,
 };

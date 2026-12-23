@@ -1,0 +1,402 @@
+//! Parte de `barra.rs` quebrada por responsabilidade (módulo pequeno).
+
+#![allow(unused_imports)]
+use super::super::icones;
+use super::*;
+use bigpdfeditor::idioma::{Textos, preencher};
+use bigpdfeditor::modelo::{Alinhamento, Cor, Familia, Formatacao, Retangulo};
+use gtk4::prelude::*;
+use std::rc::Rc;
+
+impl Barra {
+    pub fn retraduzir(&self, textos: &Textos) {
+        self.rotulo_fonte.set_text(textos.fonte);
+        self.fonte.set_tooltip_text(Some(textos.fonte));
+        self.rotulo_tamanho.set_text(textos.tamanho_padrao_rotulo);
+        self.tamanho
+            .set_tooltip_text(Some(textos.tamanho_padrao_rotulo));
+        self.rotulo_cor.set_text(textos.cor_padrao_rotulo);
+        self.menor.set_tooltip_text(Some(textos.diminuir_fonte));
+        self.maior.set_tooltip_text(Some(textos.aumentar_fonte));
+        for (botao, nome) in self.cores.iter().zip([
+            textos.preto,
+            textos.azul_caneta,
+            textos.vermelho,
+            textos.verde,
+        ]) {
+            botao.set_tooltip_text(Some(nome));
+        }
+        self.outra_cor.set_tooltip_text(Some(textos.outra_cor));
+        self.negrito.set_tooltip_text(Some(textos.negrito));
+        self.italico.set_tooltip_text(Some(textos.italico));
+        self.sublinhado.set_tooltip_text(Some(textos.sublinhado));
+        for (botao, dica) in self.alinhamentos.iter().zip([
+            textos.alinhar_esquerda,
+            textos.centralizar,
+            textos.alinhar_direita,
+            textos.justificar,
+        ]) {
+            botao.set_tooltip_text(Some(dica));
+        }
+        self.aplicar_todos.set_label(textos.aplicar_todos);
+        self.aplicar_todos
+            .set_tooltip_text(Some(textos.aplicar_todos_dica));
+        self.rotulo_dados.set_text(textos.dados_guardados);
+        rotulo_botao(&self.botao_limpar, textos.limpar_campo);
+        self.rotulo_espacamento.set_text(textos.espacamento_linhas);
+        self.espacamento
+            .set_tooltip_text(Some(textos.espacamento_linhas));
+        self.recuo.set_label(Some(textos.recuo_primeira_linha));
+        rotulo_botao(&self.botao_inserir_imagem, textos.inserir_imagem);
+        rotulo_botao(&self.botao_substituir, textos.substituir_imagem);
+        rotulo_botao(&self.botao_apagar, textos.apagar_imagem);
+        rotulo_botao(&self.botao_girar_esq, textos.girar_esquerda);
+        rotulo_botao(&self.botao_girar_dir, textos.girar_direita);
+        self.rotulo_alinhar_folha.set_text(textos.alinhar_na_folha);
+        for (botao, rotulo) in self.botoes_alinhar.iter().zip([
+            textos.centro_horizontal,
+            textos.centro_vertical,
+            textos.margem_esquerda,
+            textos.margem_direita,
+            textos.topo_folha,
+            textos.base_folha,
+        ]) {
+            rotulo_botao(botao, rotulo);
+        }
+        self.rotulo_layout.set_text(textos.layout_pagina);
+        for (rotulo, texto) in self.rotulos_margens.iter().zip([
+            textos.margem_superior_cm,
+            textos.margem_inferior_cm,
+            textos.margem_esquerda_cm,
+            textos.margem_direita_cm,
+        ]) {
+            rotulo.set_text(texto);
+        }
+        self.rotulo_largura_cm.set_text(textos.largura_cm);
+        self.rotulo_altura_cm.set_text(textos.altura_cm);
+        self.manter_proporcao
+            .set_label(Some(textos.manter_proporcao));
+        rotulo_botao(&self.botao_cortar, textos.cortar_imagem);
+        rotulo_botao(&self.botao_confirmar_corte, textos.confirmar_corte);
+        rotulo_botao(&self.botao_cancelar_corte, textos.cancelar_corte);
+        for (rotulo, texto) in self.rotulos_ajustes.iter().zip([
+            textos.brilho,
+            textos.contraste,
+            textos.saturacao,
+            textos.transparencia,
+            textos.sombra,
+        ]) {
+            rotulo.set_text(texto);
+        }
+        self.preto_branco.set_label(Some(textos.preto_branco));
+        rotulo_botao(&self.botao_voltar_original, textos.voltar_original);
+        self.rotulo_propriedades.set_text(textos.propriedades);
+        self.rotulo_pos_x.set_text(textos.posicao_x_cm);
+        self.rotulo_pos_y.set_text(textos.posicao_y_cm);
+        rotulo_botao(&self.botao_girar_pagina, textos.girar_pagina);
+        rotulo_botao(&self.botao_apagar_pagina, textos.apagar_pagina);
+        rotulo_botao(&self.botao_inserir_pagina, textos.inserir_pagina_branco);
+        for (botao, rotulo) in self.botoes_selecao.iter().zip([
+            textos.copiar,
+            textos.apagar_selecionados,
+            textos.limpar_selecao,
+        ]) {
+            rotulo_botao(botao, rotulo);
+        }
+        if let Some(contexto) = self.contexto_atual.get() {
+            self.montar_abas(textos, contexto);
+        }
+    }
+
+    pub(super) fn indice_contexto(contexto: ContextoPainel) -> usize {
+        match contexto {
+            ContextoPainel::Campo => 0,
+            ContextoPainel::Paragrafo => 1,
+            ContextoPainel::Imagem => 2,
+            ContextoPainel::Nada => 3,
+        }
+    }
+
+    /// Abas de grupo do contexto: nome curto traduzido, nunca
+    /// só ícone. Grupo com pouca coisa fica direto na aba.
+    pub(super) fn montar_abas(&self, textos: &Textos, contexto: ContextoPainel) {
+        let abas: Vec<(&str, Vec<&gtk4::Box>)> = match contexto {
+            ContextoPainel::Campo => vec![
+                (textos.fonte, vec![&self.grupo_fonte]),
+                (textos.cor_padrao_rotulo, vec![&self.grupo_cor]),
+                (textos.dados_guardados, vec![&self.grupo_dados]),
+            ],
+            ContextoPainel::Paragrafo => vec![
+                (textos.fonte, vec![&self.grupo_fonte]),
+                (textos.cor_padrao_rotulo, vec![&self.grupo_cor]),
+                (textos.grupo_paragrafo, vec![&self.grupo_paragrafo]),
+                (textos.grupo_posicao, vec![&self.grupo_posicao]),
+            ],
+            ContextoPainel::Imagem => vec![
+                (
+                    textos.grupo_geometria,
+                    vec![&self.grupo_geometria, &self.grupo_posicao],
+                ),
+                (textos.cor_padrao_rotulo, vec![&self.grupo_cor_imagem]),
+                (textos.grupo_efeitos, vec![&self.grupo_efeitos]),
+                (textos.propriedades, vec![&self.grupo_propriedades]),
+            ],
+            ContextoPainel::Nada => vec![
+                (textos.grupo_pagina, vec![&self.grupo_pagina]),
+                (textos.layout_pagina, vec![&self.grupo_layout]),
+            ],
+        };
+        self.atualizando.set(true);
+        while self.caderno.n_pages() > 0 {
+            self.caderno.remove_page(Some(0));
+        }
+        for (i, (nome, grupos)) in abas.iter().enumerate() {
+            let conteudo = &self.conteudos_aba[i];
+            while let Some(filho) = conteudo.first_child() {
+                conteudo.remove(&filho);
+            }
+            for grupo in grupos {
+                conteudo.append(*grupo);
+            }
+            self.rotulos_aba[i].set_text(nome);
+            self.caderno
+                .append_page(conteudo, Some(&self.rotulos_aba[i]));
+        }
+        let lembrada = self.abas_lembradas.get()[Self::indice_contexto(contexto)]
+            .min(abas.len().saturating_sub(1));
+        self.caderno.set_current_page(Some(lembrada as u32));
+        self.atualizando.set(false);
+    }
+
+    /// Grupo Layout aberto (Documento, segunda aba): as linhas
+    /// de margem aparecem na folha só aqui.
+    pub fn layout_ativo(&self) -> bool {
+        self.contexto_atual.get() == Some(ContextoPainel::Nada)
+            && self.caderno.current_page() == Some(1)
+    }
+
+    /// Fontes reais do sistema via Pango (fontconfig por
+    /// baixo), lidas uma vez só e guardadas: listar de novo a
+    /// cada clique travaria a lateral em máquina com muita
+    /// fonte. Devolve a lista e se acabou de carregar.
+    fn fontes_do_sistema(&self) -> (super::FontesSistema, bool) {
+        if let Some(lista) = self.fontes_sistema.borrow().as_ref() {
+            return (lista.clone(), false);
+        }
+        let contexto = self.fonte.create_pango_context();
+        let mut lista: Vec<(String, bool)> = contexto
+            .list_families()
+            .iter()
+            .map(|familia| (familia.name().to_string(), familia.is_monospace()))
+            .filter(|(nome, _)| !nome.trim().is_empty())
+            .collect();
+        lista.sort_by_key(|a| a.0.to_lowercase());
+        lista.dedup_by(|a, b| a.0.eq_ignore_ascii_case(&b.0));
+        let lista = Rc::new(lista);
+        *self.fontes_sistema.borrow_mut() = Some(lista.clone());
+        (lista, true)
+    }
+
+    /// Modelo do seletor: detectada do PDF no topo, marcada
+    /// com ★, depois as fontes reais do sistema em ordem.
+    fn montar_modelo_fonte(&self, lista: &[(String, bool)]) {
+        let mut nomes: Vec<String> = Vec::with_capacity(lista.len() + 1);
+        if let Some(nome) = self.fonte_detectada.borrow().as_ref() {
+            nomes.push(format!("★ {nome}"));
+        }
+        nomes.extend(lista.iter().map(|(nome, _)| nome.clone()));
+        let referencias: Vec<&str> = nomes.iter().map(|n| n.as_str()).collect();
+        self.atualizando.set(true);
+        self.fonte
+            .set_model(Some(&gtk4::StringList::new(&referencias)));
+        self.atualizando.set(false);
+    }
+
+    /// Mostra a seção do que está selecionado, com a formatação
+    /// real, sem disparar ações. Preencher não mostra ferramenta
+    /// de parágrafo e vice-versa.
+    pub fn mostrar(
+        &self,
+        textos: &Textos,
+        formato: &Formatacao,
+        contexto: ContextoPainel,
+        dado_guardado: Option<&str>,
+        extras: &PainelExtras,
+    ) {
+        self.titulo.set_text(match contexto {
+            ContextoPainel::Campo => textos.preencher,
+            ContextoPainel::Paragrafo => textos.editar_texto,
+            ContextoPainel::Imagem => textos.imagem,
+            ContextoPainel::Nada => textos.documento,
+        });
+        let formato_visivel = matches!(contexto, ContextoPainel::Campo | ContextoPainel::Paragrafo);
+        // Contexto trocou: remonta as abas de grupo daquele
+        // contexto, voltando pra aba lembrada dele. Mesmo
+        // contexto: não mexe (trocar de aba não perde edição).
+        if self.contexto_atual.get() != Some(contexto) {
+            self.contexto_atual.set(Some(contexto));
+            self.montar_abas(textos, contexto);
+        }
+        // Itálico/sublinhado/alinhamento valem pros dois; campo
+        // não tem justificado (linha única).
+        self.italico.set_visible(formato_visivel);
+        self.sublinhado.set_visible(formato_visivel);
+        for (i, botao) in self.alinhamentos.iter().enumerate() {
+            botao.set_visible(formato_visivel && (contexto == ContextoPainel::Paragrafo || i < 3));
+        }
+        self.aplicar_todos
+            .set_visible(contexto == ContextoPainel::Campo);
+        // Nome real da fonte detectada, visível no campo e no
+        // parágrafo, e no topo do seletor.
+        // Detectada é a do parágrafo (PDF); campo não tem
+        // original — a fonte dele é a escolhida/genérica, que
+        // o próprio seletor mostra selecionada.
+        let nome_detectada = match (&extras.fonte_original, contexto) {
+            (Some(nome), ContextoPainel::Paragrafo) => Some(nome.clone()),
+            _ => None,
+        };
+        if let Some(familia) = extras.fonte_familia {
+            self.familia_detectada.set(familia);
+        }
+        let detectada_mudou = *self.fonte_detectada.borrow() != nome_detectada;
+        if detectada_mudou {
+            *self.fonte_detectada.borrow_mut() = nome_detectada.clone();
+        }
+        let lista_sistema = if formato_visivel {
+            let (lista, recem_carregada) = self.fontes_do_sistema();
+            if detectada_mudou || recem_carregada {
+                self.montar_modelo_fonte(&lista);
+            }
+            Some(lista)
+        } else {
+            None
+        };
+        match &nome_detectada {
+            Some(nome) => {
+                self.rotulo_fonte_original
+                    .set_text(&preencher(textos.fonte_original, &[("nome", nome)]));
+                self.rotulo_fonte_original.set_tooltip_text(Some(nome));
+                self.fonte.set_tooltip_text(Some(nome));
+                self.rotulo_fonte_original.set_visible(true);
+            }
+            None => self.rotulo_fonte_original.set_visible(false),
+        }
+        match dado_guardado {
+            Some(rotulo) => {
+                self.botao_dado.set_label(rotulo);
+                self.botao_dado.set_visible(true);
+            }
+            None => self.botao_dado.set_visible(false),
+        }
+        // Dados guardados nomeados: só os preenchidos viram botão.
+        self.rotulo_dados.set_visible(!extras.dados.is_empty());
+        for (i, botao) in self.botoes_dados.iter().enumerate() {
+            match extras.dados.iter().find(|(indice, _, _)| *indice == i) {
+                Some((_, rotulo, valor)) => {
+                    rotulo_botao(botao, &format!("{rotulo}: {valor}"));
+                    botao.set_tooltip_text(Some(valor));
+                    botao.set_visible(true);
+                }
+                None => botao.set_visible(false),
+            }
+        }
+        self.botao_limpar.set_visible(extras.campo_tem_texto);
+
+        self.atualizando.set(true);
+        self.outra_cor.set_rgba(&gtk4::gdk::RGBA::new(
+            formato.cor.r as f32,
+            formato.cor.g as f32,
+            formato.cor.b as f32,
+            1.0,
+        ));
+        // Seleção: nome escolhido na lista real; sem nome e
+        // com detectada, a detectada (topo, ★); sem nome nem
+        // detectada, a equivalente da família na lista.
+        let desloc = usize::from(self.fonte_detectada.borrow().is_some());
+        let indice_fonte = match (&formato.nome_fonte, &lista_sistema) {
+            (Some(nome), Some(lista)) => lista
+                .iter()
+                .position(|(n, _)| n.eq_ignore_ascii_case(nome))
+                .map(|i| i + desloc)
+                .unwrap_or(0),
+            (None, _) if desloc == 1 && formato.familia == self.familia_detectada.get() => 0,
+            (None, Some(lista)) => lista
+                .iter()
+                .position(|(n, _)| n == formato.familia.nome_tela())
+                .map(|i| i + desloc)
+                .unwrap_or(desloc),
+            _ => 0,
+        };
+        self.fonte.set_selected(indice_fonte as u32);
+        // Valor real do parágrafo, inclusive quebrado (10,5):
+        // arredondar aqui fazia parecer que o clique mudou.
+        let tamanho = formato.tamanho;
+        self.tamanho.set_text(&if (tamanho.fract()).abs() < 0.01 {
+            format!("{}", tamanho.round() as i64)
+        } else {
+            format!("{tamanho:.1}").replace('.', ",")
+        });
+        self.negrito.set_active(formato.negrito);
+        self.italico.set_active(formato.italico);
+        self.sublinhado.set_active(formato.sublinhado);
+        let ativo = match formato.alinhamento {
+            Alinhamento::Esquerda => 0,
+            Alinhamento::Centro => 1,
+            Alinhamento::Direita => 2,
+            Alinhamento::Justificado => 3,
+        };
+        for (i, botao) in self.alinhamentos.iter().enumerate() {
+            botao.set_active(i == ativo);
+        }
+        let esp = ESPACAMENTOS
+            .iter()
+            .position(|v| (v - formato.espacamento_linhas).abs() < 0.01)
+            .unwrap_or(0);
+        self.espacamento.set_selected(esp as u32);
+        self.recuo.set_active(formato.recuo_primeira_linha > 0.5);
+        if let Some(area) = extras.imagem_area {
+            self.largura_cm.set_value(area.largura * 2.54 / 72.0);
+            self.altura_cm.set_value(area.altura * 2.54 / 72.0);
+            self.pos_x_cm.set_value(area.x * 2.54 / 72.0);
+            self.pos_y_cm.set_value(area.y * 2.54 / 72.0);
+        }
+        if let Some((brilho, contraste, saturacao, pb, transp, sombra, px, py, rotacao, cortando)) =
+            extras.imagem_ajustes
+        {
+            let valores = [
+                brilho * 100.0,
+                contraste * 100.0,
+                saturacao * 100.0,
+                transp * 100.0,
+                sombra * 100.0,
+            ];
+            for (escala, valor) in self.ajustes.iter().zip(valores) {
+                escala.set_value(valor);
+            }
+            self.preto_branco.set_active(pb);
+            self.botao_cortar.set_visible(!cortando);
+            self.botao_confirmar_corte.set_visible(cortando);
+            self.botao_cancelar_corte.set_visible(cortando);
+            self.propriedades.set_text(&format!(
+                "{}\n{}",
+                preencher(
+                    textos.dimensoes_px,
+                    &[("largura", &px.to_string()), ("altura", &py.to_string()),],
+                ),
+                preencher(textos.rotacao_graus, &[("graus", &rotacao.to_string())],)
+            ));
+        }
+        for botao in &self.botoes_selecao {
+            botao.set_visible(extras.selecao_area);
+        }
+        for (spin, pt) in self.margens_cm.iter().zip([
+            extras.margens.0,
+            extras.margens.1,
+            extras.margens.2,
+            extras.margens.3,
+        ]) {
+            spin.set_value(pt * 2.54 / 72.0);
+        }
+        self.atualizando.set(false);
+    }
+}
