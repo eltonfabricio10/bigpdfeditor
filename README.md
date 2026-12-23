@@ -158,6 +158,20 @@ Nada é baixado ao abrir o app. Compilar pede Rust 1.92 ou mais
 novo (edition 2024); rodar pede GTK 4.10+ e Libadwaita 1.5+ (o Arch atual
 está bem acima disso).
 
+## Lançamento (mantenedor)
+
+Igual ao BigPDFView: pacote único no AUR, binário pronto sem
+compilar na máquina de quem instala (`yay -S bigpdfeditor`, depois
+do primeiro lançamento). Push na `main` que passar na CI lança
+patch sozinho; manual em **Actions → Lançamento** (patch/minor/major).
+O workflow sobe a versão (`scripts/bump-version.sh`), compila o
+tarball binário no GitHub (`scripts/package_release.sh`: binário,
+.desktop, ícones, traduções .mo dos 12 idiomas e licença, com
+`install.sh`), grava o sha256 no PKGBUILD, cria o GitHub Release e
+publica no AUR (`scripts/publish-aur.sh`; preparo único da chave em
+`packaging/arch/README.md`). Sem o segredo `AUR_SSH_PRIVATE_KEY`, o
+passo do AUR é pulado com aviso, sem falhar o lançamento.
+
 ## Atalhos principais
 
 | Atalho | Ação |

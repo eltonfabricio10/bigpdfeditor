@@ -1,0 +1,71 @@
+# CI enxuta: formatação, clippy e testes. Sem matriz nem release
+# aqui (lançamento é o workflow "Lançamento", manual).
+name: CI
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "**.md"
+      - "docs/**"
+      - "packaging/**"
+  pull_request:
+    paths-ignore:
+      - "**.md"
+      - "docs/**"
+      - "packaging/**"
+
+# Push novo cancela a execução antiga do mesmo ramo/PR.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Dependências de sistema (GTK4/libadwaita/Poppler/Cairo)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libgtk-4-dev libadwaita-1-dev libpoppler-glib-dev \
+            libcairo2-dev pkg-config gettext
+
+      - name: Rust estável com fmt e clippy
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Cache do Cargo
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: cargo-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: cargo-${{ runner.os }}-
+
+      - name: Traduções (msgfmt nos 12 idiomas)
+        run: |
+          for po in po/*.po; do msgfmt --check -o /dev/null "$po"; done
+
+      - name: Formatação
+        run: cargo fmt --check
+
+      - name: Clippy (sem warnings)
+        run: cargo clippy --locked --all-targets -- -D warnings
+
+      - name: Testes
+        run: cargo test --locked
+
+      # Simulação rápida (cargo dublê) do tarball binário do
+      # lançamento: layout, sha256 e instalação em DESTDIR.
+      - name: Empacotamento binário (simulação)
+        run: bash scripts/test_package_release.sh
