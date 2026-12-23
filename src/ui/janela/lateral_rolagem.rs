@@ -53,7 +53,7 @@ pub(in super::super) fn aplicar_lateral(app: &Compartilhado, widgets: &Tela, tem
         } else {
             largura_painel
         }
-        .clamp(180, (widgets.divisoria.width() - 320).max(180));
+        .clamp(180, 360.min((widgets.divisoria.width() - 320).max(180)));
         widgets.divisoria.set_start_child(None::<&gtk4::Widget>);
         widgets.divisoria.set_end_child(None::<&gtk4::Widget>);
         if esquerda {
@@ -119,8 +119,10 @@ pub(in super::super) fn guardar_geometria(app: &Compartilhado, widgets: &Tela) {
         a.config.janela_altura = altura;
     }
     a.config.janela_maximizada = maximizada;
-    if (180..=640).contains(&painel) {
-        a.config.painel_largura = painel;
+    if painel >= 180 {
+        // Nunca guarda lateral exagerada (metade da janela):
+        // o que ele arrastou vale até o teto sensato.
+        a.config.painel_largura = painel.min(360);
     }
     let _ = a.config.salvar();
 }

@@ -21,6 +21,18 @@ use std::sync::{Mutex, MutexGuard, OnceLock};
 pub type Ponteiro = *mut c_void;
 pub type Bool = c_int;
 
+/// FS_MATRIX do PDFium (a b c d e f).
+#[repr(C)]
+#[derive(Default)]
+pub struct MatrizPdf {
+    pub a: f32,
+    pub b: f32,
+    pub c: f32,
+    pub d: f32,
+    pub e: f32,
+    pub f: f32,
+}
+
 #[repr(C)]
 pub struct RetanguloPdf {
     pub esquerda: f32,
@@ -94,6 +106,7 @@ simbolos! {
     FPDFTextObj_GetText: unsafe extern "C" fn(Ponteiro, Ponteiro, *mut u16, c_int) -> c_int,
     FPDFTextObj_GetFont: unsafe extern "C" fn(Ponteiro) -> Ponteiro,
     FPDFTextObj_GetFontSize: unsafe extern "C" fn(Ponteiro, *mut f32) -> Bool,
+    FPDFPageObj_GetMatrix: unsafe extern "C" fn(Ponteiro, *mut MatrizPdf) -> Bool,
     FPDFFont_GetBaseFontName: unsafe extern "C" fn(Ponteiro, *mut c_char, c_ulong) -> c_ulong,
     FPDFFont_GetFamilyName: unsafe extern "C" fn(Ponteiro, *mut c_char, c_ulong) -> c_ulong,
     FPDFFont_GetIsEmbedded: unsafe extern "C" fn(Ponteiro) -> c_int,

@@ -133,7 +133,7 @@ impl Config {
                 "janela_largura" => c.janela_largura = geometria_saneada(&valor, 640, 7680),
                 "janela_altura" => c.janela_altura = geometria_saneada(&valor, 480, 4320),
                 "janela_maximizada" => c.janela_maximizada = valor == "sim",
-                "painel_largura" => c.painel_largura = geometria_saneada(&valor, 180, 640),
+                "painel_largura" => c.painel_largura = geometria_saneada(&valor, 180, 360),
                 "painel_esquerda" => c.painel_esquerda = valor == "sim",
                 "painel_oculto" => c.painel_oculto = valor == "sim",
                 "tema" => {

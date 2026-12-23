@@ -239,6 +239,17 @@ impl Documento {
                 };
                 let mut tamanho = 0f32;
                 (simbolos.FPDFTextObj_GetFontSize)(objeto, &mut tamanho);
+                // Tamanho que se vê na folha: fonte nominal vezes
+                // a escala vertical da matriz do objeto. Arquivo
+                // real guarda fonte 24 com matriz 0,5 (desenha 12)
+                // e o editor abria em 24 — aumentava ao clicar.
+                let mut matriz = ffi::MatrizPdf::default();
+                if (simbolos.FPDFPageObj_GetMatrix)(objeto, &mut matriz) != 0 {
+                    let escala = (matriz.c * matriz.c + matriz.d * matriz.d).sqrt();
+                    if escala > 0.01 && (escala - 1.0).abs() > 0.001 {
+                        tamanho *= escala;
+                    }
+                }
                 let (mut r, mut g, mut b, mut a) = (0u32, 0u32, 0u32, 255u32);
                 let cor =
                     if (simbolos.FPDFPageObj_GetFillColor)(objeto, &mut r, &mut g, &mut b, &mut a)

@@ -327,7 +327,9 @@ pub fn construir(
     // mínimo: geometria guardada de janela maior (maximizada)
     // com painel largo deixava a folha com 65px, overlay
     // medido abaixo do mínimo (warning) e clique sem alvo.
-    let geo_painel = geo_painel.clamp(180, (geo_largura - 320).max(180));
+    // Lateral é apoio, não metade da janela: teto de 360px
+    // mesmo com geometria guardada larga.
+    let geo_painel = geo_painel.clamp(180, 360.min((geo_largura - 320).max(180)));
     if geo_esquerda {
         meio.set_start_child(Some(&painel));
         meio.set_end_child(Some(&sobreposicao));
@@ -433,6 +435,31 @@ pub fn construir(
     retraduzir(&app, &widgets);
     atualizar(&app, &widgets);
     widgets.janela.present();
+    // Janela maximizada abre mais larga que a geometria
+    // guardada e a posição inicial da divisória jogava o
+    // resto todo pra lateral (painel até o meio). Com a
+    // janela já no tamanho real, recoloca a divisória na
+    // largura guardada do painel, clampada.
+    {
+        let widgets2 = widgets.clone();
+        gtk4::glib::idle_add_local_once(move || {
+            let total = widgets2.divisoria.width();
+            if total < 640 {
+                return;
+            }
+            let painel = geo_painel.clamp(180, 360.min((total - 320).max(180)));
+            let painel_inicio = widgets2
+                .divisoria
+                .start_child()
+                .map(|f| f == widgets2.painel.clone().upcast::<gtk4::Widget>())
+                .unwrap_or(false);
+            if painel_inicio {
+                widgets2.divisoria.set_position(painel);
+            } else {
+                widgets2.divisoria.set_position((total - painel).max(320));
+            }
+        });
+    }
 
     if let Some(caminho) = arquivo_inicial {
         abrir_documento(&app, &widgets, caminho);

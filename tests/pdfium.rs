@@ -418,3 +418,112 @@ fn pagina_girada_area_dentro_da_folha() {
         "área fora da folha exibida: {area:?}"
     );
 }
+
+/// Arquivo que guarda **letra por objeto** (cada letra um
+/// trecho, caixa de tinta com altura própria): clicar tem
+/// que reconhecer a frase inteira, não uma letra por vez.
+/// Não pode depender do arquivo.
+#[test]
+fn frase_letra_a_letra_volta_inteira() {
+    use bigpdfeditor::modelo::Retangulo;
+    use bigpdfeditor::pdfium::{CorRgba, FonteTrecho, Trecho};
+    let frase = "Declaro que as informacoes sao verdadeiras";
+    let mut trechos = Vec::new();
+    let mut x = 57.0;
+    for ch in frase.chars() {
+        if ch == ' ' {
+            x += 4.0;
+            continue;
+        }
+        // Caixa de tinta: ascendente alta, x-height baixa,
+        // descendente funda — centros todos diferentes.
+        let (y, altura) = match ch {
+            'D' | 'l' | 't' | 'i' | 'f' => (93.4, 8.6),
+            'q' | 'p' => (95.5, 8.9),
+            _ => (95.5, 6.6),
+        };
+        trechos.push(Trecho {
+            pagina: 0,
+            indice_objeto: trechos.len(),
+            texto: ch.to_string(),
+            fonte: FonteTrecho {
+                nome: "Helvetica".into(),
+                nome_completo: "Helvetica".into(),
+                familia: "Helvetica".into(),
+                embutida: false,
+                peso: 400,
+            },
+            tamanho: 12.0,
+            cor: CorRgba {
+                r: 0,
+                g: 0,
+                b: 0,
+                a: 255,
+            },
+            area: Retangulo::new(x, y, 5.5, altura),
+        });
+        x += 6.7;
+    }
+    let linhas = pdfium::linhas_de_trechos(&trechos);
+    assert_eq!(linhas.len(), 1, "linhas: {linhas:?}");
+    assert_eq!(linhas[0].texto, frase);
+    let blocos = bigpdfeditor::deteccao::blocos(0, &linhas);
+    assert_eq!(blocos.len(), 1, "blocos: {blocos:?}");
+    assert_eq!(blocos[0].texto, frase);
+}
+
+/// Fonte nominal com matriz escalada (24 com matriz 0,5
+/// desenha 12): o tamanho reconhecido é o que se vê na
+/// folha, senão o editor abre maior que o texto.
+#[test]
+fn tamanho_e_o_da_folha_nao_o_nominal() {
+    if !biblioteca_ou_pula() {
+        return;
+    }
+    let pasta = pasta_temporaria("matriz");
+    let caminho = pasta.join("matriz.pdf");
+    let stream = b"BT /F1 24 Tf 0.5 0 0 0.5 57 740 Tm (Frase desenhada em doze) Tj ET";
+    let objetos: Vec<Vec<u8>> = vec![
+        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] \
+          /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>"
+            .to_vec(),
+        [
+            format!("<< /Length {} >>\nstream\n", stream.len()).into_bytes(),
+            stream.to_vec(),
+            b"\nendstream".to_vec(),
+        ]
+        .concat(),
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_vec(),
+    ];
+    let mut pdf = b"%PDF-1.4\n".to_vec();
+    let mut posicoes = Vec::new();
+    for (i, objeto) in objetos.iter().enumerate() {
+        posicoes.push(pdf.len());
+        pdf.extend(format!("{} 0 obj\n", i + 1).bytes());
+        pdf.extend(objeto);
+        pdf.extend(b"\nendobj\n");
+    }
+    let xref = pdf.len();
+    pdf.extend(format!("xref\n0 {}\n0000000000 65535 f \n", objetos.len() + 1).bytes());
+    for posicao in &posicoes {
+        pdf.extend(format!("{posicao:010} 00000 n \n").bytes());
+    }
+    pdf.extend(
+        format!(
+            "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF",
+            objetos.len() + 1
+        )
+        .bytes(),
+    );
+    std::fs::write(&caminho, pdf).unwrap();
+    let documento = Documento::abrir(&caminho, None).unwrap();
+    let trechos = documento.trechos(0).unwrap();
+    assert_eq!(trechos.len(), 1, "trechos: {trechos:?}");
+    assert!(
+        (trechos[0].tamanho - 12.0).abs() < 0.1,
+        "tamanho na folha: {}",
+        trechos[0].tamanho
+    );
+}

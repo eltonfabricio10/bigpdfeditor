@@ -207,29 +207,187 @@ impl Trecho {
     }
 }
 
-/// Linhas de detecção a partir dos trechos do PDFium: trechos na
-/// mesma altura viram uma linha (com espaço no vão de palavra);
-/// vão grande na mesma altura é célula de tabela/coluna e fecha
-/// a célula, igual ao agrupamento antigo — "QuestãoAlternativa"
-/// colado não volta. O tamanho da linha é o tamanho real da
-/// fonte do trecho dominante, não a altura da caixa.
+/// Linhas de detecção a partir dos trechos do PDFium.
+///
+/// Arquivo real guarda texto de todo jeito: frase inteira,
+/// palavra a palavra e até **letra por objeto**. Agrupar tem
+/// que dar a mesma linha nos três casos — não pode depender
+/// do arquivo. Por isso: primeiro as faixas verticais (quem
+/// está na mesma altura visual é a mesma linha, sem importar
+/// a caixa de tinta de cada letra — ascendente, x-height e
+/// descendente têm centros diferentes e ordenar por centro
+/// embaralhava a frase e picava em letra solta), depois,
+/// dentro da faixa, ordem por x e corte só no vão que é
+/// célula/coluna de verdade.
 pub fn linhas_de_trechos(trechos: &[Trecho]) -> Vec<LinhaTexto> {
     let mut uteis: Vec<&Trecho> = trechos
         .iter()
         .filter(|t| !t.texto.trim().is_empty() && t.area.largura > 0.0 && t.area.altura > 0.0)
         .collect();
+    let tamanho_de = |t: &Trecho| {
+        if t.tamanho > 0.0 {
+            t.tamanho
+        } else {
+            t.area.altura
+        }
+    };
+    // Faixas: ordena pelo centro e encaixa na faixa cuja
+    // altura visual combina (centros perto ou caixas se
+    // sobrepondo bem). Linha vizinha fica a ~1,3 corpo de
+    // distância; letra da mesma linha, a fração disso.
     uteis.sort_by(|a, b| {
         let centro = |t: &Trecho| t.area.y + t.area.altura / 2.0;
         centro(a)
             .total_cmp(&centro(b))
             .then(a.area.x.total_cmp(&b.area.x))
     });
+    let mut faixas: Vec<Vec<&Trecho>> = Vec::new();
+    for trecho in uteis {
+        let centro = trecho.area.y + trecho.area.altura / 2.0;
+        let tamanho = tamanho_de(trecho);
+        let destino = faixas.iter_mut().rev().find(|faixa| {
+            // Compara com o trecho de maior tamanho da faixa
+            // (a referência da linha), não com a última letra.
+            let referencia = faixa
+                .iter()
+                .max_by(|a, b| tamanho_de(a).total_cmp(&tamanho_de(b)))
+                .unwrap();
+            let centro_ref = referencia.area.y + referencia.area.altura / 2.0;
+            let sobreposicao = (trecho.area.baixo().min(referencia.area.baixo())
+                - trecho.area.y.max(referencia.area.y))
+            .max(0.0);
+            (centro - centro_ref).abs() <= tamanho.max(tamanho_de(referencia)) * 0.55
+                || sobreposicao > trecho.area.altura.min(referencia.area.altura) * 0.4
+        });
+        match destino {
+            Some(faixa) => faixa.push(trecho),
+            None => faixas.push(vec![trecho]),
+        }
+    }
+    for faixa in &mut faixas {
+        faixa.sort_by(|a, b| a.area.x.total_cmp(&b.area.x));
+    }
+    // Vão grande na mesma faixa pode ser célula de tabela ou
+    // só palavra espaçada (justificado abre vão de mais de um
+    // corpo). Célula se denuncia repetindo a mesma fronteira
+    // nas outras linhas; vão de palavra, não. Fronteira que
+    // repete em outra faixa corta; vão isolado até 2,4 corpos
+    // continua a frase. Vão maior que isso é coluna/campo.
+    let fronteiras: Vec<(usize, f64)> = faixas
+        .iter()
+        .enumerate()
+        .flat_map(|(i, faixa)| {
+            faixa.windows(2).filter_map(move |par| {
+                let vao = par[1].area.x - par[0].area.direita();
+                (vao > tamanho_de(par[0]).max(tamanho_de(par[1])) * 0.95)
+                    .then_some((i, par[0].area.direita()))
+            })
+        })
+        .collect();
+    // Fronteira de célula repete perto nas outras linhas e
+    // nenhum texto das outras linhas atravessa ela (título de
+    // largura total, faixa de um trecho só, não conta).
+    // Justificado é o contrário: palavra das outras linhas
+    // atravessa qualquer fronteira inventada.
+    let repete = |faixa: usize, direita: f64| {
+        let perto = fronteiras
+            .iter()
+            .any(|(outra, x)| *outra != faixa && (x - direita).abs() <= 26.0);
+        let atravessa = faixas.iter().enumerate().any(|(outra, f)| {
+            outra != faixa
+                && f.len() > 1
+                && f.iter()
+                    .any(|t| t.area.x < direita - 2.0 && t.area.direita() > direita + 2.0)
+        });
+        perto && !atravessa
+    };
+
     let mut linhas: Vec<LinhaTexto> = Vec::new();
-    // Linha aberta: (texto, área, tamanho, direita do último trecho)
-    let mut aberta: Option<(String, Retangulo, f64, f64)> = None;
-    let fechar = |linhas: &mut Vec<LinhaTexto>,
-                  aberta: &mut Option<(String, Retangulo, f64, f64)>| {
-        if let Some((texto, area, tamanho, _)) = aberta.take() {
+    for (indice_faixa, faixa) in faixas.iter().enumerate() {
+        // Segmentos da faixa separados por célula/coluna.
+        let mut segmentos: Vec<Vec<&Trecho>> = vec![Vec::new()];
+        for par in faixa.windows(2) {
+            segmentos.last_mut().unwrap().push(par[0]);
+            let vao = par[1].area.x - par[0].area.direita();
+            let corpo = tamanho_de(par[0]).max(tamanho_de(par[1]));
+            let rotulo = par[0].texto.trim().ends_with(':');
+            if vao > corpo * 2.4
+                || (vao > corpo * 0.95 && (rotulo || repete(indice_faixa, par[0].area.direita())))
+            {
+                segmentos.push(Vec::new());
+            }
+        }
+        if let Some(ultimo) = faixa.last() {
+            segmentos.last_mut().unwrap().push(ultimo);
+        }
+        for segmento in segmentos {
+            if segmento.is_empty() {
+                continue;
+            }
+            // Espaço entre letras soltas: o vão de palavra é
+            // bem maior que o vão típico entre letras daquela
+            // linha (tracking largo também). Entre palavras
+            // (trecho com mais de uma letra), vão de palavra
+            // comum já separa.
+            let vaos_letra: Vec<f64> = segmento
+                .windows(2)
+                .filter(|par| {
+                    par[0].texto.trim().chars().count() <= 1
+                        && par[1].texto.trim().chars().count() <= 1
+                })
+                // Avanço entre origens, não vão de tinta:
+                // letra estreita ("l", "i") tem vão grande
+                // sem ser fim de palavra.
+                .map(|par| par[1].area.x - par[0].area.x)
+                .filter(|vao| *vao > 0.0)
+                .collect();
+            let vao_tipico = if vaos_letra.is_empty() {
+                0.0
+            } else {
+                let mut ordenados = vaos_letra.clone();
+                ordenados.sort_by(f64::total_cmp);
+                ordenados[ordenados.len() / 2]
+            };
+            let mut texto = String::new();
+            let mut area = segmento[0].area;
+            let mut tamanho = tamanho_de(segmento[0]);
+            for (i, trecho) in segmento.iter().enumerate() {
+                if i > 0 {
+                    let anterior = segmento[i - 1];
+                    let vao = trecho.area.x - anterior.area.direita();
+                    let corpo = tamanho_de(anterior).max(tamanho_de(trecho));
+                    let letras_soltas = anterior.texto.trim().chars().count() <= 1
+                        && trecho.texto.trim().chars().count() <= 1;
+                    let avanco = trecho.area.x - anterior.area.x;
+                    let separa = if letras_soltas {
+                        avanco > corpo * 0.7 && avanco > vao_tipico * 1.45 + 0.5
+                    } else {
+                        vao > corpo * 0.16
+                    };
+                    if separa
+                        && !texto.ends_with(char::is_whitespace)
+                        && !trecho.texto.starts_with(char::is_whitespace)
+                    {
+                        texto.push(' ');
+                    }
+                }
+                let pedaco = trecho.texto.replace(['\n', '\r'], " ");
+                // Letra solta vem com espaço grudado do motor
+                // ("l ", "r ") sem ser fim de palavra: quem
+                // decide o espaço é o vão, acima.
+                if trecho.texto.trim().chars().count() <= 1 {
+                    texto.push_str(pedaco.trim());
+                } else {
+                    texto.push_str(&pedaco);
+                }
+                let direita = area.direita().max(trecho.area.direita());
+                area.x = area.x.min(trecho.area.x);
+                area.largura = direita - area.x;
+                let baixo = area.baixo().max(trecho.area.baixo());
+                area.y = area.y.min(trecho.area.y);
+                area.altura = baixo - area.y;
+                tamanho = tamanho.max(tamanho_de(trecho));
+            }
             let texto = texto.trim().to_string();
             if !texto.is_empty() {
                 linhas.push(LinhaTexto {
@@ -243,52 +401,7 @@ pub fn linhas_de_trechos(trechos: &[Trecho]) -> Vec<LinhaTexto> {
                 });
             }
         }
-    };
-    for trecho in uteis {
-        let texto = trecho.texto.replace(['\n', '\r'], " ");
-        let tamanho = if trecho.tamanho > 0.0 {
-            trecho.tamanho
-        } else {
-            trecho.area.altura
-        };
-        let junta = aberta.as_ref().is_some_and(|(_, area, tam, direita)| {
-            let centro = trecho.area.y + trecho.area.altura / 2.0;
-            let centro_aberta = area.y + area.altura / 2.0;
-            (centro - centro_aberta).abs() <= tamanho.max(*tam) * 0.55
-                // Arquivo real guarda palavra a palavra e texto
-                // justificado abre vão de quase um corpo entre
-                // palavras: vão até ~1 corpo ainda é a mesma
-                // frase. Célula de tabela fica separada porque
-                // o vão entre colunas passa disso (Gabarito:
-                // 1,07 corpo no cabeçalho, muito mais nos dados).
-                && trecho.area.x - direita <= tamanho.max(*tam) * 0.95
-                && trecho.area.x >= area.x - 2.0
-        });
-        if junta {
-            let (texto_aberto, area, tam, direita) = aberta.as_mut().unwrap();
-            let vao = trecho.area.x - *direita;
-            if vao > tamanho * 0.16
-                && !texto_aberto.ends_with(char::is_whitespace)
-                && !texto.starts_with(char::is_whitespace)
-            {
-                texto_aberto.push(' ');
-            }
-            texto_aberto.push_str(&texto);
-            let nova_direita = area.direita().max(trecho.area.direita());
-            area.x = area.x.min(trecho.area.x);
-            area.largura = nova_direita - area.x;
-            area.y = area.y.min(trecho.area.y);
-            area.altura = area.baixo().max(trecho.area.baixo()) - area.y;
-            if trecho.area.largura > 0.0 {
-                *tam = (*tam).max(tamanho);
-            }
-            *direita = trecho.area.direita();
-        } else {
-            fechar(&mut linhas, &mut aberta);
-            aberta = Some((texto, trecho.area, tamanho, trecho.area.direita()));
-        }
     }
-    fechar(&mut linhas, &mut aberta);
     linhas
 }
 
