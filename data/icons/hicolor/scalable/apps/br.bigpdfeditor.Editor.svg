@@ -4,17 +4,14 @@
   <linearGradient id="paper" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#fff"/><stop offset="1" stop-color="#DCE8FF"/></linearGradient>
   <linearGradient id="red" x2="0" y2="1"><stop stop-color="#FF3434"/><stop offset="1" stop-color="#D90016"/></linearGradient>
   <linearGradient id="pencil" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#FFE36A"/><stop offset=".55" stop-color="#FFB51B"/><stop offset="1" stop-color="#F07808"/></linearGradient>
-  <filter id="shadow" x="-30%" y="-30%" width="160%" height="170%"><feGaussianBlur in="SourceAlpha" stdDeviation="18"/><feOffset dy="18"/><feComponentTransfer><feFuncA type="linear" slope=".35"/></feComponentTransfer><feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge></filter>
- </defs>
- <rect x="20" y="20" width="984" height="984" rx="220" fill="url(#bg)"/>
- <rect x="31" y="31" width="962" height="962" rx="207" fill="none" stroke="#62DFFF" stroke-width="8" opacity=".8"/>
- <path d="M70 520Q300 180 650 80" fill="none" stroke="#fff" stroke-width="48" opacity=".045" stroke-linecap="round"/>
+  <filter id="shadow" x="-30%" y="-30%" width="160%" height="170%"><feGaussianBlur in="SourceAlpha" stdDeviation="18"/><feOffset dy="18"/><feComponentTransfer><feFuncA type="linear" slope=".5"/></feComponentTransfer><feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+ </defs><g transform="translate(512 512) scale(1.06) translate(-512 -512)">
  <g filter="url(#shadow)">
-  <path d="M240 112H624L824 312V854Q824 900 778 900H240Q194 900 194 854V158Q194 112 240 112Z" fill="url(#paper)"/>
+  <path d="M240 112H624L824 312V854Q824 900 778 900H240Q194 900 194 854V158Q194 112 240 112Z" fill="url(#paper)" stroke="#6E8CC0" stroke-width="12" stroke-linejoin="round"/>
   <path d="M624 112V270Q624 312 666 312H824Z" fill="#F7FAFF"/><path d="M624 112V270Q624 312 666 312H824" fill="none" stroke="#C3D2F1" stroke-width="7"/>
   <rect x="126" y="220" width="500" height="184" rx="38" fill="url(#red)"/>
   <text x="376" y="356" text-anchor="middle" font-family="DejaVu Sans,Arial,sans-serif" font-size="132" font-weight="900" fill="#fff" letter-spacing="2">PDF</text>
-  <g fill="#91A4C8"><rect x="260" y="492" width="390" height="30" rx="15"/><rect x="260" y="558" width="330" height="30" rx="15"/><rect x="260" y="624" width="360" height="30" rx="15"/><rect x="260" y="690" width="250" height="30" rx="15"/></g>
+  <g fill="#748DB8"><rect x="260" y="492" width="390" height="30" rx="15"/><rect x="260" y="558" width="330" height="30" rx="15"/><rect x="260" y="624" width="360" height="30" rx="15"/><rect x="260" y="690" width="250" height="30" rx="15"/></g>
  </g>
  <g transform="translate(650 660) rotate(43)" filter="url(#shadow)">
   <rect x="-62" y="-360" width="124" height="112" rx="30" fill="#F32E35"/>
@@ -23,4 +20,4 @@
   <path d="M-60 190L0 286L60 190Z" fill="#F4C28B"/><path d="M-21 252L0 286L21 252L0 220Z" fill="#26334E"/><path d="M0 286L21 252L0 220Z" fill="#111B32"/>
  </g>
  <path d="M520 866Q650 900 818 810" fill="none" stroke="#075CE8" stroke-width="22" stroke-linecap="round"/>
-</svg>
+</g></svg>

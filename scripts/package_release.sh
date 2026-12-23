@@ -6,7 +6,7 @@
 #   └── bigpdfeditor-<versão>-linux-<arch>/
 #       ├── bin/bigpdfeditor            (stripado)
 #       ├── share/applications/br.bigpdfeditor.Editor.desktop
-#       ├── share/icons/hicolor/…     (PNG 16–512 + SVG)
+#       ├── share/icons/hicolor/…     (PNG 16–512 gerados do SVG + SVG)
 #       ├── share/locale/<idioma>/LC_MESSAGES/bigpdfeditor.mo
 #       ├── share/licenses/bigpdfeditor/LICENSE
 #       ├── share/doc/bigpdfeditor/README.md
@@ -35,6 +35,22 @@ ARCHIVE_PATH="$DIST_DIR/$BUNDLE.tar.gz"
 
 cd "$ROOT_DIR"
 
+# Os PNG do ícone são gerados do SVG (fonte única) no stage, em vez
+# de copiados de data/icons/…/apps/*.png. Rasterizador preferido:
+# rsvg-convert (pacote librsvg2-bin); senão gdk-pixbuf-thumbnailer
+# (libgdk-pixbuf2.0-bin) com o loader SVG (librsvg2-common). Sem
+# nenhum dos dois, para antes de compilar, com o recado claro.
+ICONE_SVG="data/icons/hicolor/scalable/apps/br.bigpdfeditor.Editor.svg"
+if command -v rsvg-convert >/dev/null; then
+  rasterizar_icone() { rsvg-convert -w "$1" -h "$1" "$ICONE_SVG" -o "$2"; }
+elif command -v gdk-pixbuf-thumbnailer >/dev/null; then
+  rasterizar_icone() { gdk-pixbuf-thumbnailer -s "$1" "$ICONE_SVG" "$2"; }
+else
+  echo "Falta um rasterizador de SVG para gerar os PNG do ícone:" >&2
+  echo "instale librsvg2-bin (rsvg-convert) ou libgdk-pixbuf2.0-bin + librsvg2-common (gdk-pixbuf-thumbnailer com loader SVG)." >&2
+  exit 1
+fi
+
 cargo build --locked --release --bin bigpdfeditor --target-dir "$TARGET_DIR"
 
 # Árvore de instalação limpa a cada rodada (nada de arquivo velho).
@@ -55,10 +71,16 @@ fi
 install -m644 data/applications/br.bigpdfeditor.Editor.desktop \
   "$STAGE_DIR/share/applications/br.bigpdfeditor.Editor.desktop"
 for size in 16 24 32 48 64 128 256 512; do
-  install -Dm644 "data/icons/hicolor/${size}x${size}/apps/br.bigpdfeditor.Editor.png" \
-    "$STAGE_DIR/share/icons/hicolor/${size}x${size}/apps/br.bigpdfeditor.Editor.png"
+  destino_png="$STAGE_DIR/share/icons/hicolor/${size}x${size}/apps/br.bigpdfeditor.Editor.png"
+  install -d "$(dirname "$destino_png")"
+  if ! rasterizar_icone "$size" "$destino_png"; then
+    echo "Não consegui gerar o PNG ${size}x${size} do ícone a partir de $ICONE_SVG." >&2
+    echo "Se o rasterizador é o gdk-pixbuf-thumbnailer, confira se o loader SVG (librsvg2-common) está instalado." >&2
+    exit 1
+  fi
+  chmod 644 "$destino_png"
 done
-install -Dm644 data/icons/hicolor/scalable/apps/br.bigpdfeditor.Editor.svg \
+install -Dm644 "$ICONE_SVG" \
   "$STAGE_DIR/share/icons/hicolor/scalable/apps/br.bigpdfeditor.Editor.svg"
 
 # Traduções compiladas (.po -> .mo) com o msgfmt do gettext,
