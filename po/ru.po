@@ -296,6 +296,30 @@ msgstr "Формат даты"
 msgid "Folder for copies"
 msgstr "Папка для копий"
 
+#. campo: escolher
+msgid "Choose…"
+msgstr "Выбрать…"
+
+#. campo: mesma_pasta_original
+msgid "Same folder as the original"
+msgstr "Та же папка, что и у оригинала"
+
+#. campo: padrao_idioma
+msgid "Language default"
+msgstr "По умолчанию для языка"
+
+#. campo: tema
+msgid "Theme"
+msgstr "Тема"
+
+#. campo: tema_claro
+msgid "Light"
+msgstr "Светлая"
+
+#. campo: tema_escuro
+msgid "Dark"
+msgstr "Тёмная"
+
 
 
 
@@ -596,6 +620,11 @@ msgstr "Документу нужна хотя бы одна страница."
 msgid "Original font: {nome}"
 msgstr "Исходный шрифт: {nome}"
 
+#. campo: fonte_sem_nome
+msgid "unnamed in the document"
+msgstr "без имени в документе"
+
+
 #. campo: cortar_imagem
 msgid "Crop image"
 msgstr "Обрезать изображение"
@@ -631,6 +660,18 @@ msgstr "Прозрачность"
 #. campo: sombra
 msgid "Shadow"
 msgstr "Тень"
+
+#. campo: sombra_distancia
+msgid "Distance"
+msgstr "Расстояние"
+
+#. campo: sombra_direcao
+msgid "Direction"
+msgstr "Направление"
+
+#. campo: sombra_suavidade
+msgid "Softness"
+msgstr "Мягкость"
 
 #. campo: voltar_original
 msgid "Back to original"
@@ -765,3 +806,39 @@ msgstr "Переместить выбранное (перетащить)"
 
 msgid "Clear selection"
 msgstr "Снять выделение"
+
+#. campo: menu_arquivo
+msgid "File"
+msgstr "Файл"
+
+#. campo: menu_editar
+msgid "Edit"
+msgstr "Правка"
+
+#. campo: menu_ver
+msgid "View"
+msgstr "Вид"
+
+#. campo: desfazer
+msgid "Undo"
+msgstr "Отменить"
+
+#. campo: refazer
+msgid "Redo"
+msgstr "Повторить"
+
+#. campo: margens
+msgid "Margins"
+msgstr "Поля"
+
+#. campo: lateral_esquerda
+msgid "Side panel on the left"
+msgstr "Боковая панель слева"
+
+#. campo: lateral_direita
+msgid "Side panel on the right"
+msgstr "Боковая панель справа"
+
+#. campo: fonte_equivalente_aviso
+msgid "The original font does not have {letras}; that part came out in an equivalent font."
+msgstr "В исходном шрифте нет {letras}; эта часть вышла эквивалентным шрифтом."

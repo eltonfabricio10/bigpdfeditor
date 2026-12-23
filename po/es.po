@@ -296,6 +296,30 @@ msgstr "Formato de la fecha"
 msgid "Folder for copies"
 msgstr "Carpeta de las copias"
 
+#. campo: escolher
+msgid "Choose…"
+msgstr "Elegir…"
+
+#. campo: mesma_pasta_original
+msgid "Same folder as the original"
+msgstr "Misma carpeta que el original"
+
+#. campo: padrao_idioma
+msgid "Language default"
+msgstr "Predeterminado del idioma"
+
+#. campo: tema
+msgid "Theme"
+msgstr "Tema"
+
+#. campo: tema_claro
+msgid "Light"
+msgstr "Claro"
+
+#. campo: tema_escuro
+msgid "Dark"
+msgstr "Oscuro"
+
 
 
 
@@ -596,6 +620,11 @@ msgstr "El documento necesita al menos una página."
 msgid "Original font: {nome}"
 msgstr "Fuente original: {nome}"
 
+#. campo: fonte_sem_nome
+msgid "unnamed in the document"
+msgstr "sin nombre en el documento"
+
+
 #. campo: cortar_imagem
 msgid "Crop image"
 msgstr "Recortar imagen"
@@ -631,6 +660,18 @@ msgstr "Transparencia"
 #. campo: sombra
 msgid "Shadow"
 msgstr "Sombra"
+
+#. campo: sombra_distancia
+msgid "Distance"
+msgstr "Distancia"
+
+#. campo: sombra_direcao
+msgid "Direction"
+msgstr "Dirección"
+
+#. campo: sombra_suavidade
+msgid "Softness"
+msgstr "Suavidad"
 
 #. campo: voltar_original
 msgid "Back to original"
@@ -765,3 +806,39 @@ msgstr "Mover seleccionados (arrastrar)"
 
 msgid "Clear selection"
 msgstr "Limpiar selección"
+
+#. campo: menu_arquivo
+msgid "File"
+msgstr "Archivo"
+
+#. campo: menu_editar
+msgid "Edit"
+msgstr "Editar"
+
+#. campo: menu_ver
+msgid "View"
+msgstr "Ver"
+
+#. campo: desfazer
+msgid "Undo"
+msgstr "Deshacer"
+
+#. campo: refazer
+msgid "Redo"
+msgstr "Rehacer"
+
+#. campo: margens
+msgid "Margins"
+msgstr "Márgenes"
+
+#. campo: lateral_esquerda
+msgid "Side panel on the left"
+msgstr "Panel lateral a la izquierda"
+
+#. campo: lateral_direita
+msgid "Side panel on the right"
+msgstr "Panel lateral a la derecha"
+
+#. campo: fonte_equivalente_aviso
+msgid "The original font does not have {letras}; that part came out in an equivalent font."
+msgstr "La fuente original no tiene {letras}; esa parte salió en una fuente equivalente."

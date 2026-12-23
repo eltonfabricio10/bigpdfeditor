@@ -25,33 +25,137 @@ pub fn nome_limpo(base_font: &str) -> String {
     nome.trim().to_string()
 }
 
-/// Família candidata a partir do nome real: tira sufixo de
-/// estilo (`Arial-BoldMT` -> `Arial`, `TimesNewRomanPS-ItalicMT`
-/// -> `TimesNewRomanPS`) e separa CamelCase (`TimesNewRoman` ->
-/// `Times New Roman`).
-pub fn familia_candidata(base_font: &str) -> String {
+/// Palavras de estilo que vêm grudadas no nome da família
+/// (`ArialBold`, `HelveticaNeueLight`): são peso/estilo, não
+/// família — quem mostra peso/itálico é a lateral.
+const ESTILOS_GRUDADOS: &[&str] = &[
+    "BoldOblique",
+    "BoldItalic",
+    "Semibold",
+    "SemiBold",
+    "DemiBold",
+    "ExtraBold",
+    "UltraBold",
+    "Oblique",
+    "Italic",
+    "Regular",
+    "Medium",
+    "Black",
+    "Heavy",
+    "Light",
+    "Thin",
+    "Bold",
+    "Book",
+];
+
+/// Nome humano da fonte do documento, pra lateral e seletor:
+/// sem etiqueta de subset, sem sufixo de estilo e com os
+/// espaços que o nome grudado esconde
+/// (`MPDFAA+DejaVuSansCondensed-BoldOblique` ->
+/// `DejaVu Sans Condensed`, `Helvetica-Bold` -> `Helvetica`).
+/// Mostrar o nome cru fazia parecer que o editor não
+/// reconheceu a fonte — reconhecia, mas falava outra língua.
+pub fn nome_exibicao(base_font: &str) -> String {
     let nome = nome_limpo(base_font);
-    let base = nome
+    // Estilo depois de '-' ou ',' não é família.
+    let mut base = nome
         .split(['-', ','])
         .next()
         .unwrap_or(&nome)
         .trim()
+        .trim_end_matches("PSMT")
         .trim_end_matches("MT")
-        .trim_end_matches("PS");
+        .trim_end_matches("PS")
+        .to_string();
+    // Estilo grudado no fim, sem separador.
+    loop {
+        let mut tirou = false;
+        for estilo in ESTILOS_GRUDADOS {
+            if base.len() > estilo.len()
+                && base.ends_with(estilo)
+                && !base[..base.len() - estilo.len()].ends_with(' ')
+            {
+                base.truncate(base.len() - estilo.len());
+                tirou = true;
+                break;
+            }
+        }
+        if !tirou {
+            break;
+        }
+    }
+    // Separa CamelCase (`TimesNewRoman` -> `Times New Roman`),
+    // sem quebrar marca que é uma palavra só (`DejaVu`).
     let mut saida = String::new();
     let chars: Vec<char> = base.chars().collect();
     for (i, c) in chars.iter().enumerate() {
         if i > 0
             && c.is_ascii_uppercase()
+            && chars[i - 1] != ' '
             && (chars[i - 1].is_ascii_lowercase()
                 || (i + 1 < chars.len() && chars[i + 1].is_ascii_lowercase()))
-            && chars[i - 1] != ' '
+            && !base[..base.char_indices().nth(i).map(|(b, _)| b).unwrap_or(0)].ends_with("Deja")
         {
             saida.push(' ');
         }
         saida.push(*c);
     }
-    saida.trim().to_string()
+    saida.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// Família candidata a partir do nome real: o nome humano,
+/// incluindo a largura (`DejaVu Sans Condensed`), que é como
+/// o fontconfig conhece a família tipográfica.
+pub fn familia_candidata(base_font: &str) -> String {
+    nome_exibicao(base_font)
+}
+
+/// Largura que faz parte do nome (`Condensed`, `Narrow`...):
+/// no fontconfig ela às vezes é família, às vezes é estilo
+/// da família sem largura (`DejaVu Sans` + estilo Condensed).
+const LARGURAS: &[&str] = &[
+    "Condensed",
+    "Compressed",
+    "Expanded",
+    "Extended",
+    "Narrow",
+    "Wide",
+];
+
+/// Candidatas pra procurar no sistema: (família, largura).
+/// Primeiro o nome inteiro; depois a família sem a largura,
+/// com a largura indo pro estilo.
+pub fn candidatas_sistema(base_font: &str) -> Vec<(String, Option<&'static str>)> {
+    let candidata = familia_candidata(base_font);
+    let mut saida = vec![(candidata.clone(), None)];
+    if let Some((sem_largura, ultima)) = candidata.rsplit_once(' ')
+        && let Some(&largura) = LARGURAS.iter().find(|l| **l == ultima)
+        && !sem_largura.is_empty()
+    {
+        saida.push((sem_largura.to_string(), Some(largura)));
+    }
+    saida
+}
+
+/// Da lista de famílias que o fontconfig devolve pra uma
+/// fonte (`DejaVu Sans,DejaVu Sans Condensed`), a que
+/// corresponde ao nome do documento — a mais específica,
+/// não a primeira. Pegar a primeira perdia o Condensed e o
+/// editor redesenhava na largura normal: fonte "quebrada".
+pub fn familia_preferida(lista: &str, base_font: &str) -> Option<String> {
+    let entradas: Vec<&str> = lista
+        .split(',')
+        .map(|f| f.trim())
+        .filter(|f| !f.is_empty())
+        .collect();
+    let candidata = normalizar(&familia_candidata(base_font));
+    if let Some(exata) = entradas.iter().find(|f| normalizar(f) == candidata) {
+        return Some(exata.to_string());
+    }
+    entradas
+        .iter()
+        .max_by_key(|f| f.chars().count())
+        .map(|f| f.to_string())
 }
 
 fn normalizar(nome: &str) -> String {
@@ -71,28 +175,61 @@ pub fn familia_exata(pedida: &str, devolvida: &str) -> bool {
 /// Família exata instalada no sistema, se houver (fontconfig).
 /// Devolve o nome da família como o sistema a chama.
 pub fn sistema_exata(base_font: &str, negrito: bool, italico: bool) -> Option<String> {
-    let candidata = familia_candidata(base_font);
-    if candidata.is_empty() {
-        return None;
+    // Estilo do fontconfig varia por família (Italic x
+    // Oblique); tenta os dois nomes do mesmo estilo.
+    let estilos: &[&str] = match (negrito, italico) {
+        (true, true) => &["Bold Italic", "Bold Oblique"],
+        (true, false) => &["Bold"],
+        (false, true) => &["Italic", "Oblique"],
+        (false, false) => &["Regular", "Book"],
+    };
+    for (candidata, largura) in candidatas_sistema(base_font) {
+        if candidata.is_empty() {
+            continue;
+        }
+        for estilo in estilos {
+            let estilo = match largura {
+                Some(largura) if *estilo == "Regular" || *estilo == "Book" => largura.to_string(),
+                Some(largura) => format!("{largura} {estilo}"),
+                None => estilo.to_string(),
+            };
+            let Ok(saida) = std::process::Command::new("fc-match")
+                .args([
+                    "-f",
+                    "%{family}\t%{style}",
+                    &format!("{candidata}:style={estilo}"),
+                ])
+                .output()
+            else {
+                continue;
+            };
+            let texto = String::from_utf8_lossy(&saida.stdout);
+            let mut partes = texto.trim().split('\t');
+            let familia = partes.next().unwrap_or("").trim().to_string();
+            let estilo_devolvido = partes.next().unwrap_or("");
+            // fc-match sempre devolve alguma fonte, mesmo sem
+            // a largura/peso pedidos: só vale se o estilo que
+            // voltou é o que foi pedido (senão a "exata" é a
+            // largura normal disfarçada).
+            let estilo_ok = largura.is_none_or(|l| estilo_devolvido.contains(l))
+                && (!negrito || estilo_devolvido.contains("Bold"))
+                && (!italico
+                    || estilo_devolvido.contains("Italic")
+                    || estilo_devolvido.contains("Oblique"));
+            if estilo_ok && familia_exata(&candidata, &familia) {
+                // Achou pela família sem largura: quem vale é o
+                // nome inteiro, com a largura — é a família
+                // tipográfica que o fontconfig lista pra ela.
+                return Some(match largura {
+                    Some(_) => familia_candidata(base_font),
+                    None => {
+                        familia_preferida(&familia, base_font).unwrap_or_else(|| candidata.clone())
+                    }
+                });
+            }
+        }
     }
-    let estilo = crate::fonte_sistema::estilo_fc(negrito, italico);
-    let saida = std::process::Command::new("fc-match")
-        .args(["-f", "%{family}", &format!("{candidata}:style={estilo}")])
-        .output()
-        .ok()?;
-    let familia = String::from_utf8_lossy(&saida.stdout).trim().to_string();
-    if familia_exata(&candidata, &familia) {
-        Some(
-            familia
-                .split(',')
-                .next()
-                .unwrap_or(&familia)
-                .trim()
-                .to_string(),
-        )
-    } else {
-        None
-    }
+    None
 }
 
 /// Fonte embutida extraível pra tela.

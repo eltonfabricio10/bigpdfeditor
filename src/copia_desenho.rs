@@ -56,25 +56,37 @@ impl Tela {
         self.op("Q", vec![]);
     }
     /// Sombra da imagem: retângulo cinza deslocado atrás dela.
-    pub(crate) fn sombra(&mut self, area: Retangulo, intensidade: f64) {
+    /// Suavidade espalha em camadas cada vez mais claras.
+    pub(crate) fn sombra(
+        &mut self,
+        area: Retangulo,
+        intensidade: f64,
+        dx: f64,
+        dy: f64,
+        suavidade: f64,
+    ) {
         if intensidade <= 0.001 {
             return;
         }
-        let desloc = 4.0 + intensidade.clamp(0.0, 1.0) * 8.0;
-        let cinza = 1.0 - intensidade.clamp(0.0, 1.0) * 0.45;
-        self.op("q", vec![]);
-        self.op("rg", vec![real(cinza), real(cinza), real(cinza)]);
-        self.op(
-            "re",
-            vec![
-                real(area.x + desloc),
-                real(self.y_pdf(area.baixo() + desloc)),
-                real(area.largura),
-                real(area.altura),
-            ],
-        );
-        self.op("f", vec![]);
-        self.op("Q", vec![]);
+        let camadas = 1 + (suavidade.clamp(0.0, 1.0) * 7.0).round() as i32;
+        for camada in (0..camadas).rev() {
+            let espalha = camada as f64 * suavidade.clamp(0.0, 1.0) * 3.0;
+            let fracao = 1.0 - camada as f64 / camadas as f64;
+            let cinza = 1.0 - intensidade.clamp(0.0, 1.0) * 0.45 * fracao;
+            self.op("q", vec![]);
+            self.op("rg", vec![real(cinza), real(cinza), real(cinza)]);
+            self.op(
+                "re",
+                vec![
+                    real(area.x + dx - espalha),
+                    real(self.y_pdf(area.baixo() + dy + espalha)),
+                    real(area.largura + espalha * 2.0),
+                    real(area.altura + espalha * 2.0),
+                ],
+            );
+            self.op("f", vec![]);
+            self.op("Q", vec![]);
+        }
     }
     pub(crate) fn linha(
         &mut self,
@@ -434,15 +446,36 @@ impl Fontes {
 
     /// Fonte do sistema embutida, se houver e cobrir o texto.
     fn embutida(&mut self, doc: &mut Document, formato: &Formatacao) -> Option<FontePronta> {
-        let chave = format!("embutida-{}", chave_estilo(formato));
-        if let Some(pronta) = self.cache.get(&chave) {
-            return Some(pronta.clone());
-        }
         let texto = self
             .textos_por_estilo
             .get(&chave_estilo(formato))
             .cloned()
             .unwrap_or_default();
+        self.embutida_texto(doc, formato, &texto)
+    }
+
+    /// Igual a `embutida`, com o texto dado (família exata do
+    /// documento não está na união por estilo do bloco).
+    fn embutida_texto(
+        &mut self,
+        doc: &mut Document,
+        formato: &Formatacao,
+        texto: &str,
+    ) -> Option<FontePronta> {
+        // Subset cobre só o texto embutido: cache por estilo +
+        // texto, senão o segundo bloco da mesma família exata
+        // herdava subset sem os caracteres dele.
+        let hash = {
+            use std::hash::{Hash, Hasher};
+            let mut h = std::collections::hash_map::DefaultHasher::new();
+            texto.hash(&mut h);
+            h.finish()
+        };
+        let chave = format!("embutida-{}-{hash:x}", chave_estilo(formato));
+        if let Some(pronta) = self.cache.get(&chave) {
+            return Some(pronta.clone());
+        }
+        let texto = texto.to_string();
         let Some((id, pronta)) = fonte::embutir_formatacao(
             doc,
             formato.familia,
@@ -556,6 +589,21 @@ impl Fontes {
                 return pronta;
             }
         }
+        // Original não reutilizável (subset sem o caractere
+        // novo da correção): família exata do documento
+        // instalada no sistema, antes da genérica — corrigir
+        // uma palavra não pode trocar a fonte do bloco.
+        if bloco.formato.nome_fonte.is_none()
+            && let Some(nome) = &bloco.fonte_original
+        {
+            let mut formato = bloco.formato.clone();
+            formato.nome_fonte = Some(crate::fonte_tela::familia_candidata(nome));
+            if let Some(pronta) = self.embutida_texto(doc, &formato, &bloco.texto)
+                && pronta.codificador.cobre(&bloco.texto)
+            {
+                return pronta;
+            }
+        }
         if let Some(pronta) = self.embutida(doc, &bloco.formato)
             && pronta.codificador.cobre(&bloco.texto)
         {
@@ -581,6 +629,17 @@ impl Fontes {
     ) -> FontePronta {
         let mut copia = bloco.clone();
         copia.formato = formato.clone();
+        if formato.nome_fonte.is_none()
+            && let Some(nome) = &bloco.fonte_original
+        {
+            let mut exato = formato.clone();
+            exato.nome_fonte = Some(crate::fonte_tela::familia_candidata(nome));
+            if let Some(pronta) = self.embutida_texto(doc, &exato, &copia.texto)
+                && pronta.codificador.cobre(&copia.texto)
+            {
+                return pronta;
+            }
+        }
         if let Some(pronta) = self.embutida(doc, formato)
             && pronta.codificador.cobre(&copia.texto)
         {

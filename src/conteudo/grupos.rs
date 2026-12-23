@@ -88,6 +88,11 @@ pub(super) fn agrupar(
     let mut ctm = IDENTIDADE;
     let mut pilha: Vec<Matriz> = Vec::new();
     let mut cores: Vec<Operation> = Vec::new();
+    // Fonte de texto vigente e pilha do estado gráfico
+    // (cores + fonte) pro q/Q: sem restaurar no Q, a sombra
+    // cinza do título vazava como cor do texto de verdade.
+    let mut fonte_texto: Option<(String, f64)> = None;
+    let mut pilha_estado: Vec<EstadoGrafico> = Vec::new();
     // Pedaço em construção (estado + caminho até pintar).
     let mut atual: Vec<Operation> = Vec::new();
     let mut caixa = Caixa::new();
@@ -132,10 +137,15 @@ pub(super) fn agrupar(
         match nome {
             "q" => {
                 pilha.push(ctm);
+                pilha_estado.push((cores.clone(), fonte_texto.clone()));
                 atual.push(op.clone());
             }
             "Q" => {
                 ctm = pilha.pop().unwrap_or(IDENTIDADE);
+                if let Some((cores_salvas, fonte_salva)) = pilha_estado.pop() {
+                    cores = cores_salvas;
+                    fonte_texto = fonte_salva;
+                }
                 if atual.iter().any(|o| o.operator == "q") {
                     atual.push(op.clone());
                 } else {
@@ -260,8 +270,17 @@ pub(super) fn agrupar(
                 // Estado acumulado antes do texto (cores etc.) vai
                 // junto no primeiro grupo de texto.
                 let prefixo = std::mem::take(&mut atual);
-                let (novos, consumidos) =
-                    grupos_de_texto(&operacoes[i..], &ctm, altura, &cores, prefixo, grupos.len());
+                let (novos, consumidos, fonte_final, estado_final) = grupos_de_texto(
+                    &operacoes[i..],
+                    &ctm,
+                    altura,
+                    &cores,
+                    prefixo,
+                    grupos.len(),
+                    fonte_texto.clone(),
+                );
+                fonte_texto = fonte_final;
+                cores = estado_final;
                 grupos.extend(novos);
                 i += consumidos;
                 caixa = Caixa::new();
@@ -301,7 +320,16 @@ pub(super) fn agrupar(
                 }
                 atual.push(op.clone());
                 // Consome Qs que fecham qs abertos neste pedaço.
-                i += consumir_fechamentos(operacoes, i, &mut atual, &mut pilha, &mut ctm);
+                i += consumir_fechamentos(
+                    operacoes,
+                    i,
+                    &mut atual,
+                    &mut pilha,
+                    &mut ctm,
+                    &mut pilha_estado,
+                    &mut cores,
+                    &mut fonte_texto,
+                );
                 let ordem = if tipo == Tipo::Imagem {
                     let o = ordem_imagem;
                     ordem_imagem += 1;
@@ -328,7 +356,16 @@ pub(super) fn agrupar(
             }
             _ if PINTURAS.contains(&nome) => {
                 atual.push(op.clone());
-                i += consumir_fechamentos(operacoes, i, &mut atual, &mut pilha, &mut ctm);
+                i += consumir_fechamentos(
+                    operacoes,
+                    i,
+                    &mut atual,
+                    &mut pilha,
+                    &mut ctm,
+                    &mut pilha_estado,
+                    &mut cores,
+                    &mut fonte_texto,
+                );
                 let tipo = if recorte && nome == "n" {
                     Tipo::Recorte
                 } else if caixa.vazia {
@@ -371,12 +408,16 @@ pub(super) fn agrupar(
 
 /// Depois de pintar, Qs seguintes que fecham q aberto no pedaço
 /// fazem parte dele. Devolve quantos Q extras consumiu.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn consumir_fechamentos(
     operacoes: &[Operation],
     i: usize,
     atual: &mut Vec<Operation>,
     pilha: &mut Vec<Matriz>,
     ctm: &mut Matriz,
+    pilha_estado: &mut Vec<EstadoGrafico>,
+    cores: &mut Vec<Operation>,
+    fonte_texto: &mut Option<(String, f64)>,
 ) -> usize {
     let abertos = atual.iter().filter(|o| o.operator == "q").count()
         - atual.iter().filter(|o| o.operator == "Q").count();
@@ -385,6 +426,10 @@ pub(super) fn consumir_fechamentos(
         match operacoes.get(i + 1 + consumidos) {
             Some(proxima) if proxima.operator == "Q" => {
                 *ctm = pilha.pop().unwrap_or(IDENTIDADE);
+                if let Some((cores_salvas, fonte_salva)) = pilha_estado.pop() {
+                    *cores = cores_salvas;
+                    *fonte_texto = fonte_salva;
+                }
                 atual.push(proxima.clone());
                 consumidos += 1;
             }

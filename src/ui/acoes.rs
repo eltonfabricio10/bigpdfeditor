@@ -71,8 +71,9 @@ fn rotulo_assinatura(rotulo: &str) -> bool {
 fn ler_pixels(caminho: &PathBuf) -> Result<(u32, u32, Vec<u8>), String> {
     // Teto de 2000 px por lado: foto de celular como assinatura
     // não pode estourar a memória; na folha ela tem ~180 pt.
-    let pixbuf = gtk4::gdk_pixbuf::Pixbuf::from_file_at_scale(caminho, 2000, 2000, true)
-        .map_err(|e| e.to_string())?;
+    let pixbuf =
+        gtk4::gdk_pixbuf::Pixbuf::from_file_at_scale(caminho, TETO_PIXELS, TETO_PIXELS, true)
+            .map_err(|e| e.to_string())?;
     let (largura, altura) = (pixbuf.width().max(0) as u32, pixbuf.height().max(0) as u32);
     let canais = pixbuf.n_channels() as usize;
     let passo = pixbuf.rowstride() as usize;
@@ -157,6 +158,9 @@ pub(super) fn inserir_assinatura(app: &Compartilhado, widgets: &Tela) {
                 transparencia: 0.0,
                 corte: None,
                 sombra: 0.0,
+                sombra_distancia: 8.0,
+                sombra_direcao: 45.0,
+                sombra_suavidade: 0.0,
             });
             a.selecao = Selecao::Imagem(a.estado.imagens.len() - 1);
             drop(a);
@@ -203,14 +207,46 @@ pub(super) fn escolher_imagem(app: &Compartilhado, widgets: &Tela) {
     );
 }
 
-/// Pixels de bytes de imagem (colar da área de transferência).
+/// Teto de pixels por lado de imagem que entra (arquivo,
+/// assinatura e colar): foto gigante não estoura a memória
+/// nem o tick do slider; na folha ela tem centenas de pontos.
+pub(super) const TETO_PIXELS: i32 = 2000;
+
+/// Pixels de bytes de imagem (colar da área de transferência),
+/// com o mesmo teto de 2000 px/lado do arquivo inserido.
 pub(super) fn pixels_de_bytes(bytes: &gtk4::glib::Bytes) -> Result<(u32, u32, Vec<u8>), String> {
     let carregador = gtk4::gdk_pixbuf::PixbufLoader::new();
+    // Pede a redução proporcional já na decodificação (o
+    // set_size direto esticaria pra 2000×2000); o
+    // scale_simple abaixo é o cinto se o formato ignorar.
+    carregador.connect_size_prepared(|carregador, largura, altura| {
+        if largura > TETO_PIXELS || altura > TETO_PIXELS {
+            let escala =
+                (TETO_PIXELS as f64 / largura as f64).min(TETO_PIXELS as f64 / altura as f64);
+            carregador.set_size(
+                ((largura as f64 * escala).round() as i32).max(1),
+                ((altura as f64 * escala).round() as i32).max(1),
+            );
+        }
+    });
     carregador.write(bytes).map_err(|e| e.to_string())?;
     carregador.close().map_err(|e| e.to_string())?;
     let pixbuf = carregador
         .pixbuf()
         .ok_or_else(|| "imagem inválida".to_string())?;
+    let pixbuf = if pixbuf.width() > TETO_PIXELS || pixbuf.height() > TETO_PIXELS {
+        let escala = (TETO_PIXELS as f64 / pixbuf.width() as f64)
+            .min(TETO_PIXELS as f64 / pixbuf.height() as f64);
+        let (w, h) = (
+            ((pixbuf.width() as f64 * escala).round() as i32).max(1),
+            ((pixbuf.height() as f64 * escala).round() as i32).max(1),
+        );
+        pixbuf
+            .scale_simple(w, h, gtk4::gdk_pixbuf::InterpType::Bilinear)
+            .unwrap_or(pixbuf)
+    } else {
+        pixbuf
+    };
     let (largura, altura) = (pixbuf.width().max(0) as u32, pixbuf.height().max(0) as u32);
     let canais = pixbuf.n_channels() as usize;
     let passo = pixbuf.rowstride() as usize;
@@ -322,6 +358,9 @@ pub(super) fn inserir_pixels(
                 transparencia: 0.0,
                 corte: None,
                 sombra: 0.0,
+                sombra_distancia: 8.0,
+                sombra_direcao: 45.0,
+                sombra_suavidade: 0.0,
             });
             a.selecao = Selecao::Imagem(a.estado.imagens.len() - 1);
             a.superficies_imagem.clear();
@@ -371,6 +410,9 @@ pub(super) fn apagar_imagem(app: &Compartilhado, widgets: &Tela) {
                     transparencia: 0.0,
                     corte: None,
                     sombra: 0.0,
+                    sombra_distancia: 8.0,
+                    sombra_direcao: 45.0,
+                    sombra_suavidade: 0.0,
                 });
             }
         }
@@ -429,6 +471,9 @@ fn imagem_selecionada(a: &mut super::janela::App) -> Option<usize> {
                 transparencia: 0.0,
                 corte: None,
                 sombra: 0.0,
+                sombra_distancia: 8.0,
+                sombra_direcao: 45.0,
+                sombra_suavidade: 0.0,
             });
             let pos = a.estado.imagens.len() - 1;
             a.selecao = Selecao::Imagem(pos);
@@ -611,3 +656,24 @@ pub(super) fn tamanho_imagem_cm(app: &Compartilhado, widgets: &Tela, largura: bo
 // ---------------------------------------------------------------------
 // Página atual: girar, apagar, inserir em branco
 // ---------------------------------------------------------------------
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn colar_respeita_teto_de_2000_px() {
+        // PNG 4000×1000 gerado em memória, como viria do colar.
+        let pixbuf =
+            gtk4::gdk_pixbuf::Pixbuf::new(gtk4::gdk_pixbuf::Colorspace::Rgb, true, 8, 4000, 1000)
+                .unwrap();
+        pixbuf.fill(0x336699ff);
+        let bytes = pixbuf.save_to_bufferv("png", &[]).unwrap();
+        let (largura, altura, rgba) =
+            pixels_de_bytes(&gtk4::glib::Bytes::from(&bytes[..])).unwrap();
+        assert!(largura <= 2000 && altura <= 2000, "{largura}×{altura}");
+        assert_eq!(rgba.len(), (largura * altura * 4) as usize);
+        // Proporção mantida (4:1).
+        assert!((largura as f64 / altura as f64 - 4.0).abs() < 0.05);
+    }
+}

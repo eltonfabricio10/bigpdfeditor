@@ -2,8 +2,16 @@
 //! Fica em ~/.config/bigpdfeditor/config.txt — só no computador dele.
 
 use crate::idioma::Idioma;
-use crate::modelo::{Alinhamento, Cor, Familia, Formatacao};
+use crate::modelo::{Alinhamento, Cor, Formatacao};
 use std::path::PathBuf;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Tema {
+    #[default]
+    Automatico,
+    Claro,
+    Escuro,
+}
 
 #[derive(Clone, Debug, Default)]
 pub struct Config {
@@ -26,6 +34,7 @@ pub struct Config {
     /// Lateral à esquerda (padrão: direita) e ocultada por ele.
     pub painel_esquerda: bool,
     pub painel_oculto: bool,
+    pub tema: Tema,
 }
 
 /// Valor de geometria guardado só vale dentro do são: NaN,
@@ -103,24 +112,9 @@ impl Config {
                 // fixa): hoje é painel lateral, chave ignorada
                 // sem quebrar config antiga.
                 "barra" => {}
-                "fonte" => {
-                    c.formato_padrao.familia = match valor.as_str() {
-                        "serifa" => Familia::ComSerifa,
-                        "mono" => Familia::Mono,
-                        _ => Familia::SemSerifa,
-                    }
-                }
-                "fonte_nome" => {
-                    let nome = valor.trim().to_string();
-                    c.formato_padrao.nome_fonte = (!nome.is_empty()).then_some(nome);
-                }
-                "tamanho" => {
-                    if let Ok(t) = valor.parse::<f64>()
-                        && t.is_finite()
-                    {
-                        c.formato_padrao.tamanho = t.clamp(6.0, 72.0);
-                    }
-                }
+                // Fonte/tamanho padrão saíram: preencher herda
+                // do PDF. Chaves antigas ignoradas sem quebrar.
+                "fonte" | "fonte_nome" | "tamanho" => {}
                 "cor" => {
                     if let Some(cor) = Cor::de_hex(&valor) {
                         c.formato_padrao.cor = cor;
@@ -142,6 +136,13 @@ impl Config {
                 "painel_largura" => c.painel_largura = geometria_saneada(&valor, 180, 640),
                 "painel_esquerda" => c.painel_esquerda = valor == "sim",
                 "painel_oculto" => c.painel_oculto = valor == "sim",
+                "tema" => {
+                    c.tema = match valor.as_str() {
+                        "claro" => Tema::Claro,
+                        "escuro" => Tema::Escuro,
+                        _ => Tema::Automatico,
+                    }
+                }
                 "idioma" => {
                     c.idioma = if valor == "auto" {
                         None
@@ -159,25 +160,17 @@ impl Config {
         fn escapar(valor: &str) -> String {
             valor.replace('\\', "\\\\").replace('\n', "\\n")
         }
-        let fonte = match self.formato_padrao.familia {
-            Familia::SemSerifa => "sem-serifa",
-            Familia::ComSerifa => "serifa",
-            Familia::Mono => "mono",
-        };
         format!(
             "# BigPDFEditor — configurações locais\n\
              nome={}\nendereco={}\ntelefone={}\ncidade={}\nassinatura={}\n\
-             fonte={}\nfonte_nome={}\ntamanho={}\ncor={}\nnegrito={}\nitalico={}\nsublinhado={}\nalinhamento={}\n\
+             cor={}\nnegrito={}\nitalico={}\nsublinhado={}\nalinhamento={}\n\
              formato_data={}\npasta_copia={}\nidioma={}\n\
-             janela_largura={}\njanela_altura={}\njanela_maximizada={}\npainel_largura={}\npainel_esquerda={}\npainel_oculto={}\n",
+             janela_largura={}\njanela_altura={}\njanela_maximizada={}\npainel_largura={}\npainel_esquerda={}\npainel_oculto={}\ntema={}\n",
             escapar(&self.nome),
             escapar(&self.endereco),
             escapar(&self.telefone),
             escapar(&self.cidade),
             escapar(&self.assinatura),
-            fonte,
-            escapar(self.formato_padrao.nome_fonte.as_deref().unwrap_or("")),
-            self.formato_padrao.tamanho,
             self.formato_padrao.cor.para_hex(),
             if self.formato_padrao.negrito {
                 "sim"
@@ -208,6 +201,11 @@ impl Config {
             self.painel_largura,
             if self.painel_esquerda { "sim" } else { "nao" },
             if self.painel_oculto { "sim" } else { "nao" },
+            match self.tema {
+                Tema::Automatico => "auto",
+                Tema::Claro => "claro",
+                Tema::Escuro => "escuro",
+            },
         )
     }
 

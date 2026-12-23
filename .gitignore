@@ -2,3 +2,8 @@
 *-copia.pdf
 /locale/
 /dist/
+# Motor PDFium baixado por scripts/baixar-pdfium.sh (binário de
+# ~8 MB, versão pinada com sha256): nunca commitar no repo.
+/pdfium/
+libpdfium.so
+pdfium-linux-x64.tgz

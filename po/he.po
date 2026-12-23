@@ -296,6 +296,30 @@ msgstr "תבנית התאריך"
 msgid "Folder for copies"
 msgstr "תיקיית העותקים"
 
+#. campo: escolher
+msgid "Choose…"
+msgstr "בחירה…"
+
+#. campo: mesma_pasta_original
+msgid "Same folder as the original"
+msgstr "אותה תיקייה כמו המקור"
+
+#. campo: padrao_idioma
+msgid "Language default"
+msgstr "ברירת מחדל של השפה"
+
+#. campo: tema
+msgid "Theme"
+msgstr "ערכת נושא"
+
+#. campo: tema_claro
+msgid "Light"
+msgstr "בהיר"
+
+#. campo: tema_escuro
+msgid "Dark"
+msgstr "כהה"
+
 
 
 
@@ -596,6 +620,11 @@ msgstr "המסמך זקוק לעמוד אחד לפחות."
 msgid "Original font: {nome}"
 msgstr "גופן מקורי: {nome}"
 
+#. campo: fonte_sem_nome
+msgid "unnamed in the document"
+msgstr "ללא שם במסמך"
+
+
 #. campo: cortar_imagem
 msgid "Crop image"
 msgstr "חיתוך תמונה"
@@ -631,6 +660,18 @@ msgstr "שקיפות"
 #. campo: sombra
 msgid "Shadow"
 msgstr "צל"
+
+#. campo: sombra_distancia
+msgid "Distance"
+msgstr "מרחק"
+
+#. campo: sombra_direcao
+msgid "Direction"
+msgstr "כיוון"
+
+#. campo: sombra_suavidade
+msgid "Softness"
+msgstr "רכות"
 
 #. campo: voltar_original
 msgid "Back to original"
@@ -765,3 +806,39 @@ msgstr "הזזת הנבחרים (גרירה)"
 
 msgid "Clear selection"
 msgstr "ניקוי בחירה"
+
+#. campo: menu_arquivo
+msgid "File"
+msgstr "קובץ"
+
+#. campo: menu_editar
+msgid "Edit"
+msgstr "עריכה"
+
+#. campo: menu_ver
+msgid "View"
+msgstr "תצוגה"
+
+#. campo: desfazer
+msgid "Undo"
+msgstr "בטל"
+
+#. campo: refazer
+msgid "Redo"
+msgstr "בצע שוב"
+
+#. campo: margens
+msgid "Margins"
+msgstr "שוליים"
+
+#. campo: lateral_esquerda
+msgid "Side panel on the left"
+msgstr "חלונית צד משמאל"
+
+#. campo: lateral_direita
+msgid "Side panel on the right"
+msgstr "חלונית צד מימין"
+
+#. campo: fonte_equivalente_aviso
+msgid "The original font does not have {letras}; that part came out in an equivalent font."
+msgstr "בגופן המקורי אין {letras}; החלק הזה יצא בגופן שווה־ערך."

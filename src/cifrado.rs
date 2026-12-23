@@ -4,8 +4,8 @@
 //!
 //! O que o lopdf 0.34 oferece: só descriptografar RC4 V1/V2
 //! R2/R3 com a senha do usuário (`Document::decrypt`), sem senha
-//! de dono, sem AES e sem cifrar de volta. O Poppler descriptografa
-//! tudo pra exibir, mas não entrega os objetos. Então o algoritmo
+//! de dono, sem AES e sem cifrar de volta. O motor PDFium descriptografa
+//! tudo pra exibir, mas não entrega os objetos pra reescrever. Então o algoritmo
 //! padrão inteiro mora aqui, sem crate nova (Cargo.toml é fronteira
 //! de outra frente): MD5, SHA-256/384/512, AES-128/256 e RC4
 //! implementados neste módulo, com vetores de teste conhecidos.

@@ -13,7 +13,7 @@ use super::super::dialogos::{
 };
 use super::super::tela::{desenhar, deslocamento_em, guardar_cache, renderizar_pagina};
 use super::*;
-use super::{icones, poppler};
+use super::{icones, motor};
 use bigpdfeditor::config::Config;
 use bigpdfeditor::historico::Historico;
 use bigpdfeditor::idioma::{Idioma, Textos, preencher};
@@ -58,7 +58,7 @@ pub(in super::super) fn css_editor(
         ".bloco-folha, .bloco-folha text, .campo-folha {{ \
          font-family: {}, {}; line-height: {}px; \
          color: {}; font-weight: {}; font-style: {}; \
-         text-decoration: {}; padding: 0; }}",
+         text-decoration: {}; padding: 0; background-color: {}; }}",
         familias,
         reserva,
         (formato.altura_linha() * zoom).max(1.0),
@@ -69,6 +69,14 @@ pub(in super::super) fn css_editor(
             "underline"
         } else {
             "none"
+        },
+        // Texto claro (branco sobre célula cinza) não some:
+        // fundo do editor escuro só pra leitura, cor real
+        // do texto não muda na cópia.
+        if formato.cor.r * 0.3 + formato.cor.g * 0.59 + formato.cor.b * 0.11 > 0.7 {
+            "#5a5a5a"
+        } else {
+            "transparent"
         },
     )
 }
@@ -142,20 +150,19 @@ pub(in super::super) fn resolver_fonte_tela(app: &Compartilhado, widgets: &Tela)
                         std::fs::Permissions::from_mode(0o600),
                     );
                 }
-                // Nome da família como o sistema lê do arquivo.
+                // Família como o sistema lê do arquivo, a que
+                // corresponde ao nome do documento: a lista
+                // vem `DejaVu Sans,DejaVu Sans Condensed` e a
+                // primeira perdia a largura condensada.
                 let familia = std::process::Command::new("fc-query")
                     .args(["-f", "%{family}", temporario.to_string_lossy().as_ref()])
                     .output()
                     .ok()
                     .and_then(|saida| {
-                        let texto = String::from_utf8_lossy(&saida.stdout)
-                            .trim()
-                            .split(',')
-                            .next()
-                            .unwrap_or("")
-                            .trim()
-                            .to_string();
-                        (!texto.is_empty()).then_some(texto)
+                        bigpdfeditor::fonte_tela::familia_preferida(
+                            &String::from_utf8_lossy(&saida.stdout),
+                            &nome,
+                        )
                     });
                 let carregou = familia.is_some()
                     && widgets
@@ -353,19 +360,40 @@ pub(in super::super) fn posicionar_editores(app: &Compartilhado, widgets: &Tela)
                         bloco.area.altura,
                         bloco.foi_editado(),
                     );
+                    // Linha única (célula de tabela): a caixa do
+                    // trecho é a largura exata do texto e a fonte
+                    // da tela pode ser um fio mais larga — sem
+                    // folga, a última letra cortava ao clicar.
+                    let folga = if !bloco.texto.contains('\n') {
+                        (bloco.formato.tamanho * 0.6).max(8.0 / a.zoom)
+                    } else {
+                        0.0
+                    };
                     let area = Retangulo::new(
                         bloco.area.x + bloco.deslocamento.0 - 1.0 / a.zoom,
-                        bloco.area.y
+                        // TextView põe a 1ª linha ~2px abaixo do
+                        // topo da caixa: sobe 2px pra abrir sobre
+                        // o texto original, sem deslocar pra baixo.
+                        bloco.area.y - 2.0 / a.zoom
                             + bloco.deslocamento.1
                             + deslocamento_em(&a, bloco.pagina, bloco.area.y),
-                        bloco.area.largura + 2.0 / a.zoom,
+                        bloco.area.largura + 2.0 / a.zoom + folga,
                         altura_editor,
                     );
                     Foto::Bloco {
                         pos: posicao_editor(a.origem_pagina(bloco.pagina), (ox, oy), area, a.zoom),
                         texto: bloco.texto.clone(),
+                        // Trecho misto: estilo é por trecho
+                        // (tags), não o do primeiro achatando tudo.
                         css: css_editor(
-                            &bloco.formato,
+                            &{
+                                let mut f = bloco.formato.clone();
+                                if !bloco.trechos.is_empty() {
+                                    f.negrito = false;
+                                    f.italico = false;
+                                }
+                                f
+                            },
                             a.zoom,
                             bloco
                                 .fonte_original
@@ -379,11 +407,32 @@ pub(in super::super) fn posicionar_editores(app: &Compartilhado, widgets: &Tela)
                             Alinhamento::Justificado => gtk4::Justification::Fill,
                             Alinhamento::Esquerda => gtk4::Justification::Left,
                         },
-                        // 0,965: a equivalente de tela (Liberation) é ~3,5%
-                        // mais larga que a Helvetica do PDF; sem o ajuste a
-                        // linha original quebra de novo e o bloco "aumenta"
-                        // ao clicar. Tamanho real continua na lateral/cópia.
-                        tamanho_px: (bloco.formato.tamanho * a.zoom * 0.965).max(1.0),
+                        // 0,965 só na equivalente (Liberation é
+                        // ~3,5% mais larga que a Helvetica do PDF;
+                        // sem o ajuste a linha quebra de novo).
+                        // Com a fonte do próprio PDF (embutida ou
+                        // família exata) ou a escolhida pelo nome,
+                        // o tamanho é o real: encolher 3,5%
+                        // quebrava a identidade ao clicar.
+                        tamanho_px: (bloco.formato.tamanho
+                            * a.zoom
+                            * if bloco.formato.nome_fonte.is_some()
+                                || bloco
+                                    .fonte_original
+                                    .as_ref()
+                                    .and_then(|nome| a.fontes_tela.get(nome))
+                                    .is_some_and(|f| {
+                                        !matches!(
+                                            f,
+                                            bigpdfeditor::fonte_tela::FonteTela::Equivalente
+                                        )
+                                    })
+                            {
+                                1.0
+                            } else {
+                                0.965
+                            })
+                        .max(1.0),
                         trechos: bloco.trechos.clone(),
                     }
                 }
@@ -438,8 +487,10 @@ pub(in super::super) fn posicionar_editores(app: &Compartilhado, widgets: &Tela)
                 widgets.sincronizando.set(true);
                 buffer.set_text(&texto);
                 widgets.sincronizando.set(false);
-                aplicar_trechos_editor(&buffer, &trechos);
             }
+            // Sempre: reabrir o mesmo texto não pode herdar
+            // tags do bloco anterior nem perder os trechos.
+            aplicar_trechos_editor(&buffer, &trechos);
             aplicar_tamanho_absoluto(&buffer, tamanho_px);
             widgets.provedor_editor.load_from_data(&css);
             widgets.entrada.set_visible(false);
@@ -517,22 +568,27 @@ pub(in super::super) fn focar_selecao(app: &Compartilhado, widgets: &Tela) {
                 (widgets.rolagem.hadjustment(), x, largura),
                 (widgets.rolagem.vadjustment(), y, altura),
             ] {
+                // posicao já é relativa à vista (camada fixa);
+                // comparar com value() fazia a página pular
+                // pra cima ao clicar com a folha rolada.
                 let pagina = ajuste.page_size();
-                if posicao < ajuste.value() {
-                    ajuste.set_value((posicao - 40.0).max(ajuste.lower()));
-                } else if posicao + tamanho > ajuste.value() + pagina {
+                if posicao < 0.0 {
+                    ajuste.set_value((ajuste.value() + posicao - 40.0).max(ajuste.lower()));
+                } else if posicao + tamanho > pagina {
                     ajuste.set_value(
-                        (posicao + tamanho - pagina + 40.0).min(ajuste.upper() - pagina),
+                        (ajuste.value() + posicao + tamanho - pagina + 40.0)
+                            .min((ajuste.upper() - pagina).max(ajuste.lower())),
                     );
                 }
             }
         }
         match selecao {
-            Selecao::Campo(_) => {
+            // Sem forçar cursor pro fim: onde clicou é onde
+            // o cursor fica; clicar de novo reposiciona.
+            Selecao::Campo(_) if !widgets.entrada.has_focus() => {
                 widgets.entrada.grab_focus();
-                widgets.entrada.set_position(-1);
             }
-            Selecao::Bloco(_) => {
+            Selecao::Bloco(_) if !widgets.texto.has_focus() => {
                 widgets.texto.grab_focus();
             }
             _ => {}
@@ -540,38 +596,110 @@ pub(in super::super) fn focar_selecao(app: &Compartilhado, widgets: &Tela) {
     });
 }
 
-/// Menu simples dos recursos que o programa já tem, cada um
-/// com nome (e atalho onde já existe). Nada de suíte.
-pub(in super::super) fn modelo_menu(textos: &Textos) -> gtk4::gio::Menu {
-    pub(in super::super) fn item(
-        rotulo: &str,
-        acao: &str,
-        atalho: Option<&str>,
-    ) -> gtk4::gio::MenuItem {
+/// Menu agrupado aprovado: Arquivo | Editar | Inserir |
+/// Página | Ver | Programa. Recurso num lugar principal só;
+/// o menu repete da barra de cima o que tem atalho (abrir,
+/// salvar, desfazer, zoom, lateral) e guarda o resto nomeado.
+/// Nada que o programa não faça.
+pub(in super::super) fn modelo_menu(textos: &Textos, lateral_oculta: bool) -> gtk4::gio::Menu {
+    fn item(rotulo: &str, acao: &str, atalho: Option<&str>) -> gtk4::gio::MenuItem {
         let item = gtk4::gio::MenuItem::new(Some(rotulo), Some(acao));
         if let Some(atalho) = atalho {
             item.set_attribute_value("accel", Some(&atalho.to_variant()));
         }
         item
     }
+    fn grupo(rotulo: &str, itens: &[gtk4::gio::MenuItem]) -> gtk4::gio::MenuItem {
+        let submenu = gtk4::gio::Menu::new();
+        for item in itens {
+            submenu.append_item(item);
+        }
+        gtk4::gio::MenuItem::new_submenu(Some(rotulo), &submenu)
+    }
     let menu = gtk4::gio::Menu::new();
-    let arquivo = gtk4::gio::Menu::new();
-    arquivo.append_item(&item(textos.abrir_pdf, "win.abrir", Some("<Control>o")));
-    arquivo.append_item(&item(textos.salvar_copia, "win.salvar", Some("<Control>s")));
-    arquivo.append_item(&item(textos.fechar_documento, "win.fechar", None));
-    menu.append_section(None, &arquivo);
-    let edicao = gtk4::gio::Menu::new();
-    edicao.append_item(&item(
-        textos.apagar_imagem,
-        "win.apagar-imagem",
-        Some("Delete"),
+    menu.append_item(&grupo(
+        textos.menu_arquivo,
+        &[
+            item(textos.abrir_pdf, "win.abrir", Some("<Control>o")),
+            item(textos.salvar_copia, "win.salvar", Some("<Control>s")),
+            item(textos.fechar_documento, "win.fechar", None),
+        ],
     ));
-    menu.append_section(None, &edicao);
-    let programa = gtk4::gio::Menu::new();
-    programa.append_item(&item(textos.mostrar_lateral, "win.lateral", Some("F9")));
-    programa.append_item(&item(textos.configuracoes, "win.configuracoes", None));
-    programa.append_item(&item(textos.sobre, "win.sobre", None));
-    menu.append_section(None, &programa);
+    menu.append_item(&grupo(
+        textos.menu_editar,
+        &[
+            item(textos.desfazer, "win.desfazer", Some("<Control>z")),
+            item(textos.refazer, "win.refazer", Some("<Control><Shift>z")),
+            item(textos.copiar, "win.copiar", Some("<Control>c")),
+            item(
+                textos.apagar_selecionados,
+                "win.apagar-selecao",
+                Some("Delete"),
+            ),
+        ],
+    ));
+    menu.append_item(&grupo(
+        textos.menu_inserir,
+        &[
+            item(textos.inserir_imagem, "win.inserir-imagem", None),
+            item(textos.inserir_pagina_branco, "win.pagina-branco", None),
+            item(textos.data_de_hoje, "win.data", None),
+            item(textos.assinatura, "win.assinatura", None),
+        ],
+    ));
+    menu.append_item(&grupo(
+        textos.grupo_pagina,
+        &[
+            item(textos.girar_pagina, "win.girar-pagina", None),
+            item(textos.apagar_pagina, "win.apagar-pagina", None),
+            item(textos.margens, "win.margens", None),
+        ],
+    ));
+    let zoom = grupo(
+        textos.zoom,
+        &[
+            item(textos.aumentar_zoom, "win.zoom-mais", Some("<Control>plus")),
+            item(
+                textos.diminuir_zoom,
+                "win.zoom-menos",
+                Some("<Control>minus"),
+            ),
+            item("100%", "win.zoom-100", Some("<Control>0")),
+        ],
+    );
+    let tema = grupo(
+        textos.tema,
+        &[
+            item(textos.idioma_automatico, "win.tema::automatico", None),
+            item(textos.tema_claro, "win.tema::claro", None),
+            item(textos.tema_escuro, "win.tema::escuro", None),
+        ],
+    );
+    menu.append_item(&grupo(
+        textos.menu_ver,
+        &[
+            zoom,
+            item(textos.lateral_esquerda, "win.lateral-lado::esquerda", None),
+            item(textos.lateral_direita, "win.lateral-lado::direita", None),
+            item(
+                if lateral_oculta {
+                    textos.mostrar_lateral
+                } else {
+                    textos.ocultar_lateral
+                },
+                "win.lateral",
+                Some("F9"),
+            ),
+            tema,
+        ],
+    ));
+    menu.append_item(&grupo(
+        textos.grupo_programa,
+        &[
+            item(textos.configuracoes, "win.configuracoes", None),
+            item(textos.sobre, "win.sobre", None),
+        ],
+    ));
     menu
 }
 

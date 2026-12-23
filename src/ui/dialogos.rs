@@ -326,3 +326,29 @@ pub(super) fn salvar_arquivo(
         move |r| resultado_dialogo(r, ao_escolher, ao_erro),
     );
 }
+
+/// Escolher uma pasta (Configurações). Cancelar não muda nada.
+pub(super) fn escolher_pasta(
+    janela: &impl IsA<gtk4::Window>,
+    titulo: &str,
+    rotulo_aceitar: &str,
+    pasta_inicial: Option<&std::path::Path>,
+    ao_escolher: impl FnOnce(PathBuf) + 'static,
+    ao_cancelar: impl FnOnce() + 'static,
+) {
+    let dialogo = dialogo_arquivo(titulo, rotulo_aceitar, &[], pasta_inicial);
+    dialogo.select_folder(
+        Some(janela.as_ref()),
+        gtk4::gio::Cancellable::NONE,
+        move |r| match r {
+            Ok(arquivo) => {
+                if let Some(caminho) = arquivo.path() {
+                    ao_escolher(caminho);
+                } else {
+                    ao_cancelar();
+                }
+            }
+            Err(_) => ao_cancelar(),
+        },
+    );
+}

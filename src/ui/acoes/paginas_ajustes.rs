@@ -225,8 +225,8 @@ pub(in super::super) fn apagar_pagina_agora(app: &Compartilhado, widgets: &Tela,
 
 pub(in super::super) fn preparar_ajuste(a: &mut super::super::janela::App, i: usize) {
     // Original sem pixels: materializa pelo recorte da página
-    // pra ajustar/cortar; na cópia vira objeto novo sem perda
-    // (Flate), no lugar do original.
+    // pra ajustar/cortar; na cópia vira objeto novo (Flate,
+    // foto a ~300 dpi do posto), no lugar do original.
     if a.estado.imagens[i].rgba.is_empty() && a.estado.imagens[i].original.is_some() {
         let pagina = a.estado.imagens[i].pagina;
         let area = a.estado.imagens[i].area;
@@ -257,7 +257,10 @@ pub(in super::super) fn ajustar_imagem(app: &Compartilhado, widgets: &Tela, tipo
         1 => imagem.contraste = valor.clamp(-1.0, 1.0),
         2 => imagem.saturacao = valor.clamp(0.0, 2.0),
         3 => imagem.transparencia = valor.clamp(0.0, 1.0),
-        _ => imagem.sombra = valor.clamp(0.0, 1.0),
+        4 => imagem.sombra = valor.clamp(0.0, 1.0),
+        5 => imagem.sombra_distancia = valor.clamp(0.0, 40.0),
+        6 => imagem.sombra_direcao = valor.rem_euclid(360.0),
+        _ => imagem.sombra_suavidade = valor.clamp(0.0, 1.0),
     }
     drop(a);
     atualizar(app, widgets);
@@ -294,6 +297,9 @@ pub(in super::super) fn voltar_original_imagem(app: &Compartilhado, widgets: &Te
     imagem.preto_branco = false;
     imagem.transparencia = 0.0;
     imagem.sombra = 0.0;
+    imagem.sombra_distancia = 8.0;
+    imagem.sombra_direcao = 45.0;
+    imagem.sombra_suavidade = 0.0;
     imagem.corte = None;
     a.superficies_imagem.remove(&i);
     drop(a);
@@ -310,12 +316,9 @@ pub(in super::super) fn iniciar_corte(app: &Compartilhado, widgets: &Tela) {
     };
     preparar_ajuste(&mut a, i);
     let area = a.estado.imagens[i].area;
-    a.cortando = Some(Retangulo::new(
-        area.x + area.largura * 0.05,
-        area.y + area.altura * 0.05,
-        area.largura * 0.9,
-        area.altura * 0.9,
-    ));
+    // Começa na imagem inteira: confirmar sem arrastar
+    // não corta nada escondido.
+    a.cortando = Some(area);
     drop(a);
     atualizar(app, widgets);
 }

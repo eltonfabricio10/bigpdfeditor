@@ -42,15 +42,38 @@ pub(super) fn herdar_no_doc(
         grupo.area = grupo.area.map(|a| caixa.para_tela(a));
     }
     for bloco in blocos.iter_mut().filter(|b| b.pagina == pagina) {
-        let grupo = grupos.iter().find(|g| {
-            g.tipo == Tipo::Texto
-                && g.area
-                    .map(|a| {
-                        let centro_y = a.y + a.altura / 2.0;
-                        centro_y >= bloco.area.y - 2.0 && centro_y <= bloco.area.baixo() + 2.0
-                    })
-                    .unwrap_or(false)
-        });
+        // Grupo do bloco é o de maior sobreposição com ele,
+        // não o primeiro na mesma altura: em tabela, a linha
+        // tem número branco, texto preto e outra coluna na
+        // mesma faixa — pegar o primeiro herdava fonte/cor/
+        // tamanho do vizinho e clicar quebrava a formatação.
+        let grupo = grupos
+            .iter()
+            .filter(|g| g.tipo == Tipo::Texto)
+            .filter_map(|g| {
+                let a = g.area?;
+                let largura =
+                    (a.direita().min(bloco.area.direita()) - a.x.max(bloco.area.x)).max(0.0);
+                let altura = (a.baixo().min(bloco.area.baixo()) - a.y.max(bloco.area.y)).max(0.0);
+                let sobreposicao = largura * altura;
+                (sobreposicao > 0.0).then_some((sobreposicao, g))
+            })
+            .fold(None::<(f64, &conteudo::Grupo)>, |melhor, atual| {
+                match melhor {
+                    // Empate prático (sombra deslocada 0,75pt
+                    // do título): vale o grupo desenhado por
+                    // último, que é o texto de verdade — a
+                    // sombra cinza vinha antes e roubava a cor.
+                    Some((area, grupo))
+                        if atual.0 < area * 0.98
+                            || (atual.0 < area * 1.02 && atual.1.ordem < grupo.ordem) =>
+                    {
+                        Some((area, grupo))
+                    }
+                    _ => Some(atual),
+                }
+            })
+            .map(|(_, g)| g);
         // Herdar fiel: tamanho exato em pt e cor exata do
         // trecho (não o aproximado da caixa da linha nem preto
         // padrão) + família/peso/estilo da fonte original.
@@ -69,7 +92,11 @@ pub(super) fn herdar_no_doc(
                 bloco.formato.negrito = original.negrito;
                 bloco.formato.italico = original.italico;
                 if !original.base_font.is_empty() {
-                    bloco.fonte_original = Some(crate::fonte_tela::nome_limpo(&original.base_font));
+                    // Nome humano (sem subset/estilo grudado):
+                    // é o que a lateral mostra e o que a busca
+                    // da família exata usa.
+                    bloco.fonte_original =
+                        Some(crate::fonte_tela::nome_exibicao(&original.base_font));
                     bloco.fonte_recurso = Some(nome.to_string());
                 }
             }

@@ -2,7 +2,7 @@
 
 #![allow(unused_imports)]
 use super::super::janela::{App, Compartilhado, LIMITE_CACHE_BYTES, MARGEM_FOLHA, Selecao};
-use super::super::poppler;
+use super::super::motor;
 use super::*;
 use bigpdfeditor::modelo::*;
 use bigpdfeditor::reflow;
@@ -95,7 +95,16 @@ pub(in super::super) fn desenhar_texto_bloco(
     limite: f64,
     fonte_tela: Option<&str>,
 ) {
-    let linhas = reflow::quebrar_paragrafo(&bloco.texto, bloco.area.largura, &bloco.formato);
+    // Medir/quebrar com a fonte do documento quando ela é a
+    // de tela: medir na genérica quebrava a prévia diferente
+    // do original (condensada medida como largura normal).
+    let mut formato_medida = bloco.formato.clone();
+    if formato_medida.nome_fonte.is_none()
+        && let Some(nome) = fonte_tela
+    {
+        formato_medida.nome_fonte = Some(nome.to_string());
+    }
+    let linhas = reflow::quebrar_paragrafo(&bloco.texto, bloco.area.largura, &formato_medida);
     let total = linhas.len();
     for (i, linha) in linhas.iter().enumerate() {
         let y =
@@ -115,7 +124,8 @@ pub(in super::super) fn desenhar_texto_bloco(
             0.0
         };
         // Segmentos de estilo na prévia, igual à cópia.
-        let segmentos = segmentos_linha(&linha.texto, linha.inicio, &bloco.trechos, &bloco.formato);
+        let segmentos =
+            segmentos_linha(&linha.texto, linha.inicio, &bloco.trechos, &formato_medida);
         let largura_total: f64 = segmentos
             .iter()
             .map(|(texto, formato, _)| reflow::largura_texto(texto, formato))
@@ -230,8 +240,15 @@ pub(in super::super) fn desenhar_linha_texto_fonte(
     }
 }
 
-pub(in super::super) fn superficie_de_imagem(imagem: &Imagem) -> cairo::ImageSurface {
-    let (largura_px, altura_px, rgba) = imagem.pixels_ajustados();
+/// Superfície da prévia em resolução de tela (alvo em pixels
+/// da folha): ajuste de slider não paga a resolução cheia,
+/// que só a cópia salva usa.
+pub(in super::super) fn superficie_de_imagem(
+    imagem: &Imagem,
+    alvo_largura: u32,
+    alvo_altura: u32,
+) -> cairo::ImageSurface {
+    let (largura_px, altura_px, rgba) = imagem.pixels_previa(alvo_largura, alvo_altura);
     let imagem = &Imagem {
         largura_px,
         altura_px,

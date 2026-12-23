@@ -13,7 +13,7 @@ use super::super::dialogos::{
 };
 use super::super::tela::{desenhar, deslocamento_em, guardar_cache, renderizar_pagina};
 use super::*;
-use super::{icones, poppler};
+use super::{icones, motor};
 use bigpdfeditor::config::Config;
 use bigpdfeditor::historico::Historico;
 use bigpdfeditor::idioma::{Idioma, Textos, preencher};
@@ -241,6 +241,9 @@ pub(in super::super) fn apagar_selecao(app: &Compartilhado, widgets: &Tela) {
                 transparencia: 0.0,
                 corte: None,
                 sombra: 0.0,
+                sombra_distancia: 8.0,
+                sombra_direcao: 45.0,
+                sombra_suavidade: 0.0,
             });
         }
     }
@@ -540,4 +543,46 @@ pub(in super::super) fn mostrar_menu_clique(app: &Compartilhado, widgets: &Tela,
     popover.set_child(Some(&caixa));
     popover.connect_closed(|p| p.unparent());
     popover.popup();
+}
+
+/// Menu Editar → Copiar: seleção de área, senão o texto do
+/// parágrafo/campo selecionado.
+pub(in super::super) fn copiar_atual(app: &Compartilhado, widgets: &Tela) {
+    if app
+        .borrow()
+        .selecao_area
+        .as_ref()
+        .map(|sel| !sel.vazia())
+        .unwrap_or(false)
+    {
+        copiar_selecao(app, widgets);
+        return;
+    }
+    let texto = {
+        let a = app.borrow();
+        match a.selecao {
+            Selecao::Bloco(i) => a.estado.blocos.get(i).map(|b| b.texto.clone()),
+            Selecao::Campo(i) => a.estado.campos.get(i).map(|c| c.texto.clone()),
+            _ => None,
+        }
+    };
+    if let Some(texto) = texto.filter(|t| !t.is_empty()) {
+        copiar_para_area(widgets, &texto);
+    }
+}
+
+/// Menu Editar → Apagar seleção: seleção de área, senão a
+/// imagem selecionada (o Delete da folha faz o mesmo).
+pub(in super::super) fn apagar_atual(app: &Compartilhado, widgets: &Tela) {
+    if app
+        .borrow()
+        .selecao_area
+        .as_ref()
+        .map(|sel| !sel.vazia())
+        .unwrap_or(false)
+    {
+        apagar_selecao(app, widgets);
+    } else {
+        apagar_imagem(app, widgets);
+    }
 }

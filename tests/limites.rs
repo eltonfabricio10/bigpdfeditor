@@ -420,6 +420,9 @@ fn imagem_original_move_pelo_objeto_sem_raster() {
         transparencia: 0.0,
         corte: None,
         sombra: 0.0,
+        sombra_distancia: 8.0,
+        sombra_direcao: 45.0,
+        sombra_suavidade: 0.0,
     });
     let relatorio = pdf_copia::salvar_copia(&original, &copia, &estado).unwrap();
     assert_eq!(relatorio.imagens_originais, 1);
@@ -470,6 +473,9 @@ fn imagem_original_apaga_e_substitui_pelo_objeto() {
         transparencia: 0.0,
         corte: None,
         sombra: 0.0,
+        sombra_distancia: 8.0,
+        sombra_direcao: 45.0,
+        sombra_suavidade: 0.0,
     });
     pdf_copia::salvar_copia(&original, &copia, &estado).unwrap();
     assert!(
@@ -500,6 +506,9 @@ fn imagem_original_apaga_e_substitui_pelo_objeto() {
         transparencia: 0.0,
         corte: None,
         sombra: 0.0,
+        sombra_distancia: 8.0,
+        sombra_direcao: 45.0,
+        sombra_suavidade: 0.0,
     });
     pdf_copia::salvar_copia(&original, &copia2, &estado).unwrap();
     let grupos = grupos_pagina(&copia2, 1);

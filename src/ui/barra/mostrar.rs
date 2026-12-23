@@ -147,9 +147,10 @@ impl Barra {
             ],
         };
         self.atualizando.set(true);
-        while self.caderno.n_pages() > 0 {
-            self.caderno.remove_page(Some(0));
+        while let Some(filho) = self.pilha.first_child() {
+            self.pilha.remove(&filho);
         }
+        let total = abas.len();
         for (i, (nome, grupos)) in abas.iter().enumerate() {
             let conteudo = &self.conteudos_aba[i];
             while let Some(filho) = conteudo.first_child() {
@@ -158,21 +159,66 @@ impl Barra {
             for grupo in grupos {
                 conteudo.append(*grupo);
             }
-            self.rotulos_aba[i].set_text(nome);
-            self.caderno
-                .append_page(conteudo, Some(&self.rotulos_aba[i]));
+            let cartao = &self.cartoes[i];
+            while let Some(filho) = cartao.first_child() {
+                cartao.remove(&filho);
+            }
+            cartao.add_css_class("cartao-aba");
+            // Deslocamento da pilha: cada cartão de trás espia
+            // um pouco mais pra direita. Margem de cima negativa
+            // pra sobrepor quebra a medida do GtkBox (mínimo
+            // encolhe 7px na largura dada: warning "adjusted
+            // size" ao abrir) — cartão encostado no de cima,
+            // sem sobrepor.
+            cartao.set_margin_start((i * 7) as i32);
+            cartao.set_margin_end(((total - 1 - i) * 7) as i32);
+            cartao.set_margin_top(0);
+            let cabecalho = &self.cabecalhos[i];
+            cabecalho.set_label(nome);
+            cabecalho.add_css_class("cartao-cabecalho");
+            cabecalho.set_halign(gtk4::Align::Fill);
+            cartao.append(cabecalho);
+            cartao.append(conteudo);
+            self.pilha.append(cartao);
         }
-        let lembrada = self.abas_lembradas.get()[Self::indice_contexto(contexto)]
-            .min(abas.len().saturating_sub(1));
-        self.caderno.set_current_page(Some(lembrada as u32));
+        let lembrada =
+            self.abas_lembradas.get()[Self::indice_contexto(contexto)].min(total.saturating_sub(1));
+        self.trazer_cartao(lembrada);
         self.atualizando.set(false);
+    }
+
+    /// Traz o cartão pra frente da pilha: só ele mostra os
+    /// controles; os outros ficam como borda nomeada atrás.
+    pub(super) fn trazer_cartao(&self, frente: usize) {
+        self.aba_atual.set(frente);
+        for (i, cartao) in self.cartoes.iter().enumerate() {
+            if cartao.parent().is_none() {
+                continue;
+            }
+            if i == frente {
+                cartao.add_css_class("cartao-frente");
+            } else {
+                cartao.remove_css_class("cartao-frente");
+            }
+            self.conteudos_aba[i].set_visible(i == frente);
+        }
     }
 
     /// Grupo Layout aberto (Documento, segunda aba): as linhas
     /// de margem aparecem na folha só aqui.
+    /// Menu Página → Margens: lateral no contexto Documento,
+    /// cartão Layout na frente (margens em cm moram ali).
+    pub fn mostrar_layout(&self, textos: &Textos) {
+        let mut lembradas = self.abas_lembradas.get();
+        lembradas[Self::indice_contexto(ContextoPainel::Nada)] = 1;
+        self.abas_lembradas.set(lembradas);
+        self.contexto_atual.set(Some(ContextoPainel::Nada));
+        self.montar_abas(textos, ContextoPainel::Nada);
+        self.trazer_cartao(1);
+    }
+
     pub fn layout_ativo(&self) -> bool {
-        self.contexto_atual.get() == Some(ContextoPainel::Nada)
-            && self.caderno.current_page() == Some(1)
+        self.contexto_atual.get() == Some(ContextoPainel::Nada) && self.aba_atual.get() == 1
     }
 
     /// Fontes reais do sistema via Pango (fontconfig por
@@ -360,8 +406,21 @@ impl Barra {
             self.pos_x_cm.set_value(area.x * 2.54 / 72.0);
             self.pos_y_cm.set_value(area.y * 2.54 / 72.0);
         }
-        if let Some((brilho, contraste, saturacao, pb, transp, sombra, px, py, rotacao, cortando)) =
-            extras.imagem_ajustes
+        if let Some((
+            brilho,
+            contraste,
+            saturacao,
+            pb,
+            transp,
+            sombra,
+            s_dist,
+            s_dir,
+            s_suav,
+            px,
+            py,
+            rotacao,
+            cortando,
+        )) = extras.imagem_ajustes
         {
             let valores = [
                 brilho * 100.0,
@@ -369,6 +428,9 @@ impl Barra {
                 saturacao * 100.0,
                 transp * 100.0,
                 sombra * 100.0,
+                s_dist,
+                s_dir,
+                s_suav * 100.0,
             ];
             for (escala, valor) in self.ajustes.iter().zip(valores) {
                 escala.set_value(valor);

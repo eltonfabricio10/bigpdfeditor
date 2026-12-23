@@ -604,7 +604,10 @@ pub fn campos_e_caixinhas(
             area: Retangulo::new(x, linha.area.y - 2.0, limite - x, linha.tamanho + 2.0),
             texto: String::new(),
             texto_original: String::new(),
-            formato: formato_padrao.clone(),
+            formato: Formatacao {
+                tamanho: linha.tamanho.clamp(6.0, 72.0),
+                ..formato_padrao.clone()
+            },
             deslocamento: (0.0, 0.0),
         });
     }
@@ -642,6 +645,8 @@ pub fn blocos(pagina: usize, linhas: &[LinhaTexto]) -> Vec<Bloco> {
 
     let total_colunas = colunas.as_ref().map(|c| c.inicios.len()).unwrap_or(1);
     let mut resultado: Vec<Bloco> = Vec::new();
+    // (x da 1ª linha, menor x, maior direita, nº linhas)
+    let mut metas: Vec<(f64, f64, f64, usize)> = Vec::new();
     // Um lado por coluna; o último lado é o dos abrangentes.
     for indice in 0..=total_colunas {
         let mut do_lado: Vec<&LinhaTexto> = uteis
@@ -681,7 +686,32 @@ pub fn blocos(pagina: usize, linhas: &[LinhaTexto]) -> Vec<Bloco> {
                             && linha.area.x < b.area.x
                             && b.area.x - linha.area.x <= 48.0
                             && (linha.area.direita() - b.area.direita()).abs() <= 64.0);
-                    gap >= -2.0
+                    // Célula de tabela (linha curta sobre linha
+                    // curta) não junta: cada célula é unidade.
+                    // Mas parágrafo em coluna estreita (três
+                    // colunas) também é "curto" na página e
+                    // enche a coluna dele: esse junta.
+                    let enche_coluna = colunas
+                        .as_ref()
+                        .and_then(|c| c.indice_coluna(&linha.area).map(|i| (c, i)))
+                        .map(|(c, i)| {
+                            let inicio = c.inicios[i];
+                            let fim = c
+                                .inicios
+                                .get(i + 1)
+                                .copied()
+                                .unwrap_or(largura_estimada - MARGEM_DIREITA);
+                            linha.area.largura > (fim - inicio) * 0.6
+                        })
+                        .unwrap_or(false);
+                    let celula = !enche_coluna
+                        && linha.area.largura < largura_estimada * 0.35
+                        && b.area.largura < largura_estimada * 0.35
+                        && ultima_linha
+                            .map(|l| l.area.largura < largura_estimada * 0.35)
+                            .unwrap_or(false);
+                    !celula
+                        && gap >= -2.0
                         && gap < linha.tamanho * 0.9
                         && alinhado
                         && (linha.tamanho - b.formato.tamanho).abs() < 1.5
@@ -721,6 +751,11 @@ pub fn blocos(pagina: usize, linhas: &[LinhaTexto]) -> Vec<Bloco> {
                 }
                 b.area.largura = b.area.largura.max(linha.area.direita() - b.area.x);
                 b.area.altura = linha.area.baixo() - b.area.y;
+                if let Some(meta) = metas.get_mut(indice) {
+                    meta.1 = meta.1.min(linha.area.x);
+                    meta.2 = meta.2.max(linha.area.direita());
+                    meta.3 += 1;
+                }
             } else {
                 let formato = Formatacao {
                     tamanho: linha.tamanho,
@@ -740,10 +775,27 @@ pub fn blocos(pagina: usize, linhas: &[LinhaTexto]) -> Vec<Bloco> {
                     trechos_originais: Vec::new(),
                     deslocamento: (0.0, 0.0),
                 });
+                metas.push((linha.area.x, linha.area.x, linha.area.direita(), 1));
                 aberto = Some((resultado.len() - 1, 1));
             }
             ultima_linha = Some(linha);
         }
+    }
+    // Recuo e alinhamento reais do parágrafo: abrir pra
+    // editar não perde nenhum dos dois.
+    for (bloco, meta) in resultado.iter_mut().zip(metas.iter()) {
+        if meta.3 > 1 && meta.0 - meta.1 > 8.0 {
+            bloco.formato.recuo_primeira_linha = meta.0 - meta.1;
+        }
+        let centro = (meta.1 + meta.2) / 2.0;
+        if meta.1 > largura_estimada * 0.45 {
+            bloco.formato.alinhamento = crate::modelo::Alinhamento::Direita;
+        } else if (centro - largura_estimada / 2.0).abs() < largura_estimada * 0.08
+            && meta.1 > largura_estimada * 0.18
+        {
+            bloco.formato.alinhamento = crate::modelo::Alinhamento::Centro;
+        }
+        bloco.formato_original = bloco.formato.clone();
     }
     ordenar_por_coluna(&mut resultado, colunas.as_ref(), |b| b.area);
     resultado

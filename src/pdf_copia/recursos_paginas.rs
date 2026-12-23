@@ -85,8 +85,9 @@ pub(super) fn adicionar_imagem(
     doc: &mut Document,
     imagem: &crate::modelo::Imagem,
 ) -> Option<ObjectId> {
-    // Ajustes/corte aplicados sem perda (Flate RGB + SMask).
-    let (largura_px, altura_px, rgba) = imagem.pixels_ajustados();
+    // Ajustes/corte aplicados, foto a ~300 dpi do tamanho
+    // posto (Flate RGB + SMask; assinatura sem reduzir).
+    let (largura_px, altura_px, rgba) = imagem.pixels_copia();
     let total = (largura_px as usize).checked_mul(altura_px as usize)?;
     if total == 0 || rgba.len() < total.checked_mul(4)? {
         return None;

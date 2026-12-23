@@ -308,8 +308,13 @@ pub struct Imagem {
     pub transparencia: f64,
     /// Corte relativo (0..1) dentro da imagem; `None` = inteira.
     pub corte: Option<Retangulo>,
-    /// Sombra: intensidade 0..1 (0 = sem sombra, padrão).
+    /// Sombra: intensidade 0..1 (0 = sem sombra, padrão),
+    /// distância em pt, direção em graus (0 = direita,
+    /// 90 = baixo) e suavidade 0..1 (desfoque da borda).
     pub sombra: f64,
+    pub sombra_distancia: f64,
+    pub sombra_direcao: f64,
+    pub sombra_suavidade: f64,
 }
 
 impl Imagem {
@@ -322,9 +327,28 @@ impl Imagem {
             || self.corte.is_some()
             || self.sombra > 0.001
     }
-    /// Pixels com ajustes e corte aplicados (RGBA).
+    /// Deslocamento da sombra (dx, dy) em pt.
+    pub fn sombra_deslocamento(&self) -> (f64, f64) {
+        let rad = self.sombra_direcao.to_radians();
+        (
+            self.sombra_distancia * rad.cos(),
+            self.sombra_distancia * rad.sin(),
+        )
+    }
+    /// Pixels com ajustes e corte aplicados (RGBA), resolução
+    /// cheia.
     pub fn pixels_ajustados(&self) -> (u32, u32, Vec<u8>) {
         crate::imagem_ajustes::aplicar(self)
+    }
+    /// Pixels da cópia salva: foto reduzida pra ~300 dpi do
+    /// tamanho posto (só reduz; assinatura não degrada).
+    pub fn pixels_copia(&self) -> (u32, u32, Vec<u8>) {
+        crate::imagem_ajustes::aplicar_copia(self)
+    }
+    /// Prévia de tela com ajustes e corte, reduzida pro alvo
+    /// em pixels da folha: tick de slider não paga a cheia.
+    pub fn pixels_previa(&self, max_largura: u32, max_altura: u32) -> (u32, u32, Vec<u8>) {
+        crate::imagem_ajustes::aplicar_previa(self, max_largura, max_altura)
     }
 }
 

@@ -23,7 +23,7 @@
 //! a prévia pode trocar a faixa por essa renderização exata.
 
 use super::janela::{App, LIMITE_CACHE_BYTES, MARGEM_FOLHA};
-use super::poppler;
+use super::motor;
 use bigpdfeditor::modelo::*;
 use bigpdfeditor::reflow;
 use gtk4::cairo;
@@ -210,26 +210,13 @@ struct Previa {
 }
 
 pub(super) fn renderizar_pagina(
-    documento: &poppler::Documento,
+    documento: &motor::Documento,
     pagina: usize,
     zoom: f64,
 ) -> Option<cairo::ImageSurface> {
-    let (largura, altura) = documento.tamanho_pagina(pagina);
-    // Teto de pixels: página gigante/zoom extremo não pode alocar
-    // centenas de MB nem travar a tela.
-    if largura * zoom > 6000.0 || altura * zoom > 6000.0 {
-        return None;
-    }
-    let w = (largura * zoom).ceil().max(1.0) as i32;
-    let h = (altura * zoom).ceil().max(1.0) as i32;
-    let superficie = cairo::ImageSurface::create(cairo::Format::ARgb32, w, h).ok()?;
-    let contexto = cairo::Context::new(&superficie).ok()?;
-    contexto.set_source_rgb(1.0, 1.0, 1.0);
-    contexto.paint().ok()?;
-    contexto.scale(zoom, zoom);
-    documento.renderizar(pagina, &contexto);
-    superficie.flush();
-    Some(superficie)
+    // Bitmap BGRA do PDFium direto pra superfície Cairo, com o
+    // teto de pixels dentro do motor.
+    documento.superficie(pagina, zoom)
 }
 
 fn folha_em_branco(largura: f64, altura: f64, zoom: f64) -> Option<cairo::ImageSurface> {

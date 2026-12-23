@@ -296,6 +296,30 @@ msgstr ""
 msgid "Folder for copies"
 msgstr ""
 
+#. campo: escolher
+msgid "Choose…"
+msgstr ""
+
+#. campo: mesma_pasta_original
+msgid "Same folder as the original"
+msgstr ""
+
+#. campo: padrao_idioma
+msgid "Language default"
+msgstr ""
+
+#. campo: tema
+msgid "Theme"
+msgstr ""
+
+#. campo: tema_claro
+msgid "Light"
+msgstr ""
+
+#. campo: tema_escuro
+msgid "Dark"
+msgstr ""
+
 
 
 
@@ -596,6 +620,11 @@ msgstr ""
 msgid "Original font: {nome}"
 msgstr ""
 
+#. campo: fonte_sem_nome
+msgid "unnamed in the document"
+msgstr ""
+
+
 #. campo: cortar_imagem
 msgid "Crop image"
 msgstr ""
@@ -630,6 +659,18 @@ msgstr ""
 
 #. campo: sombra
 msgid "Shadow"
+msgstr ""
+
+#. campo: sombra_distancia
+msgid "Distance"
+msgstr ""
+
+#. campo: sombra_direcao
+msgid "Direction"
+msgstr ""
+
+#. campo: sombra_suavidade
+msgid "Softness"
 msgstr ""
 
 #. campo: voltar_original
@@ -764,4 +805,40 @@ msgid "Move selected (drag)"
 msgstr ""
 
 msgid "Clear selection"
+msgstr ""
+
+#. campo: menu_arquivo
+msgid "File"
+msgstr ""
+
+#. campo: menu_editar
+msgid "Edit"
+msgstr ""
+
+#. campo: menu_ver
+msgid "View"
+msgstr ""
+
+#. campo: desfazer
+msgid "Undo"
+msgstr ""
+
+#. campo: refazer
+msgid "Redo"
+msgstr ""
+
+#. campo: margens
+msgid "Margins"
+msgstr ""
+
+#. campo: lateral_esquerda
+msgid "Side panel on the left"
+msgstr ""
+
+#. campo: lateral_direita
+msgid "Side panel on the right"
+msgstr ""
+
+#. campo: fonte_equivalente_aviso
+msgid "The original font does not have {letras}; that part came out in an equivalent font."
 msgstr ""

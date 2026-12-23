@@ -13,7 +13,7 @@ use super::super::dialogos::{
 };
 use super::super::tela::{desenhar, deslocamento_em, guardar_cache, renderizar_pagina};
 use super::*;
-use super::{icones, poppler};
+use super::{icones, motor};
 use bigpdfeditor::config::Config;
 use bigpdfeditor::historico::Historico;
 use bigpdfeditor::idioma::{Idioma, Textos, preencher};
@@ -48,6 +48,7 @@ pub fn construir(
 ) -> JanelaApp {
     instalar_css();
     let config = Config::carregar();
+    icones::aplicar_tema(config.tema);
     let idioma = config.idioma_em_uso();
     aplicar_locale(idioma);
     let textos = idioma.textos();
@@ -122,76 +123,82 @@ pub fn construir(
         janela.maximize();
     }
 
-    // --- Barra superior ---
+    // --- Barra de título separada da barra de ferramentas
+    // (decisão do Elton em 2026-12-23: misturar as duas ficou
+    // ruim). Título do documento em cima; ferramentas na
+    // linha de baixo, nesta ordem: Menu | Abrir | Salvar
+    // cópia | Desfazer/Refazer | Data | Assinatura | lupa −
+    // percentual lupa + | página atual/total |
+    // mostrar/ocultar lateral. Tudo nomeado ou com dica.
+    // Configurações e Inserir imagem moram no menu.
     let cabecalho = libadwaita::HeaderBar::new();
+    let titulo = libadwaita::WindowTitle::new("BigPDFEditor", "");
+    cabecalho.set_title_widget(Some(&titulo));
+    let ferramentas = gtk4::Box::new(gtk4::Orientation::Horizontal, 2);
+    ferramentas.set_margin_start(6);
+    ferramentas.set_margin_end(6);
+    ferramentas.set_margin_top(2);
+    ferramentas.set_margin_bottom(2);
+    let menu = gtk4::MenuButton::new();
+    menu.set_icon_name("open-menu-symbolic");
+    menu.set_tooltip_text(Some(textos.menu));
+    menu.set_menu_model(Some(&modelo_menu(
+        textos,
+        app.borrow().config.painel_oculto,
+    )));
     let abrir = icones::botao("folder-open", textos.abrir_pdf_dica);
     let salvar = icones::botao("device-floppy", textos.salvar_copia_dica);
     let desfazer = icones::botao("arrow-back-up", textos.desfazer_dica);
     let refazer = icones::botao("arrow-forward-up", textos.refazer_dica);
-    cabecalho.pack_start(&abrir);
-    cabecalho.pack_start(&salvar);
-    cabecalho.pack_start(&desfazer);
-    cabecalho.pack_start(&refazer);
-
-    let titulo = gtk4::Label::new(Some("BigPDFEditor"));
-    titulo.add_css_class("title");
-    cabecalho.set_title_widget(Some(&titulo));
-
-    let configuracoes = icones::botao("settings", textos.configuracoes);
-    cabecalho.pack_end(&configuracoes);
-    // Mostrar/ocultar a lateral (F9), com nome na dica.
-    let botao_lateral = gtk4::ToggleButton::new();
-    botao_lateral.set_child(Some(&icones::imagem("layout-sidebar", 18)));
-    botao_lateral.set_tooltip_text(Some(textos.ocultar_lateral));
-    cabecalho.pack_end(&botao_lateral);
-    // Menu simples dos recursos, com nome em cada item: botão
-    // só-ícone sem identificação (o X de apagar imagem) saiu.
-    let menu = gtk4::MenuButton::new();
-    menu.set_icon_name("open-menu-symbolic");
-    menu.set_tooltip_text(Some(textos.menu));
-    menu.set_menu_model(Some(&modelo_menu(textos)));
-    cabecalho.pack_end(&menu);
-    let acao_salvar = gtk4::gio::SimpleAction::new("salvar", None);
-    let acao_fechar = gtk4::gio::SimpleAction::new("fechar", None);
-    let acao_apagar = gtk4::gio::SimpleAction::new("apagar-imagem", None);
-
-    // --- Segunda linha: páginas, zoom e ações rápidas ---
-    let linha2 = gtk4::Box::new(gtk4::Orientation::Horizontal, 4);
-    linha2.set_margin_start(8);
-    linha2.set_margin_end(8);
-    linha2.set_margin_top(4);
-    linha2.set_margin_bottom(4);
-    let anterior = icones::botao("chevron-left", textos.pagina_anterior);
-    let entrada_pagina = gtk4::Entry::new();
-    entrada_pagina.set_width_chars(5);
-    entrada_pagina.set_max_width_chars(6);
-    entrada_pagina.set_tooltip_text(Some(textos.ir_para_pagina));
-    entrada_pagina.set_visible(false);
-    let rotulo_pagina = gtk4::Label::new(Some(textos.sem_documento));
-    let proxima = icones::botao("chevron-right", textos.proxima_pagina);
+    let (botao_data, rotulo_data) = botao_texto("calendar", textos.data_de_hoje);
+    let (botao_assinatura, rotulo_assinatura) = botao_texto("signature", textos.assinatura);
     let zoom_menos = icones::botao("zoom-out", textos.diminuir_zoom);
-    // Percentual entre as lupas, agrupado: lupa-, 100%, lupa+.
+    // Percentual entre as lupas, agrupado: lupa−, 100%, lupa+.
     // Largura fixa pra barra não dançar quando o número muda.
     let rotulo_zoom = gtk4::Label::new(Some("100%"));
     rotulo_zoom.set_width_chars(5);
     rotulo_zoom.set_xalign(0.5);
     rotulo_zoom.set_tooltip_text(Some(textos.zoom));
     let zoom_mais = icones::botao("zoom-in", textos.aumentar_zoom);
-    let (botao_data, rotulo_data) = botao_texto("calendar", textos.data_de_hoje);
-    let (botao_assinatura, rotulo_assinatura) = botao_texto("signature", textos.assinatura);
-    let (botao_imagem, rotulo_imagem) = botao_texto("photo", textos.inserir_imagem);
-    linha2.append(&anterior);
-    linha2.append(&entrada_pagina);
-    linha2.append(&rotulo_pagina);
-    linha2.append(&proxima);
-    linha2.append(&gtk4::Separator::new(gtk4::Orientation::Vertical));
-    linha2.append(&zoom_menos);
-    linha2.append(&rotulo_zoom);
-    linha2.append(&zoom_mais);
-    linha2.append(&gtk4::Separator::new(gtk4::Orientation::Vertical));
-    linha2.append(&botao_data);
-    linha2.append(&botao_assinatura);
-    linha2.append(&botao_imagem);
+    let anterior = icones::botao("chevron-left", textos.pagina_anterior);
+    let entrada_pagina = gtk4::Entry::new();
+    entrada_pagina.set_width_chars(4);
+    entrada_pagina.set_max_width_chars(5);
+    entrada_pagina.set_tooltip_text(Some(textos.ir_para_pagina));
+    entrada_pagina.set_visible(false);
+    let rotulo_pagina = gtk4::Label::new(Some(textos.sem_documento));
+    let proxima = icones::botao("chevron-right", textos.proxima_pagina);
+    // Mostrar/ocultar a lateral (F9), com nome na dica.
+    let botao_lateral = gtk4::ToggleButton::new();
+    botao_lateral.set_child(Some(&icones::imagem("layout-sidebar", 18)));
+    botao_lateral.set_tooltip_text(Some(textos.ocultar_lateral));
+    let separador = || gtk4::Separator::new(gtk4::Orientation::Vertical);
+    ferramentas.append(&menu);
+    ferramentas.append(&separador());
+    ferramentas.append(&abrir);
+    ferramentas.append(&salvar);
+    ferramentas.append(&separador());
+    ferramentas.append(&desfazer);
+    ferramentas.append(&refazer);
+    ferramentas.append(&separador());
+    ferramentas.append(&botao_data);
+    ferramentas.append(&botao_assinatura);
+    ferramentas.append(&separador());
+    ferramentas.append(&zoom_menos);
+    ferramentas.append(&rotulo_zoom);
+    ferramentas.append(&zoom_mais);
+    ferramentas.append(&separador());
+    ferramentas.append(&anterior);
+    ferramentas.append(&entrada_pagina);
+    ferramentas.append(&rotulo_pagina);
+    ferramentas.append(&proxima);
+    // Lateral encostada na direita da linha de ferramentas.
+    let espaco_ferramentas = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
+    espaco_ferramentas.set_hexpand(true);
+    ferramentas.append(&espaco_ferramentas);
+    ferramentas.append(&botao_lateral);
+    let acao_salvar = gtk4::gio::SimpleAction::new("salvar", None);
+    let acao_fechar = gtk4::gio::SimpleAction::new("fechar", None);
 
     // --- Folha ---
     let area = gtk4::DrawingArea::new();
@@ -288,10 +295,6 @@ pub fn construir(
     status.set_margin_top(3);
     status.set_margin_bottom(3);
 
-    let rolagem_linha2 = gtk4::ScrolledWindow::new();
-    rolagem_linha2.set_policy(gtk4::PolicyType::Automatic, gtk4::PolicyType::Never);
-    rolagem_linha2.set_propagate_natural_height(true);
-    rolagem_linha2.set_child(Some(&linha2));
     // Painel lateral de edição, à direita da folha. Sem
     // documento ele some e a tela vazia fica limpa.
     let app_barra = app.clone();
@@ -341,12 +344,12 @@ pub fn construir(
     botao_lateral.set_active(!geo_oculto);
     let conteudo = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
     meio.set_vexpand(true);
-    conteudo.append(&rolagem_linha2);
     conteudo.append(&meio);
     conteudo.append(&status);
 
     let visao = libadwaita::ToolbarView::new();
     visao.add_top_bar(&cabecalho);
+    visao.add_top_bar(&ferramentas);
     visao.set_content(Some(&conteudo));
     janela.set_content(Some(&visao));
 
@@ -360,10 +363,10 @@ pub fn construir(
     }
     let widgets: Tela = Rc::new(Widgets {
         cabecalho: cabecalho.clone(),
-        linha2: linha2.clone(),
+        titulo,
+        ferramentas: ferramentas.clone(),
         abrir: abrir.clone(),
         salvar: salvar.clone(),
-        configuracoes: configuracoes.clone(),
         anterior: anterior.clone(),
         proxima: proxima.clone(),
         zoom_menos: zoom_menos.clone(),
@@ -372,15 +375,14 @@ pub fn construir(
         menu,
         acao_salvar,
         acao_fechar,
-        acao_apagar,
+        acoes_menu: RefCell::new(Vec::new()),
+        menu_estado: Cell::new(None),
         botao_lateral: botao_lateral.clone(),
         camada,
         rotulo_data,
         rotulo_assinatura,
-        rotulo_imagem,
         botao_data: botao_data.clone(),
         botao_assinatura: botao_assinatura.clone(),
-        botao_imagem: botao_imagem.clone(),
         vazio,
         botao_vazio,
         janela,
@@ -413,14 +415,12 @@ pub fn construir(
         Botoes {
             abrir,
             salvar,
-            configuracoes,
             anterior,
             proxima,
             zoom_menos,
             zoom_mais,
             botao_data,
             botao_assinatura,
-            botao_imagem,
         },
     );
 
@@ -437,14 +437,12 @@ pub fn construir(
 pub(in super::super) struct Botoes {
     pub(super) abrir: gtk4::Button,
     pub(super) salvar: gtk4::Button,
-    pub(super) configuracoes: gtk4::Button,
     pub(super) anterior: gtk4::Button,
     pub(super) proxima: gtk4::Button,
     pub(super) zoom_menos: gtk4::Button,
     pub(super) zoom_mais: gtk4::Button,
     pub(super) botao_data: gtk4::Button,
     pub(super) botao_assinatura: gtk4::Button,
-    pub(super) botao_imagem: gtk4::Button,
 }
 
 pub(in super::super) fn rotulo_com_icone(icone: &str, texto: &str) -> (gtk4::Box, gtk4::Label) {
@@ -480,7 +478,7 @@ pub(in super::super) fn retraduzir(app: &Compartilhado, widgets: &Tela) {
     gtk4::Widget::set_default_direction(direcao);
     for raiz in [
         widgets.cabecalho.clone().upcast::<gtk4::Widget>(),
-        widgets.linha2.clone().upcast::<gtk4::Widget>(),
+        widgets.ferramentas.clone().upcast::<gtk4::Widget>(),
         widgets.status.clone().upcast::<gtk4::Widget>(),
     ] {
         aplicar_direcao(&raiz, direcao);
@@ -496,9 +494,6 @@ pub(in super::super) fn retraduzir(app: &Compartilhado, widgets: &Tela) {
         .set_tooltip_text(Some(textos.desfazer_dica));
     widgets.refazer.set_tooltip_text(Some(textos.refazer_dica));
     widgets
-        .configuracoes
-        .set_tooltip_text(Some(textos.configuracoes));
-    widgets
         .anterior
         .set_tooltip_text(Some(textos.pagina_anterior));
     widgets
@@ -512,16 +507,17 @@ pub(in super::super) fn retraduzir(app: &Compartilhado, widgets: &Tela) {
         .set_tooltip_text(Some(textos.aumentar_zoom));
     widgets.rotulo_zoom.set_tooltip_text(Some(textos.zoom));
     widgets.menu.set_tooltip_text(Some(textos.menu));
-    widgets.menu.set_menu_model(Some(&modelo_menu(textos)));
+    widgets.menu.set_menu_model(Some(&modelo_menu(
+        textos,
+        app.borrow().config.painel_oculto,
+    )));
+    widgets.menu_estado.set(None);
     widgets
         .botao_data
         .set_tooltip_text(Some(textos.data_de_hoje));
     widgets
         .botao_assinatura
         .set_tooltip_text(Some(textos.assinatura));
-    widgets
-        .botao_imagem
-        .set_tooltip_text(Some(textos.inserir_imagem));
     // Setas de página espelham em árabe/hebraico.
     let rtl = idioma.direita_para_esquerda();
     widgets.anterior.set_child(Some(&icones::imagem(
@@ -534,7 +530,6 @@ pub(in super::super) fn retraduzir(app: &Compartilhado, widgets: &Tela) {
     )));
     widgets.rotulo_data.set_text(textos.data_de_hoje);
     widgets.rotulo_assinatura.set_text(textos.assinatura);
-    widgets.rotulo_imagem.set_text(textos.inserir_imagem);
     widgets.vazio.set_title(textos.tela_vazia_titulo);
     widgets.vazio.set_description(Some(textos.tela_vazia_texto));
     widgets.botao_vazio.set_label(textos.abrir_pdf);
@@ -595,7 +590,23 @@ pub(in super::super) fn instalar_css() {
         // sobre a janela) e o texto da página vazava atrás;
         // `@popover_bg_color` é sólido nos dois temas.
         provedor.load_from_data(
-        ".painel-lateral { background-color: @sidebar_bg_color; color: @sidebar_fg_color; } \
+        ".painel-lateral { background-color: @sidebar_bg_color; color: @sidebar_fg_color; padding: 16px; } \
+         .painel-lateral button { padding: 8px 12px; min-height: 20px; } \
+         .painel-lateral entry, .painel-lateral dropdown > button, \
+         .painel-lateral spinbutton { padding: 6px 10px; min-height: 20px; } \
+         .painel-lateral notebook > header tab { padding: 8px 12px; } \
+         .painel-lateral checkbutton { padding: 6px 4px; } \
+         .painel-lateral box, .painel-lateral grid, .painel-lateral notebook, \
+         .painel-lateral stack, .painel-lateral scrolledwindow, \
+         .painel-lateral viewport, .painel-lateral paned { background: transparent; } \
+         .painel-lateral .cartao-aba { background-color: @card_bg_color; color: @card_fg_color; \
+           border: 1px solid alpha(@window_fg_color, 0.14); border-radius: 12px; \
+           padding: 6px 12px 12px 12px; box-shadow: 0 2px 6px alpha(black, 0.14); } \
+         .painel-lateral .cartao-frente { background-color: @window_bg_color; \
+           box-shadow: 0 4px 14px alpha(black, 0.20); } \
+         .painel-lateral .cartao-cabecalho { background: transparent; box-shadow: none; \
+           font-weight: bold; padding: 8px 4px; } \
+         .painel-lateral .cartao-cabecalho:hover { background-color: alpha(@window_fg_color, 0.07); } \
          paned > separator { min-width: 6px; background-color: alpha(@window_fg_color, 0.18); } \
          scrollbar.vertical { min-width: 14px; } \
          scrollbar.vertical slider { min-width: 10px; } \

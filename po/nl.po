@@ -296,6 +296,30 @@ msgstr "Datumformaat"
 msgid "Folder for copies"
 msgstr "Map voor kopieën"
 
+#. campo: escolher
+msgid "Choose…"
+msgstr "Kiezen…"
+
+#. campo: mesma_pasta_original
+msgid "Same folder as the original"
+msgstr "Dezelfde map als het origineel"
+
+#. campo: padrao_idioma
+msgid "Language default"
+msgstr "Standaard van de taal"
+
+#. campo: tema
+msgid "Theme"
+msgstr "Thema"
+
+#. campo: tema_claro
+msgid "Light"
+msgstr "Licht"
+
+#. campo: tema_escuro
+msgid "Dark"
+msgstr "Donker"
+
 
 
 
@@ -596,6 +620,11 @@ msgstr "Het document heeft minstens één pagina nodig."
 msgid "Original font: {nome}"
 msgstr "Origineel lettertype: {nome}"
 
+#. campo: fonte_sem_nome
+msgid "unnamed in the document"
+msgstr "naamloos in het document"
+
+
 #. campo: cortar_imagem
 msgid "Crop image"
 msgstr "Afbeelding bijsnijden"
@@ -631,6 +660,18 @@ msgstr "Transparantie"
 #. campo: sombra
 msgid "Shadow"
 msgstr "Schaduw"
+
+#. campo: sombra_distancia
+msgid "Distance"
+msgstr "Afstand"
+
+#. campo: sombra_direcao
+msgid "Direction"
+msgstr "Richting"
+
+#. campo: sombra_suavidade
+msgid "Softness"
+msgstr "Zachtheid"
 
 #. campo: voltar_original
 msgid "Back to original"
@@ -765,3 +806,39 @@ msgstr "Selectie verplaatsen (slepen)"
 
 msgid "Clear selection"
 msgstr "Selectie wissen"
+
+#. campo: menu_arquivo
+msgid "File"
+msgstr "Bestand"
+
+#. campo: menu_editar
+msgid "Edit"
+msgstr "Bewerken"
+
+#. campo: menu_ver
+msgid "View"
+msgstr "Beeld"
+
+#. campo: desfazer
+msgid "Undo"
+msgstr "Ongedaan maken"
+
+#. campo: refazer
+msgid "Redo"
+msgstr "Opnieuw"
+
+#. campo: margens
+msgid "Margins"
+msgstr "Marges"
+
+#. campo: lateral_esquerda
+msgid "Side panel on the left"
+msgstr "Zijpaneel links"
+
+#. campo: lateral_direita
+msgid "Side panel on the right"
+msgstr "Zijpaneel rechts"
+
+#. campo: fonte_equivalente_aviso
+msgid "The original font does not have {letras}; that part came out in an equivalent font."
+msgstr "Het originele lettertype heeft {letras} niet; dat deel kwam er in een gelijkwaardig lettertype uit."

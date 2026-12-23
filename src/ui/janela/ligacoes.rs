@@ -13,13 +13,14 @@ use super::super::dialogos::{
 };
 use super::super::tela::{desenhar, deslocamento_em, guardar_cache, renderizar_pagina};
 use super::*;
-use super::{icones, poppler};
+use super::{icones, motor};
 use bigpdfeditor::config::Config;
 use bigpdfeditor::historico::Historico;
 use bigpdfeditor::idioma::{Idioma, Textos, preencher};
 use bigpdfeditor::modelo::*;
 use bigpdfeditor::{deteccao, deteccao_pdf, reflow};
 use gtk4::cairo;
+use gtk4::glib::variant::StaticVariantType;
 use gtk4::prelude::*;
 use libadwaita::prelude::*;
 use std::cell::{Cell, RefCell};
@@ -28,43 +29,110 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 pub(in super::super) fn ligar(app: &Compartilhado, widgets: &Tela, botoes: Botoes) {
-    // Ações do menu simples: cada recurso com nome, sem botão
-    // só-ícone pra adivinhar.
+    // Ações do menu agrupado (Arquivo|Editar|Inserir|Página|
+    // Ver|Programa): cada recurso com nome, sem botão
+    // só-ícone pra adivinhar. Habilitação pelo contexto fica
+    // em `atualizar`, via `widgets.acoes_menu`.
     {
         let grupo = gtk4::gio::SimpleActionGroup::new();
-        let acoes: [(&str, AcaoJanela); 5] = [
+        let acoes: [(&str, AcaoJanela); 20] = [
             ("abrir", escolher_abrir),
             ("configuracoes", abrir_configuracoes),
             ("sobre", mostrar_sobre),
             ("fechar", fechar_documento),
             ("lateral", alternar_lateral),
+            ("desfazer", desfazer),
+            ("refazer", refazer),
+            ("copiar", copiar_atual),
+            ("apagar-selecao", apagar_atual),
+            ("inserir-imagem", escolher_imagem),
+            ("pagina-branco", inserir_pagina_branco),
+            ("data", inserir_data),
+            ("assinatura", inserir_assinatura),
+            ("girar-pagina", girar_pagina),
+            ("apagar-pagina", apagar_pagina),
+            ("margens", mostrar_margens),
+            ("zoom-mais", |app, widgets| mudar_zoom(app, widgets, 1.25)),
+            ("zoom-menos", |app, widgets| mudar_zoom(app, widgets, 0.8)),
+            ("zoom-100", |app, widgets| {
+                definir_zoom(app, widgets, 1.0);
+            }),
+            ("salvar", escolher_salvar),
         ];
         for (nome, funcao) in acoes {
-            let acao = if nome == "fechar" {
-                widgets.acao_fechar.clone()
-            } else {
-                gtk4::gio::SimpleAction::new(nome, None)
+            let acao = match nome {
+                "fechar" => widgets.acao_fechar.clone(),
+                "salvar" => widgets.acao_salvar.clone(),
+                _ => gtk4::gio::SimpleAction::new(nome, None),
             };
             let app2 = app.clone();
             let widgets2 = widgets.clone();
             acao.connect_activate(move |_, _| funcao(&app2, &widgets2));
             grupo.add_action(&acao);
+            widgets
+                .acoes_menu
+                .borrow_mut()
+                .push((nome.to_string(), acao));
         }
-        for (acao, funcao) in [
-            (
-                widgets.acao_salvar.clone(),
-                escolher_salvar as fn(&Compartilhado, &Tela),
-            ),
-            (
-                widgets.acao_apagar.clone(),
-                apagar_imagem as fn(&Compartilhado, &Tela),
-            ),
-        ] {
+        // Escolhas com marca no menu: lado da lateral e tema.
+        let lado = gtk4::gio::SimpleAction::new_stateful(
+            "lateral-lado",
+            Some(&String::static_variant_type()),
+            &if app.borrow().config.painel_esquerda {
+                "esquerda"
+            } else {
+                "direita"
+            }
+            .to_variant(),
+        );
+        {
             let app2 = app.clone();
             let widgets2 = widgets.clone();
-            acao.connect_activate(move |_, _| funcao(&app2, &widgets2));
-            grupo.add_action(&acao);
+            lado.connect_activate(move |acao, valor| {
+                if let Some(valor) = valor.and_then(|v| v.get::<String>()) {
+                    acao.set_state(&valor.to_variant());
+                    definir_lado_lateral(&app2, &widgets2, valor == "esquerda");
+                }
+            });
         }
+        grupo.add_action(&lado);
+        widgets
+            .acoes_menu
+            .borrow_mut()
+            .push(("lateral-lado".to_string(), lado));
+        let tema = gtk4::gio::SimpleAction::new_stateful(
+            "tema",
+            Some(&String::static_variant_type()),
+            &match app.borrow().config.tema {
+                bigpdfeditor::config::Tema::Automatico => "automatico",
+                bigpdfeditor::config::Tema::Claro => "claro",
+                bigpdfeditor::config::Tema::Escuro => "escuro",
+            }
+            .to_variant(),
+        );
+        {
+            let app2 = app.clone();
+            let widgets2 = widgets.clone();
+            tema.connect_activate(move |acao, valor| {
+                if let Some(valor) = valor.and_then(|v| v.get::<String>()) {
+                    acao.set_state(&valor.to_variant());
+                    definir_tema(
+                        &app2,
+                        &widgets2,
+                        match valor.as_str() {
+                            "claro" => bigpdfeditor::config::Tema::Claro,
+                            "escuro" => bigpdfeditor::config::Tema::Escuro,
+                            _ => bigpdfeditor::config::Tema::Automatico,
+                        },
+                    );
+                }
+            });
+        }
+        grupo.add_action(&tema);
+        widgets
+            .acoes_menu
+            .borrow_mut()
+            .push(("tema".to_string(), tema));
         widgets.janela.insert_action_group("win", Some(&grupo));
     }
     // Desenho da folha.
@@ -461,10 +529,8 @@ pub(in super::super) fn ligar(app: &Compartilhado, widgets: &Tela, botoes: Botoe
         });
     }
     ligar_botao!(botoes.salvar, escolher_salvar);
-    ligar_botao!(botoes.configuracoes, abrir_configuracoes);
     ligar_botao!(botoes.botao_data, inserir_data);
     ligar_botao!(botoes.botao_assinatura, inserir_assinatura);
-    ligar_botao!(botoes.botao_imagem, escolher_imagem);
     ligar_botao!(widgets.desfazer, desfazer);
     ligar_botao!(widgets.refazer, refazer);
     for (botao, delta) in [(&botoes.anterior, -1i64), (&botoes.proxima, 1i64)] {
@@ -488,8 +554,11 @@ pub(in super::super) fn ligar(app: &Compartilhado, widgets: &Tela, botoes: Botoe
             let ctrl = estado.contains(gtk4::gdk::ModifierType::CONTROL_MASK);
             let shift = estado.contains(gtk4::gdk::ModifierType::SHIFT_MASK);
             let tecla = tecla.to_lower();
+            // Digitando num editor, Ctrl+C/Delete são do texto.
+            let digitando = widgets2.entrada.has_focus() || widgets2.texto.has_focus();
             if ctrl {
                 match tecla {
+                    gtk4::gdk::Key::c if !digitando => copiar_atual(&app, &widgets2),
                     gtk4::gdk::Key::z if shift => refazer(&app, &widgets2),
                     gtk4::gdk::Key::z => desfazer(&app, &widgets2),
                     gtk4::gdk::Key::y => refazer(&app, &widgets2),
@@ -506,8 +575,6 @@ pub(in super::super) fn ligar(app: &Compartilhado, widgets: &Tela, botoes: Botoe
                 }
                 return gtk4::glib::Propagation::Stop;
             }
-            // Digitando num editor, Delete/PageUp são do texto.
-            let digitando = widgets2.entrada.has_focus() || widgets2.texto.has_focus();
             if tecla == gtk4::gdk::Key::space && !digitando {
                 app.borrow_mut().espaco = true;
                 widgets2.area.set_cursor_from_name(Some("grab"));

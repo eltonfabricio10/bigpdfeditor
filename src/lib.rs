@@ -22,6 +22,8 @@ pub mod imagem_inline;
 pub mod modelo;
 pub mod pdf_copia;
 pub mod pdf_teste;
+pub mod pdfium;
 pub mod reflow;
+pub mod salvamento;
 pub mod subset_fonte;
 pub mod texto_mundial;

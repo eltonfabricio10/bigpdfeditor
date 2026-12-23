@@ -231,7 +231,7 @@ pub fn tamanho_pagina(doc: &Document, pagina_id: ObjectId) -> (f64, f64) {
 
 /// Caixas e rotação da página: o que separa as coordenadas do
 /// conteúdo (MediaBox, sem rotação) das da tela (CropBox exibido,
-/// com Rotate aplicado — é assim que o Poppler entrega).
+/// com Rotate aplicado — é assim que o motor PDFium entrega).
 #[derive(Clone, Copy, Debug)]
 pub struct CaixaPagina {
     pub media: (f64, f64),
@@ -405,9 +405,14 @@ const CORES: [&str; 14] = [
     "rg", "RG", "g", "G", "k", "K", "cs", "CS", "sc", "SC", "scn", "SCN", "gs", "ri",
 ];
 
-/// Grupos de desenho da página, na ordem do fluxo. Vazio quando
-/// não dá pra ler (detecção trata como "nada detectado").
-/// remover/deslocar linha a linha. Devolve grupos e ops consumidas.
+/// Estado gráfico guardado no q/Q: cores vigentes + fonte.
+pub(crate) type EstadoGrafico = (Vec<Operation>, Option<(String, f64)>);
+/// Saída de `grupos_de_texto`: grupos, ops consumidas, fonte
+/// vigente ao sair e prefixo de estado.
+type GruposTexto = (Vec<Grupo>, usize, Option<(String, f64)>, Vec<Operation>);
+
+/// Grupos de texto do fluxo, pra remover/deslocar linha a
+/// linha. Devolve grupos e ops consumidas.
 fn grupos_de_texto(
     operacoes: &[Operation],
     ctm: &Matriz,
@@ -415,11 +420,25 @@ fn grupos_de_texto(
     cores: &[Operation],
     mut prefixo: Vec<Operation>,
     ordem_base: usize,
-) -> (Vec<Grupo>, usize) {
+    fonte_inicial: Option<(String, f64)>,
+) -> GruposTexto {
     let mut grupos = Vec::new();
     let mut estado: Vec<Operation> = cores.to_vec();
-    let mut fonte: Option<String> = None;
-    let mut tamanho = 12.0f64;
+    // Fonte/tamanho são estado de texto: persistem entre
+    // BT/ET (PDFium põe `BT /F2 15 Tf ET` separado do texto;
+    // esquecer aqui fazia o editor não reconhecer a fonte).
+    let (mut fonte, mut tamanho) = match fonte_inicial {
+        Some((nome, tamanho)) => (Some(nome), tamanho),
+        None => (None, 12.0),
+    };
+    if let Some(nome) = &fonte
+        && !estado.iter().any(|o| o.operator == "Tf")
+    {
+        estado.push(Operation::new(
+            "Tf",
+            vec![Object::Name(nome.as_bytes().to_vec()), real(tamanho)],
+        ));
+    }
     let mut matriz_texto = IDENTIDADE;
     let mut matriz_linha = IDENTIDADE;
     let mut entrelinha = 0.0f64;
@@ -532,7 +551,12 @@ fn grupos_de_texto(
             _ => {}
         }
     }
-    (grupos, consumidos)
+    (
+        grupos,
+        consumidos,
+        fonte.map(|nome| (nome, tamanho)),
+        estado,
+    )
 }
 
 /// Largura aproximada do trecho mostrado (só pra bbox).

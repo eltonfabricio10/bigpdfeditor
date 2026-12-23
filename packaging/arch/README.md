@@ -7,7 +7,12 @@ seguem `bigpdfeditor` minúsculo):
   GitHub Release — compilado no GitHub pelo workflow de lançamento —
   e instala sem compilar nada na sua máquina (x86_64). Sha256
   gravado pelo workflow. **Publicado no AUR automaticamente** a
-  cada lançamento.
+  cada lançamento. O motor PDFium (`libpdfium.so`, ~8,0 MB,
+  BSD-3-Clause) vem embutido no tarball e é instalado em
+  `/usr/lib/bigpdfeditor/` — não há pacote dele nos repositórios
+  oficiais do Arch, e o `poppler-glib` não é mais dependência.
+  Instalado, o conjunto fica em ~11 MB; dependências só `gtk4` e
+  `libadwaita`.
 
 Instalação:
 

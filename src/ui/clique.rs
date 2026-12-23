@@ -326,6 +326,17 @@ pub(super) fn clicar_folha(app: &Compartilhado, widgets: &Tela, x_tela: f64, y_t
     }
 }
 
+/// Cursor de seta dupla da alça: canto diagonal, lado reto.
+pub(super) fn cursor_alca(dir_x: i32, dir_y: i32) -> Option<&'static str> {
+    match (dir_x, dir_y) {
+        (-1, -1) | (1, 1) => Some("nwse-resize"),
+        (1, -1) | (-1, 1) => Some("nesw-resize"),
+        (-1, 0) | (1, 0) => Some("ew-resize"),
+        (0, -1) | (0, 1) => Some("ns-resize"),
+        _ => None,
+    }
+}
+
 /// Hover da folha: mesmo alvo do clique, sem selecionar.
 /// Só muda (e redesenha) quando o alvo troca — sem piscar.
 pub(super) fn atualizar_hover(app: &Compartilhado, widgets: &Tela, x_tela: f64, y_tela: f64) {
@@ -334,6 +345,42 @@ pub(super) fn atualizar_hover(app: &Compartilhado, widgets: &Tela, x_tela: f64, 
         return;
     }
     let (pagina, x, y) = para_pdf(&a, x_tela, y_tela);
+    // Alças de redimensionar/cortar: seta dupla na direção.
+    let area_alcas = match a.selecao {
+        Selecao::Imagem(i) => a
+            .cortando
+            .or_else(|| a.estado.imagens.get(i).map(|img| img.area)),
+        Selecao::ImagemOriginal(i) => a.imagens_originais.get(i).map(|o| o.area),
+        _ => None,
+    };
+    if let Some(area) = area_alcas {
+        let na_tela = area.deslocado(0.0, deslocamento_em(&a, pagina, area.y));
+        let alcance = 12.0 / a.zoom.max(0.1);
+        let dir_x = if (x - na_tela.x).abs() < alcance {
+            -1
+        } else if (x - na_tela.direita()).abs() < alcance {
+            1
+        } else {
+            0
+        };
+        let dir_y = if (y - na_tela.y).abs() < alcance {
+            -1
+        } else if (y - na_tela.baixo()).abs() < alcance {
+            1
+        } else {
+            0
+        };
+        let dentro = x >= na_tela.x - alcance
+            && x <= na_tela.direita() + alcance
+            && y >= na_tela.y - alcance
+            && y <= na_tela.baixo() + alcance;
+        if dentro {
+            let cursor = cursor_alca(dir_x, dir_y);
+            drop(a);
+            widgets.area.set_cursor_from_name(cursor);
+            return;
+        }
+    }
     if a.mostrar_margens {
         let tamanho = a.tamanhos.get(pagina).copied().unwrap_or((595.0, 842.0));
         let nova = margem_sob_cursor(a.estado.margens, tamanho, x, y, 5.0 / a.zoom.max(0.1));

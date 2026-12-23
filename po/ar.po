@@ -296,6 +296,30 @@ msgstr "تنسيق التاريخ"
 msgid "Folder for copies"
 msgstr "مجلد النسخ"
 
+#. campo: escolher
+msgid "Choose…"
+msgstr "اختيار…"
+
+#. campo: mesma_pasta_original
+msgid "Same folder as the original"
+msgstr "نفس مجلد الأصل"
+
+#. campo: padrao_idioma
+msgid "Language default"
+msgstr "افتراضي اللغة"
+
+#. campo: tema
+msgid "Theme"
+msgstr "المظهر"
+
+#. campo: tema_claro
+msgid "Light"
+msgstr "فاتح"
+
+#. campo: tema_escuro
+msgid "Dark"
+msgstr "داكن"
+
 
 
 
@@ -596,6 +620,11 @@ msgstr "يحتاج المستند إلى صفحة واحدة على الأقل."
 msgid "Original font: {nome}"
 msgstr "الخط الأصلي: {nome}"
 
+#. campo: fonte_sem_nome
+msgid "unnamed in the document"
+msgstr "بدون اسم في المستند"
+
+
 #. campo: cortar_imagem
 msgid "Crop image"
 msgstr "قص الصورة"
@@ -631,6 +660,18 @@ msgstr "الشفافية"
 #. campo: sombra
 msgid "Shadow"
 msgstr "الظل"
+
+#. campo: sombra_distancia
+msgid "Distance"
+msgstr "المسافة"
+
+#. campo: sombra_direcao
+msgid "Direction"
+msgstr "الاتجاه"
+
+#. campo: sombra_suavidade
+msgid "Softness"
+msgstr "النعومة"
 
 #. campo: voltar_original
 msgid "Back to original"
@@ -765,3 +806,39 @@ msgstr "نقل المحدد (سحب)"
 
 msgid "Clear selection"
 msgstr "مسح التحديد"
+
+#. campo: menu_arquivo
+msgid "File"
+msgstr "ملف"
+
+#. campo: menu_editar
+msgid "Edit"
+msgstr "تحرير"
+
+#. campo: menu_ver
+msgid "View"
+msgstr "عرض"
+
+#. campo: desfazer
+msgid "Undo"
+msgstr "تراجع"
+
+#. campo: refazer
+msgid "Redo"
+msgstr "إعادة"
+
+#. campo: margens
+msgid "Margins"
+msgstr "الهوامش"
+
+#. campo: lateral_esquerda
+msgid "Side panel on the left"
+msgstr "اللوحة الجانبية على اليسار"
+
+#. campo: lateral_direita
+msgid "Side panel on the right"
+msgstr "اللوحة الجانبية على اليمين"
+
+#. campo: fonte_equivalente_aviso
+msgid "The original font does not have {letras}; that part came out in an equivalent font."
+msgstr "الخط الأصلي لا يحتوي على {letras}؛ خرج هذا الجزء بخط مكافئ."

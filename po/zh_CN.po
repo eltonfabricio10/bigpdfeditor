@@ -296,6 +296,30 @@ msgstr "日期格式"
 msgid "Folder for copies"
 msgstr "副本文件夹"
 
+#. campo: escolher
+msgid "Choose…"
+msgstr "选择…"
+
+#. campo: mesma_pasta_original
+msgid "Same folder as the original"
+msgstr "与原文件相同的文件夹"
+
+#. campo: padrao_idioma
+msgid "Language default"
+msgstr "语言默认"
+
+#. campo: tema
+msgid "Theme"
+msgstr "主题"
+
+#. campo: tema_claro
+msgid "Light"
+msgstr "浅色"
+
+#. campo: tema_escuro
+msgid "Dark"
+msgstr "深色"
+
 
 
 
@@ -596,6 +620,11 @@ msgstr "文档至少需要一页。"
 msgid "Original font: {nome}"
 msgstr "原始字体：{nome}"
 
+#. campo: fonte_sem_nome
+msgid "unnamed in the document"
+msgstr "文档中未命名"
+
+
 #. campo: cortar_imagem
 msgid "Crop image"
 msgstr "裁剪图片"
@@ -631,6 +660,18 @@ msgstr "透明度"
 #. campo: sombra
 msgid "Shadow"
 msgstr "阴影"
+
+#. campo: sombra_distancia
+msgid "Distance"
+msgstr "距离"
+
+#. campo: sombra_direcao
+msgid "Direction"
+msgstr "方向"
+
+#. campo: sombra_suavidade
+msgid "Softness"
+msgstr "柔和度"
 
 #. campo: voltar_original
 msgid "Back to original"
@@ -765,3 +806,39 @@ msgstr "移动所选（拖动）"
 
 msgid "Clear selection"
 msgstr "清除选择"
+
+#. campo: menu_arquivo
+msgid "File"
+msgstr "文件"
+
+#. campo: menu_editar
+msgid "Edit"
+msgstr "编辑"
+
+#. campo: menu_ver
+msgid "View"
+msgstr "查看"
+
+#. campo: desfazer
+msgid "Undo"
+msgstr "撤销"
+
+#. campo: refazer
+msgid "Redo"
+msgstr "重做"
+
+#. campo: margens
+msgid "Margins"
+msgstr "页边距"
+
+#. campo: lateral_esquerda
+msgid "Side panel on the left"
+msgstr "侧边栏在左侧"
+
+#. campo: lateral_direita
+msgid "Side panel on the right"
+msgstr "侧边栏在右侧"
+
+#. campo: fonte_equivalente_aviso
+msgid "The original font does not have {letras}; that part came out in an equivalent font."
+msgstr "原字体没有 {letras}；这部分已用等效字体输出。"

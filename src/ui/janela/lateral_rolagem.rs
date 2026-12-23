@@ -13,7 +13,7 @@ use super::super::dialogos::{
 };
 use super::super::tela::{desenhar, deslocamento_em, guardar_cache, renderizar_pagina};
 use super::*;
-use super::{icones, poppler};
+use super::{icones, motor};
 use bigpdfeditor::config::Config;
 use bigpdfeditor::historico::Historico;
 use bigpdfeditor::idioma::{Idioma, Textos, preencher};
@@ -478,3 +478,47 @@ pub(in super::super) fn flush_editor(app: &Compartilhado, widgets: &Tela) {
 // ---------------------------------------------------------------------
 // Atualização da tela
 // ---------------------------------------------------------------------
+
+/// Menu Página → Margens: mostra a lateral no cartão Layout
+/// do Documento, sem seleção no caminho.
+pub(in super::super) fn mostrar_margens(app: &Compartilhado, widgets: &Tela) {
+    flush_editor(app, widgets);
+    let textos = {
+        let mut a = app.borrow_mut();
+        if a.documento.is_none() {
+            return;
+        }
+        a.selecao = Selecao::Nenhuma;
+        a.config.painel_oculto = false;
+        let _ = a.config.salvar();
+        a.textos()
+    };
+    widgets.barra.mostrar_layout(textos);
+    atualizar(app, widgets);
+}
+
+/// Menu Ver → lateral esquerda/direita (mesma escolha das
+/// Configurações, valendo na hora).
+pub(in super::super) fn definir_lado_lateral(app: &Compartilhado, widgets: &Tela, esquerda: bool) {
+    {
+        let mut a = app.borrow_mut();
+        a.config.painel_esquerda = esquerda;
+        let _ = a.config.salvar();
+    }
+    atualizar(app, widgets);
+}
+
+/// Menu Ver → Tema (mesma escolha das Configurações).
+pub(in super::super) fn definir_tema(
+    app: &Compartilhado,
+    widgets: &Tela,
+    tema: bigpdfeditor::config::Tema,
+) {
+    icones::aplicar_tema(tema);
+    {
+        let mut a = app.borrow_mut();
+        a.config.tema = tema;
+        let _ = a.config.salvar();
+    }
+    atualizar(app, widgets);
+}

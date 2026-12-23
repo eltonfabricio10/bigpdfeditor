@@ -148,3 +148,13 @@ pub fn atualizar_tema(raiz: &gtk4::Widget) {
         filho = atual.next_sibling();
     }
 }
+
+/// Tema escolhido nas Configurações: automático segue o sistema.
+pub fn aplicar_tema(tema: bigpdfeditor::config::Tema) {
+    use bigpdfeditor::config::Tema;
+    libadwaita::StyleManager::default().set_color_scheme(match tema {
+        Tema::Automatico => libadwaita::ColorScheme::Default,
+        Tema::Claro => libadwaita::ColorScheme::ForceLight,
+        Tema::Escuro => libadwaita::ColorScheme::ForceDark,
+    });
+}

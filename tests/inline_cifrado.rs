@@ -317,6 +317,9 @@ fn estado_imagem(original: ImagemOriginal, area: Retangulo) -> Estado {
             transparencia: 0.0,
             corte: None,
             sombra: 0.0,
+            sombra_distancia: 8.0,
+            sombra_direcao: 45.0,
+            sombra_suavidade: 0.0,
         }],
         ..Estado::default()
     }

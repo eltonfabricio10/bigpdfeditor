@@ -66,7 +66,7 @@ impl Detectados {
 /// Carrega o documento pra detecção: cifrado abre com a senha
 /// (em memória, via `cifrado::carregar_documento` +
 /// descriptografar); sem senha certa, devolve `None` e a
-/// detecção fica só com o texto do Poppler. Permissão de
+/// detecção fica só com o texto extraído pelo motor. Permissão de
 /// modificar não é conferida aqui — detectar é leitura; quem
 /// confere é o salvamento.
 fn carregar(caminho: &Path, senha: Option<&str>) -> Option<(Document, bool)> {

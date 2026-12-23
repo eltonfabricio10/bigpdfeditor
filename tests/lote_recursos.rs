@@ -225,6 +225,9 @@ fn imagem_colocada_girada_e_tamanho_cm_na_copia() {
             transparencia: 0.0,
             corte: None,
             sombra: 0.0,
+            sombra_distancia: 8.0,
+            sombra_direcao: 45.0,
+            sombra_suavidade: 0.0,
         }],
         ..Estado::default()
     };
@@ -269,6 +272,9 @@ fn imagem_original_girada_pelo_objeto_sem_raster() {
             transparencia: 0.0,
             corte: None,
             sombra: 0.0,
+            sombra_distancia: 8.0,
+            sombra_direcao: 45.0,
+            sombra_suavidade: 0.0,
         }],
         ..Estado::default()
     };
@@ -361,6 +367,9 @@ fn paginas_girar_apagar_inserir_na_copia() {
             transparencia: 0.0,
             corte: None,
             sombra: 0.0,
+            sombra_distancia: 8.0,
+            sombra_direcao: 45.0,
+            sombra_suavidade: 0.0,
         }],
         ..Estado::default()
     };
@@ -579,6 +588,9 @@ fn ajustes_corte_sombra_na_copia() {
         transparencia: 0.25,
         corte: Some(Retangulo::new(0.25, 0.0, 0.5, 1.0)),
         sombra: 0.6,
+        sombra_distancia: 8.0,
+        sombra_direcao: 45.0,
+        sombra_suavidade: 0.0,
     };
     let (w, h, pixels) = imagem.pixels_ajustados();
     assert_eq!((w, h), (2, 2), "corte metade da largura");
@@ -745,13 +757,15 @@ fn fonte_do_sistema_escolhida_pelo_nome_embute_na_copia() {
 }
 
 #[test]
-fn nome_da_fonte_padrao_sobrevive_na_configuracao() {
+fn fonte_e_tamanho_padrao_nao_sobrevivem_na_configuracao() {
     use bigpdfeditor::config::Config;
     let mut config = Config::default();
+    // Fonte/tamanho padrão saíram: é sempre o do PDF. Chave
+    // velha na config é ignorada, sem quebrar a leitura.
     config.formato_padrao.nome_fonte = Some("DejaVu Serif".to_string());
-    let relida = Config::de_texto(&config.para_texto());
-    assert_eq!(
-        relida.formato_padrao.nome_fonte.as_deref(),
-        Some("DejaVu Serif")
-    );
+    let relida = Config::de_texto(&format!(
+        "{}fonte_nome=DejaVu Serif\ntamanho=18\n",
+        config.para_texto()
+    ));
+    assert_eq!(relida.formato_padrao.nome_fonte, None);
 }

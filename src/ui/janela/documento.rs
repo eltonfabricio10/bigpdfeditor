@@ -13,7 +13,7 @@ use super::super::dialogos::{
 };
 use super::super::tela::{desenhar, deslocamento_em, guardar_cache, renderizar_pagina};
 use super::*;
-use super::{icones, poppler};
+use super::{icones, motor};
 use bigpdfeditor::config::Config;
 use bigpdfeditor::historico::Historico;
 use bigpdfeditor::idioma::{Idioma, Textos, preencher};
@@ -78,7 +78,7 @@ pub(in super::super) fn abrir_documento_senha(
     caminho: PathBuf,
     senha: Option<String>,
 ) {
-    match poppler::Documento::abrir_com_senha(&caminho, senha.as_deref()) {
+    match motor::Documento::abrir_com_senha(&caminho, senha.as_deref()) {
         Ok(documento) => {
             let paginas = documento.paginas;
             let (pode_modificar, pode_preencher) =
@@ -149,6 +149,10 @@ pub(in super::super) fn abrir_documento_senha(
             } else if protegido {
                 status(widgets, app.borrow().textos().senha_incorreta);
                 pedir_senha(app, widgets, caminho);
+            } else if erro.contains("libpdfium") {
+                // Biblioteca do motor faltando: erro curto e
+                // claro do próprio motor, sem crash nem jargão.
+                status(widgets, &erro);
             } else {
                 status(
                     widgets,
@@ -192,8 +196,9 @@ pub(in super::super) fn detectar_pagina_em(
         rotacao,
         tamanho_origem,
         linhas,
+        trechos,
         largura,
-        imagens_poppler,
+        imagens_motor,
         formato,
         caminho,
         senha,
@@ -217,12 +222,18 @@ pub(in super::super) fn detectar_pagina_em(
             None => (pagina, 0),
         };
         let documento = a.documento.as_ref().unwrap();
+        // Linhas e blocos nascem dos trechos do PDFium, com a
+        // fonte real de cada um; a detecção nossa de campo
+        // desenhado/caixinha/dois-pontos roda por cima disso.
+        let trechos = documento.trechos(origem);
+        let linhas = bigpdfeditor::pdfium::linhas_de_trechos(&trechos);
         (
             pagina,
             origem,
             rotacao,
             documento.tamanho_pagina(origem),
-            documento.linhas(origem),
+            linhas,
+            trechos,
             documento.tamanho_pagina(origem).0,
             documento.imagens(origem),
             a.config.formato_padrao.clone(),
@@ -256,6 +267,7 @@ pub(in super::super) fn detectar_pagina_em(
                 formato,
                 &mut blocos,
             );
+            bigpdfeditor::pdfium::aplicar_fonte_real(&mut blocos, &trechos);
             transformar_deteccao(
                 &mut detectados,
                 &mut blocos,
@@ -279,7 +291,7 @@ pub(in super::super) fn detectar_pagina_em(
                         let mut a = app.borrow_mut();
                         a.detectando.remove(&pagina);
                         if a.caminho.as_ref() == Some(&caminho) {
-                            let imagens_poppler: Vec<Retangulo> = imagens_poppler
+                            let imagens_motor: Vec<Retangulo> = imagens_motor
                                 .iter()
                                 .map(|area| {
                                     girar_retangulo(
@@ -290,7 +302,7 @@ pub(in super::super) fn detectar_pagina_em(
                                     )
                                 })
                                 .collect();
-                            aplicar_deteccao(&mut a, pagina, detectados, blocos, &imagens_poppler);
+                            aplicar_deteccao(&mut a, pagina, detectados, blocos, &imagens_motor);
                             a.pagina == pagina
                         } else {
                             false
@@ -328,6 +340,7 @@ pub(in super::super) fn detectar_pagina_em(
                 formato,
                 &mut blocos,
             );
+            bigpdfeditor::pdfium::aplicar_fonte_real(&mut blocos, &trechos);
             transformar_deteccao(
                 &mut detectados,
                 &mut blocos,
@@ -369,11 +382,11 @@ pub(in super::super) fn detectar_pagina_em(
     }
     let mut a = app.borrow_mut();
     a.detectando.remove(&pagina);
-    let imagens_poppler: Vec<Retangulo> = imagens_poppler
+    let imagens_motor: Vec<Retangulo> = imagens_motor
         .iter()
         .map(|area| girar_retangulo(*area, tamanho_origem.0, tamanho_origem.1, rotacao))
         .collect();
-    aplicar_deteccao(&mut a, pagina, detectados, blocos, &imagens_poppler);
+    aplicar_deteccao(&mut a, pagina, detectados, blocos, &imagens_motor);
     false
 }
 
@@ -420,7 +433,7 @@ pub(in super::super) fn aplicar_deteccao(
     pagina: usize,
     detectados: deteccao_pdf::Detectados,
     blocos: Vec<Bloco>,
-    imagens_poppler: &[Retangulo],
+    imagens_motor: &[Retangulo],
 ) {
     if a.paginas_detectadas.contains(&pagina) {
         return;
@@ -468,7 +481,7 @@ pub(in super::super) fn aplicar_deteccao(
     }
     if detectados.imagens.is_empty() {
         // Reserva: imagem que o fluxo não expõe (inline, por exemplo).
-        for area in imagens_poppler {
+        for area in imagens_motor {
             a.imagens_originais.push(ImagemOriginal {
                 pagina,
                 area: *area,
@@ -524,8 +537,7 @@ pub(in super::super) fn pre_renderizar_vizinhas(app: &Compartilhado, widgets: &T
         let senha_texto = senha
             .as_ref()
             .and_then(|bytes| std::str::from_utf8(bytes).ok().map(|s| s.to_string()));
-        if let Ok(documento) = poppler::Documento::abrir_com_senha(&caminho, senha_texto.as_deref())
-        {
+        if let Ok(documento) = motor::Documento::abrir_com_senha(&caminho, senha_texto.as_deref()) {
             for p in vizinhas {
                 if let Some(superficie) = renderizar_pagina(&documento, p, zoom) {
                     // Superfície Cairo é segura pra transferir entre threads

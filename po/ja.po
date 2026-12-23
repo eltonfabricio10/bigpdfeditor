@@ -296,6 +296,30 @@ msgstr "日付の形式"
 msgid "Folder for copies"
 msgstr "コピーのフォルダー"
 
+#. campo: escolher
+msgid "Choose…"
+msgstr "選択…"
+
+#. campo: mesma_pasta_original
+msgid "Same folder as the original"
+msgstr "元のファイルと同じフォルダー"
+
+#. campo: padrao_idioma
+msgid "Language default"
+msgstr "言語の既定"
+
+#. campo: tema
+msgid "Theme"
+msgstr "テーマ"
+
+#. campo: tema_claro
+msgid "Light"
+msgstr "ライト"
+
+#. campo: tema_escuro
+msgid "Dark"
+msgstr "ダーク"
+
 
 
 
@@ -596,6 +620,11 @@ msgstr "ドキュメントには少なくとも1ページ必要です。"
 msgid "Original font: {nome}"
 msgstr "元のフォント: {nome}"
 
+#. campo: fonte_sem_nome
+msgid "unnamed in the document"
+msgstr "文書に名前なし"
+
+
 #. campo: cortar_imagem
 msgid "Crop image"
 msgstr "画像を切り抜く"
@@ -631,6 +660,18 @@ msgstr "透明度"
 #. campo: sombra
 msgid "Shadow"
 msgstr "影"
+
+#. campo: sombra_distancia
+msgid "Distance"
+msgstr "距離"
+
+#. campo: sombra_direcao
+msgid "Direction"
+msgstr "方向"
+
+#. campo: sombra_suavidade
+msgid "Softness"
+msgstr "柔らかさ"
 
 #. campo: voltar_original
 msgid "Back to original"
@@ -765,3 +806,39 @@ msgstr "選択を移動（ドラッグ）"
 
 msgid "Clear selection"
 msgstr "選択を解除"
+
+#. campo: menu_arquivo
+msgid "File"
+msgstr "ファイル"
+
+#. campo: menu_editar
+msgid "Edit"
+msgstr "編集"
+
+#. campo: menu_ver
+msgid "View"
+msgstr "表示"
+
+#. campo: desfazer
+msgid "Undo"
+msgstr "元に戻す"
+
+#. campo: refazer
+msgid "Redo"
+msgstr "やり直す"
+
+#. campo: margens
+msgid "Margins"
+msgstr "余白"
+
+#. campo: lateral_esquerda
+msgid "Side panel on the left"
+msgstr "サイドパネルを左に"
+
+#. campo: lateral_direita
+msgid "Side panel on the right"
+msgstr "サイドパネルを右に"
+
+#. campo: fonte_equivalente_aviso
+msgid "The original font does not have {letras}; that part came out in an equivalent font."
+msgstr "元のフォントに {letras} がないため、その部分は同等のフォントで出力されました。"

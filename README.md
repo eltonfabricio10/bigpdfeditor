@@ -5,7 +5,8 @@
 <h1 align="center">BigPDFEditor</h1>
 
 <p align="center">
-  Editor de PDF enxuto em Rust + GTK4/Libadwaita, feito pra preencher
+  Editor de PDF enxuto em Rust + GTK4/Libadwaita, com motor
+  PDFium, feito pra preencher
   e editar documento sem suíte carregada, sem assinatura paga,
   sem limite diário e sem marca d'água.
 </p>
@@ -45,9 +46,15 @@ modo. O clique decide pelo que está embaixo dele.
   preenchimento tem fundo azul; parágrafo editável tem contorno
   laranja tracejado, sem fundo. Clicou num, abre aquele — nunca
   o outro por cima.
-- **Menu simples** na barra de cima, com nome em cada recurso:
-  abrir, salvar cópia, fechar documento, apagar imagem,
-  configurações e sobre.
+- **Barra de cima numa linha só**, nesta ordem: Menu, Abrir,
+  Salvar cópia, Desfazer/Refazer, Data, Assinatura, lupa−,
+  percentual, lupa+, página atual/total e mostrar/ocultar a
+  lateral — tudo nomeado ou com dica. O **menu é agrupado**:
+  Arquivo (abrir, salvar cópia, fechar), Editar (desfazer,
+  refazer, copiar, apagar seleção), Inserir (imagem, página
+  em branco, data, assinatura), Página (girar, apagar,
+  margens), Ver (zoom, lateral esquerda/direita, ocultar
+  lateral F9, tema) e Programa (configurações, sobre).
 - **Rolagem contínua:** as páginas ficam empilhadas e rolar
   atravessa de uma pra outra, sem botão de trocar página.
 - **Painel lateral de edição**, à direita da folha, com nome em
@@ -66,10 +73,12 @@ modo. O clique decide pelo que está embaixo dele.
   documento, painel nenhum na tela vazia. A lateral pode ser
   ocultada (botão na barra de cima, menu ou **F9**) e ficar à
   esquerda ou à direita (Configurações).
-  **Data de hoje** e **Assinatura** ficam na barra de cima, com
-  nome visível, ao lado do zoom (lupa−, percentual, lupa+).
-  Lupa é só zoom: tamanho de fonte é o controle **Tamanho**,
-  com −/+ nomeados na lateral.
+  A lateral é pilha de cartões por contexto — Preencher
+  (Fonte, Cor, Dados), Editar texto (Fonte, Cor, Parágrafo,
+  Posição), Imagem (Geometria, Cor, Efeitos, Propriedades) e
+  Documento (Página, Layout). Clique direito mostra só o que
+  vale pro alvo clicado. Lupa é só zoom: tamanho de fonte é
+  o controle **Tamanho**, com −/+ nomeados na lateral.
 - **Fonte do documento na tela:** ao editar um parágrafo, a
   prioridade é do PDF — fonte embutida aproveitável (e com
   licença que permite) é usada na edição; senão, a família
@@ -87,7 +96,14 @@ modo. O clique decide pelo que está embaixo dele.
   portal quando ele existe, pelo diálogo do próprio GTK
   quando não.
 - **Desfazer/refazer** e **salvar cópia achatada**, pronta pra
-  imprimir ou mandar.
+  imprimir ou mandar. No salvar, um caminho por vez: corrigir
+  uma palavra no lugar (mesma fonte, tamanho, cor e posição)
+  vai pelo motor PDFium, preservando a fonte original do
+  documento; preencher, reescrever parágrafo empurrando o
+  resto, mexer em imagem/página e PDF com senha vão pelo
+  escritor próprio. Se a letra nova não existir na fonte
+  original, ela sai numa fonte equivalente e a tela avisa —
+  nunca some em silêncio.
 
 No clique ambíguo (campo colado em texto), o campo ganha
 prioridade — preencher é o uso pesado.
@@ -128,12 +144,31 @@ build segue e a interface fica em inglês.
 
 ## Instalar e rodar (Arch Linux)
 
+O motor de PDF é o **PDFium** (biblioteca livre do Chromium,
+BSD-3-Clause), carregado em tempo de execução. Não há pacote
+dele nos repositórios oficiais do Arch, então o lançamento
+embute a `libpdfium.so` (~8,0 MB) no tarball, em
+`lib/bigpdfeditor/` — instalado, o app fica em **~11 MB**
+(binário ~3 MB + motor). Quem instala pelo AUR ou pelo tarball
+não precisa baixar nada à parte. Quem compila do fonte baixa a
+mesma cópia pinada (versão e sha256 conferidos) com um script —
+o binário não mora no repositório:
+
 ```bash
-sudo pacman -S --needed rust gtk4 libadwaita poppler-glib librsvg gettext
+sudo pacman -S --needed rust gtk4 libadwaita librsvg gettext curl
 git clone https://github.com/eltonfabricio10/bigpdfeditor.git
 cd bigpdfeditor
-cargo run --release -- testes/ficha-ficticia.pdf
+scripts/baixar-pdfium.sh        # baixa pra pdfium/ (fora do git)
+BIGPDFEDITOR_PDFIUM=$PWD/pdfium/libpdfium.so \
+  cargo run --release -- testes/ficha-ficticia.pdf
 ```
+
+O app procura a lib nesta ordem: `$BIGPDFEDITOR_PDFIUM`, ao lado
+do executável, `../lib/bigpdfeditor/libpdfium.so`,
+`/usr/lib/bigpdfeditor/` e a lib do sistema — ou seja, com uma
+libpdfium do sistema instalada, nem o script é preciso. Rodando
+do clone, a variável é o caminho; instalado, o
+`../lib/bigpdfeditor/` resolve sozinho.
 
 Sem argumento, abre na tela vazia (Ctrl+O pra abrir um PDF, ou
 arraste o arquivo pra janela). A ficha fictícia de `testes/` tem
@@ -145,16 +180,21 @@ Pra deixar o app no menu, com ícone:
 ```bash
 cargo build --release
 install -Dm755 target/release/bigpdfeditor ~/.local/bin/bigpdfeditor
+install -Dm755 pdfium/libpdfium.so ~/.local/lib/bigpdfeditor/libpdfium.so
 cp -r data/icons/hicolor ~/.local/share/icons/
 cp data/applications/br.bigpdfeditor.Editor.desktop ~/.local/share/applications/
 cp -r locale/* ~/.local/share/locale/
 ```
 
 Dependências de propósito poucas: três crates (`gtk4` 0.11,
-`libadwaita` 0.9, `lopdf` 0.48), Poppler-GLib pra renderizar a página e
-extrair texto com posição, e ícones [Tabler](https://tabler.io/icons)
-embutidos (licença MIT, atribuição em `THIRD-PARTY-LICENSES.md`).
-Nada é baixado ao abrir o app. Compilar pede Rust 1.92 ou mais
+`libadwaita` 0.9, `lopdf` 0.48), o PDFium embutido pra
+reconhecer, renderizar e editar o documento (BSD-3-Clause,
+avisos em `THIRD-PARTY-LICENSES.md` e instalados junto em
+`share/licenses/bigpdfeditor/pdfium/`), e ícones
+[Tabler](https://tabler.io/icons) embutidos (licença MIT).
+Nada é baixado ao abrir o app — o único download é o do motor,
+uma vez, ao compilar do fonte (ou nenhum, no tarball/AUR, onde
+ele já vem dentro). Compilar pede Rust 1.92 ou mais
 novo (edition 2024); rodar pede GTK 4.10+ e Libadwaita 1.5+ (o Arch atual
 está bem acima disso).
 
@@ -166,8 +206,10 @@ do primeiro lançamento). Push na `main` que passar na CI lança
 patch sozinho; manual em **Actions → Lançamento** (patch/minor/major).
 O workflow sobe a versão (`scripts/bump-version.sh`), compila o
 tarball binário no GitHub (`scripts/package_release.sh`: binário,
-.desktop, ícones, traduções .mo dos 12 idiomas e licença, com
-`install.sh`), grava o sha256 no PKGBUILD, cria o GitHub Release e
+motor PDFium em `lib/bigpdfeditor/` baixado pinado com sha256
+conferido por `scripts/baixar-pdfium.sh`, .desktop, ícones,
+traduções .mo dos 12 idiomas e licenças, com `install.sh`;
+~11 MB instalado), grava o sha256 no PKGBUILD, cria o GitHub Release e
 publica no AUR (`scripts/publish-aur.sh`; preparo único da chave em
 `packaging/arch/README.md`). Sem o segredo `AUR_SSH_PRIVATE_KEY`, o
 passo do AUR é pulado com aviso, sem falhar o lançamento.
@@ -203,7 +245,8 @@ thread e a folha já aparece enquanto os campos chegam.
 ## Testes
 
 ```bash
-cargo test
+scripts/baixar-pdfium.sh
+BIGPDFEDITOR_PDFIUM=$PWD/pdfium/libpdfium.so cargo test
 ```
 
 A suíte cobre a mesa única (preencher, reescrever empurrando o
@@ -233,7 +276,9 @@ relação com o documento:
 
 O BigPDFEditor é software livre: **GPL-2.0 ou posterior**
 (GPL-2.0-or-later) — texto completo em [`LICENSE`](LICENSE).
-Os ícones Tabler são MIT — ver `THIRD-PARTY-LICENSES.md`.
+O motor PDFium embutido é BSD-3-Clause (com avisos dos
+componentes dele) e os ícones Tabler são MIT — ver
+`THIRD-PARTY-LICENSES.md`.
 
 ---
 
@@ -257,7 +302,15 @@ re-encrypted with the same password and permissions by default.
 The interface is fully translated into 12 languages via gettext
 (including Arabic and Hebrew with RTL). No paid subscription, no
 daily limit, no watermark. **Status: alpha, in real-world
-testing.** Build on Arch Linux with
-`sudo pacman -S --needed rust gtk4 libadwaita poppler-glib librsvg gettext`
-and `cargo run --release`. Licensed under GPL-2.0-or-later
-(see `LICENSE`); Tabler icons are MIT.
+testing.** The PDF engine is **PDFium** (BSD-3-Clause), loaded
+at runtime; since Arch has no official PDFium package, the
+release tarball embeds `libpdfium.so` (~8 MB) under
+`lib/bigpdfeditor/`, for an installed size of ~11 MB. Build on
+Arch Linux with
+`sudo pacman -S --needed rust gtk4 libadwaita librsvg gettext curl`,
+then `scripts/baixar-pdfium.sh` (pinned version, sha256 checked;
+the binary is not committed) and
+`BIGPDFEDITOR_PDFIUM=$PWD/pdfium/libpdfium.so cargo run --release`.
+Licensed under GPL-2.0-or-later (see `LICENSE`); the embedded
+PDFium is BSD-3-Clause and Tabler icons are MIT
+(see `THIRD-PARTY-LICENSES.md`).

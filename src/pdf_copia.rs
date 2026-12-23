@@ -1005,14 +1005,18 @@ pub fn salvar_copia_opcoes(
             nomes_imagens.push((nome.clone(), id));
             let area = imagem.area.deslocado(0.0, desloc_overlay(imagem.area.y));
             let rotacao = imagem.rotacao;
-            let sombra = imagem.sombra;
+            let sombra = (
+                imagem.sombra,
+                imagem.sombra_deslocamento(),
+                imagem.sombra_suavidade,
+            );
             let y = area.y;
             rotear(
                 y,
                 area.altura,
                 &|t: &mut Tela, y_destino: f64| {
                     let destino = Retangulo::new(area.x, y_destino, area.largura, area.altura);
-                    t.sombra(destino, sombra);
+                    t.sombra(destino, sombra.0, sombra.1.0, sombra.1.1, sombra.2);
                     t.imagem_rotacionada(&nome, destino, rotacao)
                 },
                 &mut tela,

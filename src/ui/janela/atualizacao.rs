@@ -13,7 +13,7 @@ use super::super::dialogos::{
 };
 use super::super::tela::{desenhar, deslocamento_em, guardar_cache, renderizar_pagina};
 use super::*;
-use super::{icones, poppler};
+use super::{icones, motor};
 use bigpdfeditor::config::Config;
 use bigpdfeditor::historico::Historico;
 use bigpdfeditor::idioma::{Idioma, Textos, preencher};
@@ -29,6 +29,33 @@ use std::rc::Rc;
 
 pub(in super::super) fn atualizar(app: &Compartilhado, widgets: &Tela) {
     resolver_fonte_tela(app, widgets);
+    // Barra de título: nome do arquivo junto do programa
+    // (• = edição não salva). Sem documento, só o programa.
+    // Ferramentas moram na linha de baixo.
+    let titulo = {
+        let a = app.borrow();
+        match a
+            .caminho
+            .as_ref()
+            .and_then(|c| c.file_name())
+            .map(|n| n.to_string_lossy().to_string())
+        {
+            Some(nome) if a.documento.is_some() => {
+                if a.alterado {
+                    format!("• {nome} — BigPDFEditor")
+                } else {
+                    format!("{nome} — BigPDFEditor")
+                }
+            }
+            _ => "BigPDFEditor".to_string(),
+        }
+    };
+    if widgets.titulo.title() != titulo {
+        widgets.titulo.set_title(&titulo);
+    }
+    if widgets.janela.title().as_deref() != Some(&titulo) {
+        widgets.janela.set_title(Some(&titulo));
+    }
     // Fotografia do estado e solta o borrow ANTES de mexer em
     // widget: set_size_request/set_text emitem sinais na hora
     // (rolagem muda, foco muda) e callback com borrow segurado
@@ -92,11 +119,12 @@ pub(in super::super) fn atualizar(app: &Compartilhado, widgets: &Tela) {
                         false,
                         None,
                         // Parágrafo mostra a herdada do original;
-                        // sem nome no PDF, a equivalente usada.
+                        // sem nome aproveitável no PDF, diz isso
+                        // em vez de fingir a equivalente.
                         bloco.map(|b| {
-                            b.fonte_original.clone().unwrap_or_else(|| {
-                                b.formato_original.familia.nome_tela().to_string()
-                            })
+                            b.fonte_original
+                                .clone()
+                                .unwrap_or_else(|| textos.fonte_sem_nome.to_string())
                         }),
                         bloco.map(|b| b.formato_original.familia),
                     )
@@ -124,6 +152,9 @@ pub(in super::super) fn atualizar(app: &Compartilhado, widgets: &Tela) {
                         img.preto_branco,
                         img.transparencia,
                         img.sombra,
+                        img.sombra_distancia,
+                        img.sombra_direcao,
+                        img.sombra_suavidade,
                         img.largura_px,
                         img.altura_px,
                         img.rotacao,
@@ -136,6 +167,9 @@ pub(in super::super) fn atualizar(app: &Compartilhado, widgets: &Tela) {
                     1.0,
                     false,
                     0.0,
+                    0.0,
+                    8.0,
+                    45.0,
                     0.0,
                     0,
                     0,
@@ -181,6 +215,20 @@ pub(in super::super) fn atualizar(app: &Compartilhado, widgets: &Tela) {
             dado_guardado,
             textos,
             extras,
+            a.selecao_area
+                .as_ref()
+                .map(|sel| !sel.vazia())
+                .unwrap_or(false),
+            a.selecao != Selecao::Nenhuma,
+            (
+                a.config.painel_oculto,
+                a.config.painel_esquerda,
+                match a.config.tema {
+                    bigpdfeditor::config::Tema::Automatico => 0u8,
+                    bigpdfeditor::config::Tema::Claro => 1,
+                    bigpdfeditor::config::Tema::Escuro => 2,
+                },
+            ),
         )
     };
     let (
@@ -200,6 +248,9 @@ pub(in super::super) fn atualizar(app: &Compartilhado, widgets: &Tela) {
         dado_guardado,
         textos,
         extras,
+        tem_selecao_area,
+        tem_selecao,
+        estado_menu,
     ) = foto;
     widgets
         .fixo
@@ -219,7 +270,6 @@ pub(in super::super) fn atualizar(app: &Compartilhado, widgets: &Tela) {
         .botao_data
         .set_sensitive(tem_doc && contexto == ContextoPainel::Campo);
     widgets.botao_assinatura.set_sensitive(tem_doc);
-    widgets.botao_imagem.set_sensitive(tem_doc);
     widgets.anterior.set_sensitive(tem_doc && pagina > 0);
     widgets.proxima.set_sensitive(tem_doc && pagina + 1 < total);
     widgets.zoom_menos.set_sensitive(tem_doc);
@@ -227,7 +277,43 @@ pub(in super::super) fn atualizar(app: &Compartilhado, widgets: &Tela) {
     widgets.zoom_mais.set_sensitive(tem_doc);
     widgets.acao_salvar.set_enabled(tem_doc && !salvando);
     widgets.acao_fechar.set_enabled(tem_doc);
-    widgets.acao_apagar.set_enabled(imagem_selecionada);
+    // Menu agrupado: item sem uso no contexto fica apagado,
+    // visível — nada some nem finge que faz.
+    for (nome, acao) in widgets.acoes_menu.borrow().iter() {
+        let ligado = match nome.as_str() {
+            "abrir" | "configuracoes" | "sobre" | "tema" | "lateral-lado" => true,
+            "salvar" => tem_doc && !salvando,
+            "desfazer" => pode_desfazer,
+            "refazer" => pode_refazer,
+            "copiar" => tem_doc && (tem_selecao_area || tem_selecao),
+            "apagar-selecao" => tem_selecao_area || imagem_selecionada,
+            "data" => tem_doc && contexto == ContextoPainel::Campo,
+            _ => tem_doc,
+        };
+        acao.set_enabled(ligado);
+        // Marca de tema/lado acompanha a configuração (troca
+        // pelas Configurações reflete no menu também).
+        match nome.as_str() {
+            "lateral-lado" => {
+                acao.set_state(&if estado_menu.1 { "esquerda" } else { "direita" }.to_variant())
+            }
+            "tema" => acao.set_state(
+                &match estado_menu.2 {
+                    1 => "claro",
+                    2 => "escuro",
+                    _ => "automatico",
+                }
+                .to_variant(),
+            ),
+            _ => {}
+        }
+    }
+    if widgets.menu_estado.get() != Some(estado_menu) {
+        widgets.menu_estado.set(Some(estado_menu));
+        widgets
+            .menu
+            .set_menu_model(Some(&modelo_menu(textos, estado_menu.0)));
+    }
     // Painel lateral só com documento; sem documento, tela
     // vazia limpa. Seção e valores sempre do que está
     // selecionado.

@@ -9,7 +9,8 @@ use bigpdfeditor::cifrado::{ErroCifrado, EscolhaProtecao, ProtecaoAplicada};
 use bigpdfeditor::idioma::{TODOS, preencher};
 use bigpdfeditor::modelo::{alinhar_na_folha as alinhar_na_folha_modelo, *};
 use bigpdfeditor::pdf_copia::{ErroSalvar, OpcoesSalvar};
-use bigpdfeditor::{assinatura, data, pdf_copia};
+use bigpdfeditor::salvamento::{self, AvisoSalvar};
+use bigpdfeditor::{assinatura, data};
 use gtk4::prelude::*;
 use std::path::PathBuf;
 
@@ -105,12 +106,13 @@ pub(in super::super) fn salvar_copia(
     atualizar(app, widgets);
     // Garante que todas as páginas visitadas entraram no estado.
     detectar_pagina(app, None, true);
-    let (estado, idioma, mut senha) = {
+    let (estado, idioma, mut senha, cifrado) = {
         let a = app.borrow();
         (
             a.estado.clone(),
             a.idioma,
             a.senha.as_ref().map(|s| s.copia()),
+            a.cifrado,
         )
     };
     // Permissão pelo que a cópia de fato faz.
@@ -137,7 +139,11 @@ pub(in super::super) fn salvar_copia(
         let senha_texto = senha
             .as_ref()
             .and_then(|bytes| std::str::from_utf8(bytes).ok().map(|s| s.to_string()));
-        let resultado = pdf_copia::salvar_copia_opcoes(
+        // Um caminho por salvamento: edição simples de trecho
+        // vai pelo PDFium (fonte subset preservada); preencher,
+        // reflow, imagem, página e cifrado vão pelo escritor
+        // atual. Ver `bigpdfeditor::salvamento`.
+        let resultado = salvamento::salvar_copia(
             &original,
             &destino,
             &estado,
@@ -148,8 +154,9 @@ pub(in super::super) fn salvar_copia(
                 protecao: escolha,
                 progresso: Some(progresso),
             },
+            cifrado,
         )
-        .map(|relatorio| (destino, relatorio));
+        .map(|(relatorio, aviso, _caminho)| (destino, relatorio, aviso));
         // Senha zerada assim que o salvamento termina.
         if let Some(bytes) = &mut senha {
             for byte in bytes.iter_mut() {
@@ -169,7 +176,7 @@ pub(in super::super) fn salvar_copia(
             );
         }
         match recebe.try_recv() {
-            Ok(Ok((destino, relatorio))) => {
+            Ok(Ok((destino, relatorio, aviso))) => {
                 {
                     let mut a = app.borrow_mut();
                     a.salvando = false;
@@ -190,6 +197,16 @@ pub(in super::super) fn salvar_copia(
                 if relatorio.assinatura_digital {
                     mensagem.push(' ');
                     mensagem.push_str(textos.assinatura_digital_aviso);
+                }
+                // Letra fora da fonte original saiu na
+                // equivalente: aviso curto, nunca silêncio.
+                if let Some(AvisoSalvar::FonteEquivalente(letras)) = &aviso {
+                    let letras: Vec<String> = letras.iter().map(|c| format!("'{c}'")).collect();
+                    mensagem.push(' ');
+                    mensagem.push_str(&preencher(
+                        textos.fonte_equivalente_aviso,
+                        &[("letras", &letras.join(", "))],
+                    ));
                 }
                 match relatorio.protecao_aplicada {
                     ProtecaoAplicada::Recifrada => {
@@ -352,26 +369,7 @@ pub(in super::super) fn abrir_configuracoes(app: &Compartilhado, widgets: &Tela)
     linha.set(linha.get() + 1);
 
     grupo!(textos.grupo_padroes);
-    // Fonte/tamanho/cor padrão dos campos novos.
-    let etiqueta_fonte = gtk4::Label::new(Some(textos.fonte_padrao_rotulo));
-    etiqueta_fonte.set_xalign(0.0);
-    grade.attach(&etiqueta_fonte, 0, linha.get(), 1, 1);
-    let escolha_fonte =
-        gtk4::DropDown::from_strings(&[textos.sem_serifa, textos.com_serifa, textos.mono]);
-    escolha_fonte.set_selected(match config.formato_padrao.familia {
-        Familia::SemSerifa => 0,
-        Familia::ComSerifa => 1,
-        Familia::Mono => 2,
-    });
-    grade.attach(&escolha_fonte, 1, linha.get(), 1, 1);
-    linha.set(linha.get() + 1);
-    let etiqueta_tamanho = gtk4::Label::new(Some(textos.tamanho_padrao_rotulo));
-    etiqueta_tamanho.set_xalign(0.0);
-    grade.attach(&etiqueta_tamanho, 0, linha.get(), 1, 1);
-    let escolha_tamanho = gtk4::SpinButton::with_range(6.0, 72.0, 0.5);
-    escolha_tamanho.set_value(config.formato_padrao.tamanho);
-    grade.attach(&escolha_tamanho, 1, linha.get(), 1, 1);
-    linha.set(linha.get() + 1);
+    // Cor padrão dos campos novos (fonte/tamanho herdam do PDF).
     let etiqueta_cor = gtk4::Label::new(Some(textos.cor_padrao_rotulo));
     etiqueta_cor.set_xalign(0.0);
     grade.attach(&etiqueta_cor, 0, linha.get(), 1, 1);
@@ -386,11 +384,119 @@ pub(in super::super) fn abrir_configuracoes(app: &Compartilhado, widgets: &Tela)
     grade.attach(&escolha_cor, 1, linha.get(), 1, 1);
     linha.set(linha.get() + 1);
 
-    let formato_mostrado = config.formato_data_em_uso().to_string();
-    let formato_era_padrao = config.formato_data.trim().is_empty();
-    let formato_data = campo_texto(textos.formato_data, &formato_mostrado);
-    formato_data.set_tooltip_text(Some(textos.formato_data_dica));
+    // Formato da data: lista pronta com exemplo de hoje.
+    // Primeiro item é o padrão do idioma (salva vazio).
+    // Formato guardado fora da lista entra como item, sem perder.
+    const FORMATOS_DATA: [&str; 7] = [
+        "dd/mm/aaaa",
+        "dd/mm/aa",
+        "dd-mm-aaaa",
+        "dd.mm.aaaa",
+        "aaaa-mm-dd",
+        "mm/dd/aaaa",
+        "aaaa/mm/dd",
+    ];
+    let mut valores_data: Vec<String> = vec![String::new()];
+    valores_data.extend(FORMATOS_DATA.iter().map(|f| f.to_string()));
+    let guardado = config.formato_data.trim().to_string();
+    if !guardado.is_empty() && !valores_data.contains(&guardado) {
+        valores_data.push(guardado.clone());
+    }
+    let rotulos_data: Vec<String> = valores_data
+        .iter()
+        .map(|f| {
+            if f.is_empty() {
+                format!(
+                    "{} ({})",
+                    textos.padrao_idioma,
+                    bigpdfeditor::data::hoje(config.formato_data_em_uso())
+                )
+            } else {
+                format!("{} ({})", f, bigpdfeditor::data::hoje(f))
+            }
+        })
+        .collect();
+    let etiqueta_data = gtk4::Label::new(Some(textos.formato_data));
+    etiqueta_data.set_xalign(0.0);
+    etiqueta_data.set_wrap(true);
+    grade.attach(&etiqueta_data, 0, linha.get(), 1, 1);
+    let escolha_data =
+        gtk4::DropDown::from_strings(&rotulos_data.iter().map(|r| r.as_str()).collect::<Vec<_>>());
+    escolha_data.set_selected(
+        valores_data
+            .iter()
+            .position(|f| *f == guardado)
+            .unwrap_or(0) as u32,
+    );
+    grade.attach(&escolha_data, 1, linha.get(), 1, 1);
+    linha.set(linha.get() + 1);
+
+    // Pasta das cópias: por padrão, mesma do original (vazio).
+    // Desmarcar abre o seletor na hora pra procurar outra.
+    let linha_pasta = linha.get();
     let pasta_copia = campo_texto(textos.pasta_copias, &config.pasta_copia);
+    let mesma_pasta = gtk4::CheckButton::with_label(textos.mesma_pasta_original);
+    mesma_pasta.set_active(config.pasta_copia.trim().is_empty());
+    grade.attach(&mesma_pasta, 1, linha.get(), 1, 1);
+    linha.set(linha.get() + 1);
+    let escolher_pasta = gtk4::Button::with_label(textos.escolher);
+    grade.attach(&escolher_pasta, 2, linha_pasta, 1, 1);
+    let aplicar_mesma = std::rc::Rc::new({
+        let pasta = pasta_copia.clone();
+        let botao = escolher_pasta.clone();
+        move |mesma: bool| {
+            pasta.set_sensitive(!mesma);
+            botao.set_sensitive(!mesma);
+        }
+    });
+    aplicar_mesma(mesma_pasta.is_active());
+    {
+        let pasta2 = pasta_copia.clone();
+        let janela_ref = janela.clone();
+        let textos2 = textos;
+        let mesma2 = mesma_pasta.clone();
+        let aplicar2 = aplicar_mesma.clone();
+        let abrir_seletor = std::rc::Rc::new(move || {
+            let atual = pasta2.text().to_string();
+            let inicial = {
+                let caminho = std::path::PathBuf::from(atual.trim());
+                if caminho.is_dir() {
+                    caminho
+                } else {
+                    gtk4::glib::home_dir()
+                }
+            };
+            let pasta3 = pasta2.clone();
+            let pasta4 = pasta2.clone();
+            let mesma3 = mesma2.clone();
+            let aplicar3 = aplicar2.clone();
+            super::super::dialogos::escolher_pasta(
+                &janela_ref,
+                textos2.pasta_copias,
+                textos2.escolher,
+                Some(&inicial),
+                move |caminho| {
+                    pasta3.set_text(&caminho.display().to_string());
+                },
+                move || {
+                    // Cancelou sem pasta: volta pra mesma do
+                    // original, sem estado quebrado.
+                    if pasta4.text().trim().is_empty() {
+                        mesma3.set_active(true);
+                        aplicar3(true);
+                    }
+                },
+            );
+        });
+        let abrir2 = abrir_seletor.clone();
+        escolher_pasta.connect_clicked(move |_| abrir2());
+        mesma_pasta.connect_toggled(move |caixa| {
+            aplicar_mesma(caixa.is_active());
+            if !caixa.is_active() {
+                abrir_seletor();
+            }
+        });
+    }
 
     grupo!(textos.grupo_programa);
     // Idioma: automático ou um dos principais, nome na própria língua.
@@ -415,6 +521,36 @@ pub(in super::super) fn abrir_configuracoes(app: &Compartilhado, widgets: &Tela)
     escolha_lateral.set_selected(if config.painel_esquerda { 1 } else { 0 });
     grade.attach(&escolha_lateral, 1, linha.get(), 1, 1);
     linha.set(linha.get() + 1);
+    // Tema: automático segue o sistema; troca vale na hora.
+    let etiqueta_tema = gtk4::Label::new(Some(textos.tema));
+    etiqueta_tema.set_xalign(0.0);
+    grade.attach(&etiqueta_tema, 0, linha.get(), 1, 1);
+    let escolha_tema = gtk4::DropDown::from_strings(&[
+        textos.idioma_automatico,
+        textos.tema_claro,
+        textos.tema_escuro,
+    ]);
+    escolha_tema.set_selected(match config.tema {
+        bigpdfeditor::config::Tema::Automatico => 0,
+        bigpdfeditor::config::Tema::Claro => 1,
+        bigpdfeditor::config::Tema::Escuro => 2,
+    });
+    grade.attach(&escolha_tema, 1, linha.get(), 1, 1);
+    linha.set(linha.get() + 1);
+    {
+        let app_tema = app.clone();
+        escolha_tema.connect_selected_notify(move |escolha| {
+            let tema = match escolha.selected() {
+                1 => bigpdfeditor::config::Tema::Claro,
+                2 => bigpdfeditor::config::Tema::Escuro,
+                _ => bigpdfeditor::config::Tema::Automatico,
+            };
+            super::super::icones::aplicar_tema(tema);
+            let mut a = app_tema.borrow_mut();
+            a.config.tema = tema;
+            let _ = a.config.salvar();
+        });
+    }
 
     let salvar = gtk4::Button::with_label(textos.salvar_configuracoes);
     salvar.add_css_class("suggested-action");
@@ -435,28 +571,29 @@ pub(in super::super) fn abrir_configuracoes(app: &Compartilhado, widgets: &Tela)
         a.config.telefone = telefone.text().to_string();
         a.config.cidade = cidade.text().to_string();
         a.config.assinatura = assinatura.text().to_string();
-        let formato_digitado = formato_data.text().to_string();
-        a.config.formato_data = if formato_era_padrao && formato_digitado == formato_mostrado {
+        a.config.formato_data = valores_data
+            .get(escolha_data.selected() as usize)
+            .cloned()
+            .unwrap_or_default();
+        a.config.pasta_copia = if mesma_pasta.is_active() {
             String::new()
         } else {
-            formato_digitado
+            pasta_copia.text().to_string()
         };
-        a.config.pasta_copia = pasta_copia.text().to_string();
-        a.config.formato_padrao.familia = match escolha_fonte.selected() {
-            1 => Familia::ComSerifa,
-            2 => Familia::Mono,
-            _ => Familia::SemSerifa,
-        };
-        // Nas configurações a escolha é a família genérica:
-        // nome de fonte do sistema não fica escondido atrás.
-        a.config.formato_padrao.nome_fonte = None;
-        a.config.formato_padrao.tamanho = escolha_tamanho.value();
         let rgba = escolha_cor.rgba();
         a.config.formato_padrao.cor = Cor {
             r: rgba.red() as f64,
             g: rgba.green() as f64,
             b: rgba.blue() as f64,
         };
+        // Cor nova vale já nos campos ainda vazios do
+        // documento aberto; campo preenchido não muda.
+        let cor_nova = a.config.formato_padrao.cor;
+        for campo in a.estado.campos.iter_mut() {
+            if campo.texto.trim().is_empty() {
+                campo.formato.cor = cor_nova;
+            }
+        }
         a.config.idioma = match escolha_idioma.selected() {
             0 => None,
             n => TODOS.get((n - 1) as usize).copied(),

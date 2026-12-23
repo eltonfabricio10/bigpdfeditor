@@ -70,7 +70,21 @@ pub enum ContextoPainel {
 }
 
 /// Ajustes da imagem selecionada pro painel.
-pub type AjustesImagem = (f64, f64, f64, bool, f64, f64, u32, u32, i64, bool);
+pub type AjustesImagem = (
+    f64,
+    f64,
+    f64,
+    bool,
+    f64,
+    f64,
+    f64,
+    f64,
+    f64,
+    u32,
+    u32,
+    i64,
+    bool,
+);
 
 /// Dados extras pro painel além da formatação.
 #[derive(Default)]
@@ -96,7 +110,10 @@ pub type FontesSistema = std::rc::Rc<Vec<(String, bool)>>;
 pub struct Barra {
     pub caixa: gtk4::Box,
     titulo: gtk4::Label,
-    caderno: gtk4::Notebook,
+    pilha: gtk4::Box,
+    cartoes: Vec<gtk4::Box>,
+    cabecalhos: Vec<gtk4::Button>,
+    aba_atual: std::cell::Cell<usize>,
     grupo_fonte: gtk4::Box,
     grupo_cor: gtk4::Box,
     grupo_dados: gtk4::Box,
@@ -109,7 +126,6 @@ pub struct Barra {
     grupo_layout: gtk4::Box,
     grupo_posicao: gtk4::Box,
     conteudos_aba: Vec<gtk4::Box>,
-    rotulos_aba: Vec<gtk4::Label>,
     contexto_atual: std::cell::Cell<Option<ContextoPainel>>,
     abas_lembradas: std::cell::Cell<[usize; 4]>,
     rotulo_alinhar_folha: gtk4::Label,

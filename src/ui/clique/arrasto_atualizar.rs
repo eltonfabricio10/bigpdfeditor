@@ -54,6 +54,12 @@ pub(in super::super) fn atualizar_arrasto(
     if dx_tela.abs() < 4.0 && dy_tela.abs() < 4.0 && !mexeu {
         return;
     }
+    // Passou do limiar: está arrastando de verdade. Sem isto
+    // o timer da borda nunca rolava (esperava mexeu) e o
+    // desfazer não registrava o arrasto.
+    if let Some(arr) = &mut a.arrasto {
+        arr.mexeu = true;
+    }
     // Deslocamento total em px, incluindo o que a rolagem
     // automática andou: o item fica grudado no cursor.
     let (dx_px, dy_px) = (dx_tela + extra.0, dy_tela + extra.1);
@@ -162,7 +168,7 @@ pub(in super::super) fn atualizar_arrasto(
                     altura = (inicial.altura - dy).max(8.0);
                     y = inicial.baixo() - altura;
                 }
-                if a.manter_proporcao && inicial.altura > 0.0 {
+                if a.manter_proporcao && a.cortando.is_none() && inicial.altura > 0.0 {
                     let proporcao = inicial.largura / inicial.altura;
                     if dir_x != 0 {
                         altura = (largura / proporcao).max(8.0);
@@ -202,7 +208,35 @@ pub(in super::super) fn atualizar_arrasto(
                 a.pagina = pagina_alvo;
                 nova
             };
-            if a.cortando.is_some() && redimensionando {
+            if redimensionando {
+                widgets
+                    .area
+                    .set_cursor_from_name(super::cursor_alca(alca.0 as i32, alca.1 as i32));
+            }
+            if a.cortando.is_some() {
+                // Corte nunca sai da imagem; arrastar dentro
+                // move o retângulo do corte, não a imagem.
+                let area_img = match a.selecao {
+                    Selecao::Imagem(i) => a.estado.imagens.get(i).map(|img| img.area),
+                    _ => None,
+                };
+                let mut nova = nova;
+                if !redimensionando {
+                    nova = Retangulo::new(
+                        inicial.x + dx,
+                        inicial.y + dy,
+                        inicial.largura,
+                        inicial.altura,
+                    );
+                }
+                if let Some(img) = area_img {
+                    nova.largura = nova.largura.min(img.largura);
+                    nova.altura = nova.altura.min(img.altura);
+                    nova.x = nova
+                        .x
+                        .clamp(img.x, (img.direita() - nova.largura).max(img.x));
+                    nova.y = nova.y.clamp(img.y, (img.baixo() - nova.altura).max(img.y));
+                }
                 a.cortando = Some(nova);
                 drop(a);
                 widgets.area.queue_draw();
@@ -248,6 +282,9 @@ pub(in super::super) fn atualizar_arrasto(
                                 transparencia: 0.0,
                                 corte: None,
                                 sombra: 0.0,
+                                sombra_distancia: 8.0,
+                                sombra_direcao: 45.0,
+                                sombra_suavidade: 0.0,
                             },
                         };
                         a.estado.imagens.push(imagem);
@@ -390,6 +427,9 @@ pub(in super::super) fn recortar_imagem_original(
         transparencia: 0.0,
         corte: None,
         sombra: 0.0,
+        sombra_distancia: 8.0,
+        sombra_direcao: 45.0,
+        sombra_suavidade: 0.0,
     })
 }
 

@@ -12,13 +12,9 @@ impl Barra {
     pub fn new(textos: &Textos, ao_agir: Rc<dyn Fn(AcaoBarra)>) -> Rc<Barra> {
         // Respiro consistente: título, abas e grupos sem texto
         // colado; botão com largura natural, sem esticar.
-        let caixa = gtk4::Box::new(gtk4::Orientation::Vertical, 14);
+        let caixa = gtk4::Box::new(gtk4::Orientation::Vertical, 16);
         caixa.add_css_class("painel-lateral");
         caixa.set_size_request(200, -1);
-        caixa.set_margin_start(14);
-        caixa.set_margin_end(14);
-        caixa.set_margin_top(14);
-        caixa.set_margin_bottom(14);
 
         let titulo = gtk4::Label::new(Some(textos.documento));
         titulo.add_css_class("title-4");
@@ -28,22 +24,24 @@ impl Barra {
         // Abas de grupo dentro do contexto (Geometria, Cor...):
         // o contexto troca sozinho pelo clique, como sempre; a
         // aba organiza as opções daquele contexto.
-        let caderno = gtk4::Notebook::new();
-        caderno.set_scrollable(true);
-        caderno.set_show_border(false);
-        caixa.append(&caderno);
+        // Pilha de cartões: o da frente mostra os controles,
+        // os de trás espiam como bordas nomeadas; clicou, traz
+        // pra frente (montar_abas monta os cartões).
+        let pilha = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
+        caixa.append(&pilha);
         let mut conteudos_aba = Vec::new();
-        let mut rotulos_aba = Vec::new();
+        let mut cartoes = Vec::new();
+        let mut cabecalhos = Vec::new();
         for _ in 0..4 {
-            let conteudo = gtk4::Box::new(gtk4::Orientation::Vertical, 14);
-            conteudo.set_margin_top(12);
-            conteudo.set_margin_bottom(6);
+            let conteudo = gtk4::Box::new(gtk4::Orientation::Vertical, 16);
+            conteudo.set_margin_top(10);
             conteudos_aba.push(conteudo);
-            rotulos_aba.push(gtk4::Label::new(None));
+            cartoes.push(gtk4::Box::new(gtk4::Orientation::Vertical, 0));
+            cabecalhos.push(gtk4::Button::new());
         }
 
         pub(super) fn grupo() -> gtk4::Box {
-            gtk4::Box::new(gtk4::Orientation::Vertical, 10)
+            gtk4::Box::new(gtk4::Orientation::Vertical, 12)
         }
         pub(super) fn sem_esticar<W: IsA<gtk4::Widget>>(widget: &W) {
             widget.set_halign(gtk4::Align::Start);
@@ -79,7 +77,7 @@ impl Barra {
         let rotulo_tamanho = etiqueta(textos.tamanho_padrao_rotulo);
         rotulo_tamanho.set_margin_top(6);
         grupo_fonte.append(&rotulo_tamanho);
-        let linha_tamanho = gtk4::Box::new(gtk4::Orientation::Horizontal, 4);
+        let linha_tamanho = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
         let menor = icones::botao("minus", textos.diminuir_fonte);
         let tamanho = gtk4::Label::new(Some("11"));
         tamanho.set_width_chars(4);
@@ -91,7 +89,7 @@ impl Barra {
         linha_tamanho.append(&maior);
         grupo_fonte.append(&linha_tamanho);
 
-        let linha_estilo = gtk4::Box::new(gtk4::Orientation::Horizontal, 4);
+        let linha_estilo = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
         linha_estilo.set_margin_top(6);
         let negrito = botao_alternar("bold", textos.negrito);
         let italico = botao_alternar("italic", textos.italico);
@@ -101,7 +99,7 @@ impl Barra {
         linha_estilo.append(&sublinhado);
         grupo_fonte.append(&linha_estilo);
 
-        let linha_alinhamento = gtk4::Box::new(gtk4::Orientation::Horizontal, 4);
+        let linha_alinhamento = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
         let alinhamentos = [
             botao_alternar("align-left", textos.alinhar_esquerda),
             botao_alternar("align-center", textos.centralizar),
@@ -120,7 +118,7 @@ impl Barra {
         let grupo_cor = grupo();
         let rotulo_cor = etiqueta(textos.cor_padrao_rotulo);
         grupo_cor.append(&rotulo_cor);
-        let linha_cores = gtk4::Box::new(gtk4::Orientation::Horizontal, 4);
+        let linha_cores = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
         linha_cores.append(&icones::imagem("palette", 16));
         let mut cores = Vec::new();
         for (nome, cor) in [
@@ -269,6 +267,9 @@ impl Barra {
             (textos.saturacao, 0.0, 200.0, 100.0),
             (textos.transparencia, 0.0, 100.0, 0.0),
             (textos.sombra, 0.0, 100.0, 0.0),
+            (textos.sombra_distancia, 0.0, 40.0, 8.0),
+            (textos.sombra_direcao, 0.0, 360.0, 45.0),
+            (textos.sombra_suavidade, 0.0, 100.0, 0.0),
         ]
         .into_iter()
         .enumerate()
@@ -290,8 +291,10 @@ impl Barra {
             grupo_cor_imagem.append(&rotulos_ajustes[indice]);
             grupo_cor_imagem.append(&ajustes[indice]);
         }
-        grupo_efeitos.append(&rotulos_ajustes[4]);
-        grupo_efeitos.append(&ajustes[4]);
+        for indice in 4..8 {
+            grupo_efeitos.append(&rotulos_ajustes[indice]);
+            grupo_efeitos.append(&ajustes[indice]);
+        }
         let preto_branco = gtk4::CheckButton::with_label(textos.preto_branco);
         sem_esticar(&preto_branco);
         grupo_cor_imagem.append(&preto_branco);
@@ -378,7 +381,10 @@ impl Barra {
         let barra = Rc::new(Barra {
             caixa,
             titulo,
-            caderno,
+            pilha,
+            cartoes,
+            cabecalhos,
+            aba_atual: std::cell::Cell::new(0),
             grupo_fonte,
             grupo_cor,
             grupo_dados,
@@ -391,7 +397,6 @@ impl Barra {
             grupo_layout,
             grupo_posicao,
             conteudos_aba,
-            rotulos_aba,
             contexto_atual: std::cell::Cell::new(None),
             abas_lembradas: std::cell::Cell::new([0; 4]),
             rotulo_alinhar_folha,
@@ -455,23 +460,21 @@ impl Barra {
         });
 
         // Ligações (ignoram mudanças feitas por `mostrar`).
-        {
-            let barra = barra.clone();
+        for (i, cabecalho) in barra.cabecalhos.iter().enumerate() {
+            let barra2 = barra.clone();
             let agir_aba = ao_agir.clone();
-            barra
-                .caderno
-                .clone()
-                .connect_switch_page(move |_, _, pagina| {
-                    if barra.atualizando.get() {
-                        return;
-                    }
-                    agir_aba(AcaoBarra::AbaMudou);
-                    if let Some(contexto) = barra.contexto_atual.get() {
-                        let mut lembradas = barra.abas_lembradas.get();
-                        lembradas[Barra::indice_contexto(contexto)] = pagina as usize;
-                        barra.abas_lembradas.set(lembradas);
-                    }
-                });
+            cabecalho.connect_clicked(move |_| {
+                if barra2.atualizando.get() || barra2.aba_atual.get() == i {
+                    return;
+                }
+                barra2.trazer_cartao(i);
+                if let Some(contexto) = barra2.contexto_atual.get() {
+                    let mut lembradas = barra2.abas_lembradas.get();
+                    lembradas[Barra::indice_contexto(contexto)] = i;
+                    barra2.abas_lembradas.set(lembradas);
+                }
+                agir_aba(AcaoBarra::AbaMudou);
+            });
         }
         {
             let barra = barra.clone();
@@ -613,9 +616,10 @@ impl Barra {
             let agir = ao_agir.clone();
             escala.connect_value_changed(move |escala| {
                 if !barra2.atualizando.get() {
+                    // Distância (pt) e direção (graus) vão
+                    // crus; o resto é porcentagem.
                     let valor = match i {
-                        0 | 1 => escala.value() / 100.0,
-                        2 => escala.value() / 100.0,
+                        5 | 6 => escala.value(),
                         _ => escala.value() / 100.0,
                     };
                     agir(AcaoBarra::AjusteImagem(i as u8, valor));

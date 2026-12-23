@@ -296,6 +296,30 @@ msgstr "Format de la date"
 msgid "Folder for copies"
 msgstr "Dossier des copies"
 
+#. campo: escolher
+msgid "Choose…"
+msgstr "Choisir…"
+
+#. campo: mesma_pasta_original
+msgid "Same folder as the original"
+msgstr "Même dossier que l’original"
+
+#. campo: padrao_idioma
+msgid "Language default"
+msgstr "Par défaut de la langue"
+
+#. campo: tema
+msgid "Theme"
+msgstr "Thème"
+
+#. campo: tema_claro
+msgid "Light"
+msgstr "Clair"
+
+#. campo: tema_escuro
+msgid "Dark"
+msgstr "Sombre"
+
 
 
 
@@ -596,6 +620,11 @@ msgstr "Le document a besoin d'au moins une page."
 msgid "Original font: {nome}"
 msgstr "Police d'origine : {nome}"
 
+#. campo: fonte_sem_nome
+msgid "unnamed in the document"
+msgstr "sans nom dans le document"
+
+
 #. campo: cortar_imagem
 msgid "Crop image"
 msgstr "Recadrer l'image"
@@ -631,6 +660,18 @@ msgstr "Transparence"
 #. campo: sombra
 msgid "Shadow"
 msgstr "Ombre"
+
+#. campo: sombra_distancia
+msgid "Distance"
+msgstr "Distance"
+
+#. campo: sombra_direcao
+msgid "Direction"
+msgstr "Direction"
+
+#. campo: sombra_suavidade
+msgid "Softness"
+msgstr "Douceur"
 
 #. campo: voltar_original
 msgid "Back to original"
@@ -765,3 +806,39 @@ msgstr "Déplacer la sélection (glisser)"
 
 msgid "Clear selection"
 msgstr "Effacer la sélection"
+
+#. campo: menu_arquivo
+msgid "File"
+msgstr "Fichier"
+
+#. campo: menu_editar
+msgid "Edit"
+msgstr "Édition"
+
+#. campo: menu_ver
+msgid "View"
+msgstr "Affichage"
+
+#. campo: desfazer
+msgid "Undo"
+msgstr "Annuler"
+
+#. campo: refazer
+msgid "Redo"
+msgstr "Rétablir"
+
+#. campo: margens
+msgid "Margins"
+msgstr "Marges"
+
+#. campo: lateral_esquerda
+msgid "Side panel on the left"
+msgstr "Panneau latéral à gauche"
+
+#. campo: lateral_direita
+msgid "Side panel on the right"
+msgstr "Panneau latéral à droite"
+
+#. campo: fonte_equivalente_aviso
+msgid "The original font does not have {letras}; that part came out in an equivalent font."
+msgstr "La police d'origine n'a pas {letras} ; cette partie est sortie dans une police équivalente."

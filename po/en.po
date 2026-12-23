@@ -296,6 +296,30 @@ msgstr "Date format"
 msgid "Folder for copies"
 msgstr "Folder for copies"
 
+#. campo: escolher
+msgid "Choose…"
+msgstr "Choose…"
+
+#. campo: mesma_pasta_original
+msgid "Same folder as the original"
+msgstr "Same folder as the original"
+
+#. campo: padrao_idioma
+msgid "Language default"
+msgstr "Language default"
+
+#. campo: tema
+msgid "Theme"
+msgstr "Theme"
+
+#. campo: tema_claro
+msgid "Light"
+msgstr "Light"
+
+#. campo: tema_escuro
+msgid "Dark"
+msgstr "Dark"
+
 
 
 
@@ -596,6 +620,11 @@ msgstr "The document needs at least one page."
 msgid "Original font: {nome}"
 msgstr "Original font: {nome}"
 
+#. campo: fonte_sem_nome
+msgid "unnamed in the document"
+msgstr "unnamed in the document"
+
+
 #. campo: cortar_imagem
 msgid "Crop image"
 msgstr "Crop image"
@@ -631,6 +660,18 @@ msgstr "Transparency"
 #. campo: sombra
 msgid "Shadow"
 msgstr "Shadow"
+
+#. campo: sombra_distancia
+msgid "Distance"
+msgstr "Distance"
+
+#. campo: sombra_direcao
+msgid "Direction"
+msgstr "Direction"
+
+#. campo: sombra_suavidade
+msgid "Softness"
+msgstr "Softness"
 
 #. campo: voltar_original
 msgid "Back to original"
@@ -765,3 +806,39 @@ msgstr "Move selected (drag)"
 
 msgid "Clear selection"
 msgstr "Clear selection"
+
+#. campo: menu_arquivo
+msgid "File"
+msgstr "File"
+
+#. campo: menu_editar
+msgid "Edit"
+msgstr "Edit"
+
+#. campo: menu_ver
+msgid "View"
+msgstr "View"
+
+#. campo: desfazer
+msgid "Undo"
+msgstr "Undo"
+
+#. campo: refazer
+msgid "Redo"
+msgstr "Redo"
+
+#. campo: margens
+msgid "Margins"
+msgstr "Margins"
+
+#. campo: lateral_esquerda
+msgid "Side panel on the left"
+msgstr "Side panel on the left"
+
+#. campo: lateral_direita
+msgid "Side panel on the right"
+msgstr "Side panel on the right"
+
+#. campo: fonte_equivalente_aviso
+msgid "The original font does not have {letras}; that part came out in an equivalent font."
+msgstr "The original font does not have {letras}; that part came out in an equivalent font."

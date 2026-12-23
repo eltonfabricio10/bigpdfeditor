@@ -2,7 +2,7 @@
 
 #![allow(unused_imports)]
 use super::super::janela::{App, Compartilhado, LIMITE_CACHE_BYTES, MARGEM_FOLHA, Selecao};
-use super::super::poppler;
+use super::super::motor;
 use super::*;
 use bigpdfeditor::modelo::*;
 use bigpdfeditor::reflow;
@@ -515,28 +515,50 @@ pub(in super::super) fn desenhar_pagina(
             continue;
         }
         if imagem.sombra > 0.001 {
-            let desloc = 4.0 + imagem.sombra.clamp(0.0, 1.0) * 8.0;
-            let cinza = 1.0 - imagem.sombra.clamp(0.0, 1.0) * 0.45;
-            contexto.set_source_rgb(cinza, cinza, cinza);
-            contexto.rectangle(
-                imagem.area.x + desloc,
-                imagem.area.y + desloc,
-                imagem.area.largura,
-                imagem.area.altura,
-            );
-            let _ = contexto.fill();
+            let (dx, dy) = imagem.sombra_deslocamento();
+            let suavidade = imagem.sombra_suavidade.clamp(0.0, 1.0);
+            let camadas = 1 + (suavidade * 7.0).round() as i32;
+            for camada in (0..camadas).rev() {
+                let espalha = camada as f64 * suavidade * 3.0;
+                let fracao = 1.0 - camada as f64 / camadas as f64;
+                let cinza = 1.0 - imagem.sombra.clamp(0.0, 1.0) * 0.45 * fracao;
+                contexto.set_source_rgb(cinza, cinza, cinza);
+                contexto.rectangle(
+                    imagem.area.x + dx - espalha,
+                    imagem.area.y + dy - espalha,
+                    imagem.area.largura + espalha * 2.0,
+                    imagem.area.altura + espalha * 2.0,
+                );
+                let _ = contexto.fill();
+            }
         }
-        let superficie = a
+        // Prévia em resolução de tela: alvo é o tamanho da
+        // imagem na folha em pixels; cache só refaz quando o
+        // zoom passa do alvo (ou encolhe muito).
+        let alvo_largura = (imagem.area.largura * a.zoom).ceil().max(1.0) as u32;
+        let alvo_altura = (imagem.area.altura * a.zoom).ceil().max(1.0) as u32;
+        let precisa_refazer = a
             .superficies_imagem
-            .entry(*i)
-            .or_insert_with(|| superficie_de_imagem(imagem));
+            .get(i)
+            .map(|(_, alvo)| *alvo < alvo_largura || *alvo > alvo_largura * 2)
+            .unwrap_or(true);
+        if precisa_refazer {
+            a.superficies_imagem.insert(
+                *i,
+                (
+                    superficie_de_imagem(imagem, alvo_largura, alvo_altura),
+                    alvo_largura,
+                ),
+            );
+        }
+        let superficie = &a.superficies_imagem[i].0;
         contexto.save().ok();
         let rotacao = ((imagem.rotacao % 360) + 360) % 360;
         if rotacao == 0 {
             contexto.translate(imagem.area.x, imagem.area.y);
             contexto.scale(
-                imagem.area.largura / imagem.largura_px.max(1) as f64,
-                imagem.area.altura / imagem.altura_px.max(1) as f64,
+                imagem.area.largura / superficie.width().max(1) as f64,
+                imagem.area.altura / superficie.height().max(1) as f64,
             );
         } else {
             // Gira em torno do centro da caixa envolvente; a
@@ -553,8 +575,8 @@ pub(in super::super) fn desenhar_pagina(
             contexto.rotate((rotacao as f64).to_radians());
             contexto.translate(-w / 2.0, -h / 2.0);
             contexto.scale(
-                w / imagem.largura_px.max(1) as f64,
-                h / imagem.altura_px.max(1) as f64,
+                w / superficie.width().max(1) as f64,
+                h / superficie.height().max(1) as f64,
             );
         }
         let _ = contexto.set_source_surface(superficie, 0.0, 0.0);

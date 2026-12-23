@@ -5,10 +5,11 @@
 //! detectar a página 1 e a última (como a UI faz ao abrir/trocar),
 //! herdar fontes, salvar cópia preenchendo 1 campo na página 1 e
 //! 1 na última, e o RSS de pico (VmHWM) ao fim de cada etapa.
-//! Render/zoom do Poppler: meça com `pdftoppm -f N -l N -r 100`.
+//! Render/trechos do motor PDFium entram na medição (abrir,
+//! renderizar a página 1 a 100% e extrair trechos dela).
 
 use bigpdfeditor::modelo::*;
-use bigpdfeditor::{cifrado, deteccao, deteccao_pdf, pdf_copia};
+use bigpdfeditor::{cifrado, deteccao, deteccao_pdf, pdf_copia, pdfium};
 use std::time::Instant;
 
 fn rss_mb() -> f64 {
@@ -51,6 +52,20 @@ fn main() {
         doc.get_pages().len()
     });
     println!("páginas: {paginas}");
+    if pdfium::disponivel() {
+        let documento = etapa("abrir no PDFium", || {
+            pdfium::Documento::abrir(&caminho, None).unwrap()
+        });
+        etapa("renderizar página 1 a 100% (PDFium)", || {
+            documento.renderizar(0, 595, 842).unwrap().bgra.len()
+        });
+        let trechos = etapa("trechos da página 1 (PDFium)", || {
+            documento.trechos(0).unwrap().len()
+        });
+        println!("trechos página 1: {trechos}");
+    } else {
+        println!("PDFium indisponível: aponte BIGPDFEDITOR_PDFIUM");
+    }
     let linhas = vec![LinhaTexto {
         texto: "Nome:".into(),
         area: Retangulo::new(56.0, 110.0, 40.0, 12.0),

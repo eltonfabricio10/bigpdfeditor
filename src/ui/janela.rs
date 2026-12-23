@@ -12,7 +12,7 @@ use super::acoes::{
     inserir_pagina_branco, tamanho_imagem_cm,
 };
 use super::barra::{AcaoBarra, Barra, RECUO_PT};
-use super::{icones, poppler};
+use super::{icones, motor};
 use bigpdfeditor::config::Config;
 use bigpdfeditor::deteccao_pdf;
 use bigpdfeditor::historico::Historico;
@@ -84,7 +84,7 @@ pub(super) struct App {
     pub(super) idioma: Idioma,
     pub(super) estado: Estado,
     pub(super) historico: Historico,
-    pub(super) documento: Option<poppler::Documento>,
+    pub(super) documento: Option<motor::Documento>,
     pub(super) caminho: Option<PathBuf>,
     pub(super) pagina: usize,
     /// Tamanho (pt) de cada página, pra rolagem contínua:
@@ -121,7 +121,9 @@ pub(super) struct App {
     pub(super) imagens_originais: Vec<ImagemOriginal>,
     pub(super) cache: HashMap<(usize, i32), cairo::ImageSurface>,
     pub(super) cache_ordem: VecDeque<(usize, i32)>,
-    pub(super) superficies_imagem: HashMap<usize, cairo::ImageSurface>,
+    /// Prévia de imagem em resolução de tela: (superfície, alvo
+    /// em px pra que ela foi gerada). Zoom além do alvo refaz.
+    pub(super) superficies_imagem: HashMap<usize, (cairo::ImageSurface, u32)>,
     pub(super) retrato_pendente: bool,
     pub(super) arrasto: Option<Arrasto>,
     /// Mudou desde abrir/salvar: fechar ou abrir outro avisa antes.
@@ -215,10 +217,12 @@ pub(super) struct Widgets {
     pub(super) desfazer: gtk4::Button,
     pub(super) refazer: gtk4::Button,
     pub(super) cabecalho: libadwaita::HeaderBar,
-    pub(super) linha2: gtk4::Box,
+    /// Título do documento na barra de título (separada das
+    /// ferramentas, que moram na linha de baixo).
+    pub(super) titulo: libadwaita::WindowTitle,
+    pub(super) ferramentas: gtk4::Box,
     pub(super) abrir: gtk4::Button,
     pub(super) salvar: gtk4::Button,
-    pub(super) configuracoes: gtk4::Button,
     pub(super) anterior: gtk4::Button,
     pub(super) proxima: gtk4::Button,
     pub(super) zoom_menos: gtk4::Button,
@@ -227,7 +231,11 @@ pub(super) struct Widgets {
     pub(super) menu: gtk4::MenuButton,
     pub(super) acao_salvar: gtk4::gio::SimpleAction,
     pub(super) acao_fechar: gtk4::gio::SimpleAction,
-    pub(super) acao_apagar: gtk4::gio::SimpleAction,
+    /// Ações do menu agrupado, pra habilitar pelo contexto.
+    pub(super) acoes_menu: RefCell<Vec<(String, gtk4::gio::SimpleAction)>>,
+    /// (lateral oculta, esquerda, tema) do modelo de menu em
+    /// uso: só remonta quando muda.
+    pub(super) menu_estado: Cell<Option<(bool, bool, u8)>>,
     pub(super) botao_lateral: gtk4::ToggleButton,
     /// Camada absoluta sobre a folha (editores, barra flutuante
     /// e sugestão): posição em coordenadas do documento, sem o
@@ -236,10 +244,8 @@ pub(super) struct Widgets {
     pub(super) camada: gtk4::Fixed,
     pub(super) rotulo_data: gtk4::Label,
     pub(super) rotulo_assinatura: gtk4::Label,
-    pub(super) rotulo_imagem: gtk4::Label,
     pub(super) botao_data: gtk4::Button,
     pub(super) botao_assinatura: gtk4::Button,
-    pub(super) botao_imagem: gtk4::Button,
     pub(super) vazio: libadwaita::StatusPage,
     pub(super) botao_vazio: gtk4::Button,
     /// Verdadeiro enquanto a tela sincroniza o editor com o estado:
@@ -525,7 +531,13 @@ fn aplicar_barra(app: &Compartilhado, widgets: &Tela, acao: AcaoBarra) {
                 for campo in a.estado.campos.iter_mut() {
                     campo.formato = formato.clone();
                 }
-                a.config.formato_padrao = formato;
+                // Só cor/estilo viram padrão; fonte e tamanho
+                // são sempre do PDF, não se guardam.
+                a.config.formato_padrao.cor = formato.cor;
+                a.config.formato_padrao.negrito = formato.negrito;
+                a.config.formato_padrao.italico = formato.italico;
+                a.config.formato_padrao.sublinhado = formato.sublinhado;
+                a.config.formato_padrao.alinhamento = formato.alinhamento;
                 let _ = a.config.salvar();
             }
         }
