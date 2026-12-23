@@ -30,11 +30,11 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Dependências de sistema (GTK4/libadwaita/Poppler/Cairo)
+      - name: Dependências de sistema (GTK4/libadwaita/Cairo)
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            libgtk-4-dev libadwaita-1-dev libpoppler-glib-dev \
+            libgtk-4-dev libadwaita-1-dev \
             libcairo2-dev pkg-config gettext librsvg2-bin \
             fonts-noto-cjk fonts-noto-color-emoji fonts-noto-core
 
@@ -63,7 +63,16 @@ jobs:
       - name: Clippy (sem warnings)
         run: cargo clippy --locked --all-targets -- -D warnings
 
+      # Motor PDFium pinado (versão + sha256 conferidos no
+      # script): os testes carregam a lib em runtime pela
+      # variável, igual ao uso local. Nada de poppler-glib:
+      # a migração pro PDFium aposentou o Poppler.
+      - name: Baixar o PDFium pinado
+        run: bash scripts/baixar-pdfium.sh
+
       - name: Testes
+        env:
+          BIGPDFEDITOR_PDFIUM: ${{ github.workspace }}/pdfium/libpdfium.so
         run: cargo test --locked
 
       # Simulação rápida (cargo dublê) do tarball binário do

@@ -53,7 +53,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            libgtk-4-dev libadwaita-1-dev libpoppler-glib-dev \
+            libgtk-4-dev libadwaita-1-dev \
             libcairo2-dev pkg-config gettext librsvg2-bin \
             fonts-noto-cjk fonts-noto-color-emoji fonts-noto-core
 
@@ -83,10 +83,20 @@ jobs:
           git tag "v$version"
           git push origin HEAD "v$version"
 
+      # Motor PDFium pinado (versão + sha256 conferidos no
+      # script), pra embarcar no tarball em lib/bigpdfeditor/
+      # (~8,0 MB; instalado ~11 MB). O package_release.sh
+      # também baixa sozinho se faltar; aqui fica explícito e
+      # o log mostra a versão. Nada de poppler-glib: a
+      # migração pro PDFium aposentou o Poppler.
+      - name: Baixar o PDFium pinado
+        run: bash scripts/baixar-pdfium.sh
+
       - name: Compilar e empacotar o binário (no GitHub)
         run: |
           bash scripts/package_release.sh
           tar -tzf dist/bigpdfeditor-*-linux-*.tar.gz
+          tar -tzf dist/bigpdfeditor-*-linux-*.tar.gz | grep -x '.*/lib/bigpdfeditor/libpdfium.so'
           (cd dist && sha256sum -c bigpdfeditor-*-linux-*.tar.gz.sha256)
 
       - name: Gravar sha256 do binário no PKGBUILD
