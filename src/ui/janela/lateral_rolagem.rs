@@ -52,7 +52,8 @@ pub(in super::super) fn aplicar_lateral(app: &Compartilhado, widgets: &Tela, tem
             widgets.painel.width()
         } else {
             largura_painel
-        };
+        }
+        .clamp(180, (widgets.divisoria.width() - 320).max(180));
         widgets.divisoria.set_start_child(None::<&gtk4::Widget>);
         widgets.divisoria.set_end_child(None::<&gtk4::Widget>);
         if esquerda {

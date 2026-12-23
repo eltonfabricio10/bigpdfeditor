@@ -305,8 +305,8 @@ pub(in super::super) fn desenhar_pagina(
                 // Folha limpa fora do hover.
                 continue;
             }
-            contexto.set_source_rgba(0.85, 0.45, 0.1, 0.55);
-            contexto.set_line_width(0.8);
+            contexto.set_source_rgba(0.85, 0.45, 0.1, 0.95);
+            contexto.set_line_width(1.4);
             contexto.set_dash(&[4.0, 3.0], 0.0);
             let desloc = deslocamentos.get(&i).copied().unwrap_or(0.0);
             let mut altura_bloco = if bloco.foi_editado() {

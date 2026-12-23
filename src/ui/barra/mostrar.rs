@@ -164,15 +164,16 @@ impl Barra {
                 cartao.remove(&filho);
             }
             cartao.add_css_class("cartao-aba");
-            // Deslocamento da pilha: cada cartão de trás espia
-            // um pouco mais pra direita. Margem de cima negativa
-            // pra sobrepor quebra a medida do GtkBox (mínimo
-            // encolhe 7px na largura dada: warning "adjusted
-            // size" ao abrir) — cartão encostado no de cima,
-            // sem sobrepor.
-            cartao.set_margin_start((i * 7) as i32);
-            cartao.set_margin_end(((total - 1 - i) * 7) as i32);
-            cartao.set_margin_top(0);
+            // Pilha limpa: todos os cartões com a mesma largura,
+            // alinhados nas duas bordas — o de trás espia só
+            // pela faixa do nome (cabeçalho clicável), sem
+            // deslocamento lateral nem cartão fantasma maior.
+            // Margem negativa pra sobrepor quebra a medida do
+            // GtkBox (warning "adjusted size" ao abrir).
+            cartao.set_margin_start(0);
+            cartao.set_margin_end(0);
+            cartao.set_margin_top(if i == 0 { 0 } else { 6 });
+            cartao.set_hexpand(true);
             let cabecalho = &self.cabecalhos[i];
             cabecalho.set_label(nome);
             cabecalho.add_css_class("cartao-cabecalho");

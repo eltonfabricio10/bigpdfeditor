@@ -207,9 +207,12 @@ fn botao_nomeado(icone: &str, rotulo: &str) -> gtk4::Button {
     caixa.append(&texto);
     let botao = gtk4::Button::new();
     botao.set_child(Some(&caixa));
-    // Largura natural do conteúdo: botão esticado na lateral
-    // larga fica feio e o texto longe da borda.
-    botao.set_halign(gtk4::Align::Start);
+    // Largura uniforme do cartão: botões de ação todos com a
+    // mesma largura (a do cartão), ícone+texto à esquerda —
+    // largura natural variando por rótulo ficava desalinhado.
+    botao.add_css_class("botao-acao");
+    botao.set_halign(gtk4::Align::Fill);
+    botao.set_hexpand(true);
     botao
 }
 

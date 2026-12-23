@@ -64,6 +64,16 @@ fn alvo_clique(
     }
 }
 
+/// Acerto do campo com folga à esquerda: o vão entre o
+/// rótulo ("Nome:") e o começo da linha também abre
+/// preencher — clicar na frente dos dois-pontos é o gesto
+/// natural de quem preenche.
+fn campo_contem(campo: &Campo, desloc: f64, x: f64, y: f64) -> bool {
+    let area = campo.area.deslocado(0.0, desloc);
+    let folga = Retangulo::new(area.x - 48.0, area.y, area.largura + 48.0, area.altura);
+    folga.contem(x, y) || campo.area_texto().deslocado(0.0, desloc).contem(x, y)
+}
+
 /// Botão direito: seleciona o alvo sem abrir editor, sem
 /// marcar caixinha e sem perder a edição aberta (quem chama
 /// faz flush antes). Branco limpa a seleção.
@@ -99,14 +109,7 @@ pub(super) fn selecionar_alvo(
         .iter()
         .enumerate()
         .find(|(_, c)| {
-            c.pagina == pagina
-                && (c
-                    .area
-                    .deslocado(0.0, deslocamento_em(&a, pagina, c.area.y))
-                    .contem(x, y)
-                    || c.area_texto()
-                        .deslocado(0.0, deslocamento_em(&a, pagina, c.area.y))
-                        .contem(x, y))
+            c.pagina == pagina && campo_contem(c, deslocamento_em(&a, pagina, c.area.y), x, y)
         })
         .map(|(i, _)| i);
     let original = a
@@ -160,6 +163,19 @@ pub(super) fn selecionar_alvo(
 }
 
 pub(super) fn clicar_folha(app: &Compartilhado, widgets: &Tela, x_tela: f64, y_tela: f64) {
+    // Clique nunca cai no vazio por detecção pendente/falha da
+    // thread: página ainda não detectada detecta agora, na
+    // hora, antes de decidir o alvo.
+    let pagina_clique = {
+        let a = app.borrow();
+        if a.documento.is_none() {
+            return;
+        }
+        a.pagina_em_y(y_tela)
+    };
+    if !app.borrow().paginas_detectadas.contains(&pagina_clique) {
+        super::janela::detectar_pagina_em(app, Some(widgets), pagina_clique, true);
+    }
     let mut a = app.borrow_mut();
     if a.documento.is_none() {
         return;
@@ -227,10 +243,7 @@ pub(super) fn clicar_folha(app: &Compartilhado, widgets: &Tela, x_tela: f64, y_t
         .enumerate()
         .find(|(_, campo)| {
             campo.pagina == pagina
-                && campo
-                    .area
-                    .deslocado(0.0, deslocamento_em(&a, pagina, campo.area.y))
-                    .contem(x, y)
+                && campo_contem(campo, deslocamento_em(&a, pagina, campo.area.y), x, y)
         })
         .map(|(i, _)| i);
     let imagem_original = a
@@ -418,10 +431,7 @@ pub(super) fn atualizar_hover(app: &Compartilhado, widgets: &Tela, x_tela: f64, 
         .iter()
         .enumerate()
         .find(|(_, c)| {
-            c.pagina == pagina
-                && c.area
-                    .deslocado(0.0, deslocamento_em(&a, pagina, c.area.y))
-                    .contem(x, y)
+            c.pagina == pagina && campo_contem(c, deslocamento_em(&a, pagina, c.area.y), x, y)
         })
         .map(|(i, _)| (0u8, i));
     let deslocamentos = deslocamentos_blocos(&a);

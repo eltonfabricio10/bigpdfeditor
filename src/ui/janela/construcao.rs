@@ -323,6 +323,11 @@ pub fn construir(
         let a = app.borrow();
         (a.config.painel_esquerda, a.config.painel_oculto)
     };
+    // Painel restaurado nunca espreme a folha abaixo do
+    // mínimo: geometria guardada de janela maior (maximizada)
+    // com painel largo deixava a folha com 65px, overlay
+    // medido abaixo do mínimo (warning) e clique sem alvo.
+    let geo_painel = geo_painel.clamp(180, (geo_largura - 320).max(180));
     if geo_esquerda {
         meio.set_start_child(Some(&painel));
         meio.set_end_child(Some(&sobreposicao));
@@ -336,10 +341,11 @@ pub fn construir(
         meio.set_resize_end_child(false);
         meio.set_position((geo_largura - geo_painel).max(320));
     }
-    // Divisor arrastável de verdade: filhos podem encolher até
-    // o mínimo deles (folha 320, painel 180).
-    meio.set_shrink_start_child(true);
-    meio.set_shrink_end_child(true);
+    // Divisor arrastável, mas nenhum filho encolhe abaixo do
+    // mínimo dele (folha 320, painel 180): shrink ligado
+    // deixava arrastar a folha pra uma fatia inutilizável.
+    meio.set_shrink_start_child(false);
+    meio.set_shrink_end_child(false);
     sobreposicao.set_size_request(320, -1);
     botao_lateral.set_active(!geo_oculto);
     let conteudo = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
@@ -604,8 +610,11 @@ pub(in super::super) fn instalar_css() {
            padding: 6px 12px 12px 12px; box-shadow: 0 2px 6px alpha(black, 0.14); } \
          .painel-lateral .cartao-frente { background-color: @window_bg_color; \
            box-shadow: 0 4px 14px alpha(black, 0.20); } \
+         .painel-lateral .cartao-aba:not(.cartao-frente) { padding: 2px 12px; \
+           background-color: alpha(@window_fg_color, 0.05); } \
+         .painel-lateral .botao-acao { padding: 8px 12px; } \
          .painel-lateral .cartao-cabecalho { background: transparent; box-shadow: none; \
-           font-weight: bold; padding: 8px 4px; } \
+           font-weight: bold; padding: 8px 4px; min-height: 24px; } \
          .painel-lateral .cartao-cabecalho:hover { background-color: alpha(@window_fg_color, 0.07); } \
          paned > separator { min-width: 6px; background-color: alpha(@window_fg_color, 0.18); } \
          scrollbar.vertical { min-width: 14px; } \
