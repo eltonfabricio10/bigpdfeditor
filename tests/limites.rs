@@ -59,6 +59,7 @@ fn vetorial_abaixo_desce_junto() {
         trechos: Vec::new(),
         trechos_originais: Vec::new(),
         deslocamento: (0.0, 0.0),
+        largura_extra: 0.0,
     });
     pdf_copia::salvar_copia(&original, &copia, &estado).unwrap();
 
@@ -116,6 +117,7 @@ fn vetorial_estoura_pra_pagina_nova_sem_duplicar() {
         trechos: Vec::new(),
         trechos_originais: Vec::new(),
         deslocamento: (0.0, 0.0),
+        largura_extra: 0.0,
     });
     let relatorio = pdf_copia::salvar_copia(&original, &copia, &estado).unwrap();
     assert!(relatorio.paginas_novas >= 1);
@@ -170,6 +172,7 @@ fn fonte_original_embutida_e_reutilizada() {
         trechos: Vec::new(),
         trechos_originais: Vec::new(),
         deslocamento: (0.0, 0.0),
+        largura_extra: 0.0,
     });
     let relatorio = pdf_copia::salvar_copia(&original, &copia, &estado).unwrap();
     assert!(
@@ -211,6 +214,7 @@ fn fonte_do_sistema_e_embutida_quando_precisa() {
         trechos: Vec::new(),
         trechos_originais: Vec::new(),
         deslocamento: (0.0, 0.0),
+        largura_extra: 0.0,
     });
     let relatorio = pdf_copia::salvar_copia(&original, &copia, &estado).unwrap();
     assert!(
