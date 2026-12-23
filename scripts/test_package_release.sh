@@ -29,7 +29,7 @@ done
 printf '<svg/>\n' \
   > "$PROJECT/data/icons/hicolor/scalable/apps/br.bigpdfeditor.Editor.svg"
 for lang in pt_BR es; do
-  printf 'msgid ""\nmsgstr "Content-Type: text/plain; charset=UTF-8\\n"\n\nmsgid "Open"\nmsgstr "Abrir"\n' \
+  printf 'msgid ""\nmsgstr ""\n"Project-Id-Version: bigpdfeditor 0.1.0\\n"\n"PO-Revision-Date: 2026-12-22 00:00-0300\\n"\n"Last-Translator: teste\\n"\n"Language-Team: teste\\n"\n"Language: %s\\n"\n"MIME-Version: 1.0\\n"\n"Content-Type: text/plain; charset=UTF-8\\n"\n"Content-Transfer-Encoding: 8bit\\n"\n\nmsgid "Open"\nmsgstr "Abrir"\n' "$lang" \
     > "$PROJECT/po/$lang.po"
 done
 
