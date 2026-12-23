@@ -457,12 +457,19 @@ pub(in super::super) fn desenhar_pagina(
         .filter(|(_, img)| img.pagina == pagina)
         .map(|(i, img)| (i, img.clone()))
         .collect();
+    // Coberturas primeiro, imagens depois: cobrir na mesma
+    // passada apagava a imagem da frente já desenhada (ou a
+    // original intacta no fundo) ao mexer na de trás — ela
+    // simplesmente sumia. A cobertura também fura onde há
+    // imagem original intacta por cima: ali quem aparece é
+    // ela, no fundo, sem ser apagada.
+    let originais_intactas: Vec<Retangulo> = a
+        .imagens_originais
+        .iter()
+        .filter(|o| o.pagina == pagina && !imagem_original_mexida(&a, o))
+        .map(|o| o.area.deslocado(0.0, desloc_em(o.area.y)))
+        .collect();
     for (i, imagem) in &imagens_pagina {
-        let desloc_area = desloc_em(imagem.area.y);
-        let imagem = &Imagem {
-            area: imagem.area.deslocado(0.0, desloc_area),
-            ..imagem.clone()
-        };
         // Só cobre o original se tem pixel pra desenhar por
         // cima (ou apagou): cobertura sem desenho = imagem
         // branca na tela.
@@ -483,18 +490,35 @@ pub(in super::super) fn desenhar_pagina(
             } else {
                 original.deslocado(0.0, desloc_topo)
             };
-            let cor_cobertura = cores_imagem.get(i).copied().unwrap_or(fundo);
-            contexto.set_source_rgb(cor_cobertura.0, cor_cobertura.1, cor_cobertura.2);
             // 1,5pt a mais de cada lado: sem isso sobrava a
             // linha suja da borda/antialias onde a imagem estava.
-            contexto.rectangle(
+            let cobertura = Retangulo::new(
                 cobertura.x - 1.5,
                 cobertura.y - 1.5,
                 cobertura.largura + 3.0,
                 cobertura.altura + 3.0,
             );
-            let _ = contexto.fill();
+            let cor_cobertura = cores_imagem.get(i).copied().unwrap_or(fundo);
+            contexto.set_source_rgb(cor_cobertura.0, cor_cobertura.1, cor_cobertura.2);
+            let mut pedacos = vec![cobertura];
+            for intacta in &originais_intactas {
+                pedacos = pedacos
+                    .iter()
+                    .flat_map(|pedaco| subtrair_retangulo(*pedaco, *intacta))
+                    .collect();
+            }
+            for pedaco in pedacos {
+                contexto.rectangle(pedaco.x, pedaco.y, pedaco.largura, pedaco.altura);
+                let _ = contexto.fill();
+            }
         }
+    }
+    for (i, imagem) in &imagens_pagina {
+        let desloc_area = desloc_em(imagem.area.y);
+        let imagem = &Imagem {
+            area: imagem.area.deslocado(0.0, desloc_area),
+            ..imagem.clone()
+        };
         if imagem.apagada {
             continue;
         }
@@ -818,4 +842,58 @@ pub(in super::super) fn desenhar_pagina(
         }
     }
     contexto.restore().ok();
+}
+
+/// `base` menos `furo`: até 4 pedaços (cima, baixo, esquerda,
+/// direita). Sem sobreposição, devolve a base inteira.
+fn subtrair_retangulo(base: Retangulo, furo: Retangulo) -> Vec<Retangulo> {
+    let x0 = base.x.max(furo.x);
+    let y0 = base.y.max(furo.y);
+    let x1 = base.direita().min(furo.direita());
+    let y1 = base.baixo().min(furo.baixo());
+    if x1 <= x0 || y1 <= y0 {
+        return vec![base];
+    }
+    let mut pedacos = Vec::new();
+    let mut empurrar = |x: f64, y: f64, largura: f64, altura: f64| {
+        if largura > 0.0 && altura > 0.0 {
+            pedacos.push(Retangulo::new(x, y, largura, altura));
+        }
+    };
+    empurrar(base.x, base.y, base.largura, y0 - base.y);
+    empurrar(base.x, y1, base.largura, base.baixo() - y1);
+    empurrar(base.x, y0, x0 - base.x, y1 - y0);
+    empurrar(x1, y0, base.direita() - x1, y1 - y0);
+    pedacos
+}
+
+#[cfg(test)]
+mod testes_cobertura {
+    use super::subtrair_retangulo;
+    use bigpdfeditor::modelo::Retangulo;
+
+    #[test]
+    fn cobertura_fura_onde_esta_a_imagem_da_frente() {
+        // Fundo 0..100, frente 50..100 x 25..75: sobra a
+        // esquerda inteira mais cima/baixo da direita, e
+        // nenhum pedaço cobre a frente.
+        let pedacos = subtrair_retangulo(
+            Retangulo::new(0.0, 0.0, 100.0, 100.0),
+            Retangulo::new(50.0, 25.0, 50.0, 50.0),
+        );
+        let area: f64 = pedacos.iter().map(|p| p.area()).sum();
+        assert!((area - 7500.0).abs() < 0.01);
+        for pedaco in &pedacos {
+            assert_eq!(
+                pedaco.sobreposicao(&Retangulo::new(50.0, 25.0, 50.0, 50.0)),
+                0.0
+            );
+        }
+        // Sem sobreposição não mexe.
+        let inteiro = subtrair_retangulo(
+            Retangulo::new(0.0, 0.0, 10.0, 10.0),
+            Retangulo::new(50.0, 50.0, 10.0, 10.0),
+        );
+        assert_eq!(inteiro.len(), 1);
+    }
 }

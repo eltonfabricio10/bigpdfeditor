@@ -626,6 +626,9 @@ msgstr "unnamed in the document"
 
 
 #. campo: cortar_imagem
+msgid "Crop"
+msgstr "Crop"
+
 msgid "Crop image"
 msgstr "Crop image"
 
@@ -791,9 +794,6 @@ msgstr "Move (drag)"
 
 msgid "Delete edited text"
 msgstr "Delete edited text"
-
-msgid "Size in cm"
-msgstr "Size in cm"
 
 msgid "Copy"
 msgstr "Copy"

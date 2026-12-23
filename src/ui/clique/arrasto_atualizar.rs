@@ -240,7 +240,8 @@ pub(in super::super) fn atualizar_arrasto(
                 }
                 a.cortando = Some(nova);
                 drop(a);
-                widgets.area.queue_draw();
+                // Dimensões novas ao vivo na aba Cortar.
+                atualizar(app, widgets);
                 return;
             }
             let pagina_alvo = a.pagina;
@@ -377,6 +378,61 @@ pub(in super::super) fn recortar_imagem_original(
     nova_area: Retangulo,
 ) -> Option<Imagem> {
     let documento = a.documento.as_ref()?;
+    // Pixels puros do objeto primeiro: recorte da página
+    // renderizada assa dentro dela o que está por cima
+    // (imagem da frente ia junto ao mexer na de trás).
+    let (origem_pura, rotacao_pura) = match a.estado.paginas.get(pagina) {
+        Some(doc) => (doc.origem, doc.rotacao),
+        None => (Some(pagina), 0),
+    };
+    if rotacao_pura == 0
+        && let Some(origem) = origem_pura
+        && let Some((largura_px, altura_px, rgba)) = documento.pixels_imagem(origem, area_original)
+    {
+        // Nativo pequeno (logo de 10 px posto grande) borrava
+        // com halo ao ampliar: sobe pro tamanho de tela pelo
+        // vizinho mais próximo, borda seca igual ao original.
+        let (largura_px, altura_px, rgba) = {
+            let alvo_l = ((area_original.largura * 2.0) as u32).clamp(1, 3000);
+            let alvo_a = ((area_original.altura * 2.0) as u32).clamp(1, 3000);
+            if largura_px >= alvo_l && altura_px >= alvo_a {
+                (largura_px, altura_px, rgba)
+            } else {
+                let mut ampliada = Vec::with_capacity((alvo_l * alvo_a * 4) as usize);
+                for y in 0..alvo_a {
+                    let sy = (y as u64 * altura_px as u64 / alvo_a as u64) as u32;
+                    for x in 0..alvo_l {
+                        let sx = (x as u64 * largura_px as u64 / alvo_l as u64) as u32;
+                        let o = ((sy * largura_px + sx) * 4) as usize;
+                        ampliada.extend_from_slice(&rgba[o..o + 4]);
+                    }
+                }
+                (alvo_l, alvo_a, ampliada)
+            }
+        };
+        return Some(Imagem {
+            pagina,
+            area: nova_area,
+            largura_px,
+            altura_px,
+            rgba: rgba.into(),
+            original: None,
+            cobrir_original: Some(area_original),
+            substituir: false,
+            apagada: false,
+            rotacao: 0,
+            brilho: 0.0,
+            contraste: 0.0,
+            saturacao: 1.0,
+            preto_branco: false,
+            transparencia: 0.0,
+            corte: None,
+            sombra: 0.0,
+            sombra_distancia: 8.0,
+            sombra_direcao: 45.0,
+            sombra_suavidade: 0.0,
+        });
+    }
     let zoom = 2.0;
     // Página final pode estar girada/inserida: renderiza a
     // original e gira igual à folha.

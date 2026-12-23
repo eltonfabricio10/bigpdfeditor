@@ -437,17 +437,6 @@ pub(in super::super) fn mostrar_menu_clique(app: &Compartilhado, widgets: &Tela,
                 |app, widgets| girar_imagem(app, widgets, 90),
             ));
             itens.push(item(
-                textos.tamanho_cm,
-                None,
-                pode_modificar,
-                |app, widgets| {
-                    // Tamanho em cm mora na lateral Imagem/Geometria.
-                    atualizar(app, widgets);
-                    let rotulo = app.borrow().textos().grupo_geometria;
-                    status(widgets, rotulo);
-                },
-            ));
-            itens.push(item(
                 textos.substituir_imagem,
                 None,
                 pode_modificar,
@@ -459,19 +448,6 @@ pub(in super::super) fn mostrar_menu_clique(app: &Compartilhado, widgets: &Tela,
                 pode_modificar,
                 apagar_imagem,
             ));
-            itens.push(item(textos.propriedades, None, true, |app, widgets| {
-                // Abre de verdade: lateral visível, cartão
-                // Propriedades na frente (antes só trocava o
-                // texto de status e parecia morto).
-                {
-                    let mut a = app.borrow_mut();
-                    a.config.painel_oculto = false;
-                    let _ = a.config.salvar();
-                }
-                let textos = app.borrow().textos();
-                widgets.barra.mostrar_propriedades(textos);
-                atualizar(app, widgets);
-            }));
             for (rotulo, tipo) in [
                 (textos.centro_horizontal, 0u8),
                 (textos.centro_vertical, 1),
@@ -485,6 +461,20 @@ pub(in super::super) fn mostrar_menu_clique(app: &Compartilhado, widgets: &Tela,
                     move |app, widgets| aplicar_barra(app, widgets, AcaoBarra::AlinharFolha(tipo)),
                 ));
             }
+            // Propriedades por último (decisão do Elton).
+            itens.push(item(textos.propriedades, None, true, |app, widgets| {
+                // Abre de verdade: lateral visível, aba
+                // Propriedades na frente (antes só trocava o
+                // texto de status e parecia morto).
+                {
+                    let mut a = app.borrow_mut();
+                    a.config.painel_oculto = false;
+                    let _ = a.config.salvar();
+                }
+                let textos = app.borrow().textos();
+                widgets.barra.mostrar_propriedades(textos);
+                atualizar(app, widgets);
+            }));
         }
         Selecao::Nenhuma if dentro_selecao => {}
         Selecao::Nenhuma => {

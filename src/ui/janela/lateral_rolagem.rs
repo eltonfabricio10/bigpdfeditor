@@ -314,7 +314,43 @@ pub(in super::super) fn mudar_zoom(app: &Compartilhado, widgets: &Tela, fator: f
     definir_zoom(app, widgets, atual * fator);
 }
 
+/// Zoom pelos botões/lupas/atalhos: ancora no centro da
+/// vista — o ponto no meio da tela continua no meio, a
+/// página não sai do lugar.
 pub(in super::super) fn definir_zoom(app: &Compartilhado, widgets: &Tela, zoom: f64) -> f64 {
+    let centro = (
+        widgets.rolagem.hadjustment().page_size() / 2.0,
+        widgets.rolagem.vadjustment().page_size() / 2.0,
+    );
+    definir_zoom_no_ponto(app, widgets, zoom, centro)
+}
+
+/// Zoom ancorado num ponto da tela (centro nos botões,
+/// cursor no Ctrl+roda): o ponto do documento sob a âncora
+/// volta pra debaixo dela depois da alocação nova.
+pub(in super::super) fn definir_zoom_no_ponto(
+    app: &Compartilhado,
+    widgets: &Tela,
+    zoom: f64,
+    ancora: (f64, f64),
+) -> f64 {
+    // Ponto (página + pt) sob a âncora, no zoom antigo.
+    let ancora_doc = {
+        let a = app.borrow();
+        if a.documento.is_none() {
+            None
+        } else {
+            let (ox, oy) = origem_visual(app, widgets);
+            let pagina = a.pagina_em_y(ancora.1 - oy);
+            let (px, py) = a.origem_pagina(pagina);
+            Some((
+                pagina,
+                (ancora.0 - ox - px) / a.zoom,
+                (ancora.1 - oy - py) / a.zoom,
+                a.largura_maxima(),
+            ))
+        }
+    };
     let mut a = app.borrow_mut();
     let (largura, altura) = a.tamanho_pagina();
     // Teto pelo tamanho da página: renderizar não pode explodir.
@@ -323,6 +359,26 @@ pub(in super::super) fn definir_zoom(app: &Compartilhado, widgets: &Tela, zoom: 
     let aplicado = a.zoom;
     drop(a);
     atualizar(app, widgets);
+    if let Some((pagina, ponto_x, ponto_y, largura_max)) = ancora_doc {
+        let (origem_x, origem_y) = app.borrow().origem_pagina(pagina);
+        // Reancora depois da alocação nova (upper da rolagem
+        // só vale então), sem roubar o foco.
+        let widgets = widgets.clone();
+        gtk4::glib::idle_add_local_once(move || {
+            let hadj = widgets.rolagem.hadjustment();
+            let vadj = widgets.rolagem.vadjustment();
+            let conteudo_x = largura_max * aplicado + MARGEM_FOLHA * 2.0;
+            let centro_x = ((hadj.page_size() - conteudo_x) / 2.0).max(0.0);
+            hadj.set_value((centro_x + origem_x + ponto_x * aplicado - ancora.0).clamp(
+                hadj.lower(),
+                (hadj.upper() - hadj.page_size()).max(hadj.lower()),
+            ));
+            vadj.set_value((origem_y + ponto_y * aplicado - ancora.1).clamp(
+                vadj.lower(),
+                (vadj.upper() - vadj.page_size()).max(vadj.lower()),
+            ));
+        });
+    }
     pre_renderizar_vizinhas(app, widgets);
     aplicado
 }

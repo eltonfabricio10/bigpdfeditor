@@ -182,6 +182,7 @@ pub(in super::super) fn atualizar(app: &Compartilhado, widgets: &Tela) {
                 dados,
                 campo_tem_texto,
                 imagem_area,
+                corte_area: a.cortando,
                 imagem_ajustes,
                 fonte_original,
                 fonte_familia,

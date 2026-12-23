@@ -156,7 +156,16 @@ pub(in super::super) fn ligar(app: &Compartilhado, widgets: &Tela, botoes: Botoe
         let app = app.clone();
         let widgets2 = widgets.clone();
         movimento.connect_leave(move |_| {
-            if app.borrow_mut().hover.take().is_some() {
+            let mut a = app.borrow_mut();
+            let tinha_hover = a.hover.take().is_some();
+            // Saiu da folha sem arrastar: cursor normal, sem
+            // seta dupla grudada. Arrastando, mantém até soltar.
+            let sem_arrasto = a.arrasto.is_none();
+            drop(a);
+            if sem_arrasto {
+                widgets2.area.set_cursor_from_name(None);
+            }
+            if tinha_hover {
                 widgets2.area.queue_draw();
             }
         });
@@ -338,42 +347,13 @@ pub(in super::super) fn ligar(app: &Compartilhado, widgets: &Tela, botoes: Botoe
                 return gtk4::glib::Propagation::Proceed;
             }
             let (cx, cy) = cursor.get();
-            // Ponto (página + pt) sob o cursor, no zoom antigo.
-            let (zoom_antigo, pagina, ponto_x, ponto_y, largura_max) = {
-                let a = app.borrow();
-                if a.documento.is_none() {
-                    return gtk4::glib::Propagation::Proceed;
-                }
-                let (ox, oy) = origem_visual(&app, &widgets2);
-                let pagina = a.pagina_em_y(cy - oy);
-                let (px, py) = a.origem_pagina(pagina);
-                (
-                    a.zoom,
-                    pagina,
-                    (cx - ox - px) / a.zoom,
-                    (cy - oy - py) / a.zoom,
-                    a.largura_maxima(),
-                )
-            };
+            if app.borrow().documento.is_none() {
+                return gtk4::glib::Propagation::Proceed;
+            }
+            let zoom_antigo = app.borrow().zoom;
             let fator = (-dy * 0.12).exp().clamp(0.5, 2.0);
-            let zoom_novo = definir_zoom(&app, &widgets2, zoom_antigo * fator);
-            let (origem_x, origem_y) = app.borrow().origem_pagina(pagina);
-            // Reancora depois da alocação nova, sem roubar o foco.
-            let widgets3 = widgets2.clone();
-            gtk4::glib::idle_add_local_once(move || {
-                let hadj = widgets3.rolagem.hadjustment();
-                let vadj = widgets3.rolagem.vadjustment();
-                let conteudo_x = largura_max * zoom_novo + MARGEM_FOLHA * 2.0;
-                let centro_x = ((hadj.page_size() - conteudo_x) / 2.0).max(0.0);
-                hadj.set_value((centro_x + origem_x + ponto_x * zoom_novo - cx).clamp(
-                    hadj.lower(),
-                    (hadj.upper() - hadj.page_size()).max(hadj.lower()),
-                ));
-                vadj.set_value((origem_y + ponto_y * zoom_novo - cy).clamp(
-                    vadj.lower(),
-                    (vadj.upper() - vadj.page_size()).max(vadj.lower()),
-                ));
-            });
+            // Ancorado no cursor: ponto sob ele fica sob ele.
+            definir_zoom_no_ponto(&app, &widgets2, zoom_antigo * fator, (cx, cy));
             gtk4::glib::Propagation::Stop
         });
         widgets.sobreposicao.add_controller(roda);

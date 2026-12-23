@@ -304,6 +304,92 @@ impl Documento {
         Ok(imagens)
     }
 
+    /// Pixels puros do objeto de imagem cuja área exibida casa
+    /// com `area` (RGBA, linhas de cima pra baixo). É o objeto
+    /// sozinho, sem o que está desenhado por cima dele na
+    /// página: recortar a página renderizada assava a imagem
+    /// da frente dentro da de trás, e mexer na de trás levava
+    /// (ou apagava) a da frente junto.
+    pub fn pixels_imagem(
+        &self,
+        pagina: usize,
+        area: Retangulo,
+    ) -> Result<Option<(u32, u32, Vec<u8>)>, String> {
+        let _trava = ffi::travar();
+        let simbolos = ffi::simbolos()?;
+        let aberta = Pagina::abrir(simbolos, self.documento, pagina)?;
+        let altura_pagina = aberta.dimensoes_sem_giro().1;
+        // SAFETY: página válida durante o laço; bitmap do objeto
+        // é nosso e destruído uma vez depois de copiado.
+        unsafe {
+            let total = (simbolos.FPDFPage_CountObjects)(aberta.pagina).max(0);
+            for indice in 0..total {
+                let objeto = (simbolos.FPDFPage_GetObject)(aberta.pagina, indice);
+                if objeto.is_null() || (simbolos.FPDFPageObj_GetType)(objeto) != 3 {
+                    continue; // 3 = imagem
+                }
+                let area_objeto = aberta.area_exibida(area_objeto(simbolos, objeto, altura_pagina));
+                let casa = (area_objeto.x - area.x).abs() < 2.0
+                    && (area_objeto.y - area.y).abs() < 2.0
+                    && (area_objeto.largura - area.largura).abs() < 2.0
+                    && (area_objeto.altura - area.altura).abs() < 2.0;
+                if !casa {
+                    continue;
+                }
+                let bitmap = (simbolos.FPDFImageObj_GetBitmap)(objeto);
+                if bitmap.is_null() {
+                    return Ok(None);
+                }
+                let largura = (simbolos.FPDFBitmap_GetWidth)(bitmap).max(0) as u32;
+                let altura = (simbolos.FPDFBitmap_GetHeight)(bitmap).max(0) as u32;
+                let formato = (simbolos.FPDFBitmap_GetFormat)(bitmap);
+                let stride = (simbolos.FPDFBitmap_GetStride)(bitmap).max(0) as usize;
+                let buffer = (simbolos.FPDFBitmap_GetBuffer)(bitmap) as *const u8;
+                let resultado = if largura == 0 || altura == 0 || buffer.is_null() {
+                    None
+                } else {
+                    // Teto de 3000 px no lado maior (amostra o
+                    // vizinho): foto gigante não precisa de mais
+                    // pra mover/cortar, e a cópia já reduz a
+                    // ~300 dpi do tamanho posto.
+                    let passo = ((largura.max(altura) as f64) / 3000.0).ceil().max(1.0) as u32;
+                    let (largura_saida, altura_saida) =
+                        (largura.div_ceil(passo), altura.div_ceil(passo));
+                    let dados = std::slice::from_raw_parts(buffer, stride * altura as usize);
+                    let mut rgba = Vec::with_capacity((largura_saida * altura_saida * 4) as usize);
+                    for y in (0..altura).step_by(passo as usize) {
+                        for x in (0..largura).step_by(passo as usize) {
+                            let pixel = match formato {
+                                // 1 = cinza, 2 = BGR, 3 = BGRx, 4 = BGRA
+                                1 => {
+                                    let v = dados[y as usize * stride + x as usize];
+                                    [v, v, v, 255]
+                                }
+                                2 => {
+                                    let o = y as usize * stride + x as usize * 3;
+                                    [dados[o + 2], dados[o + 1], dados[o], 255]
+                                }
+                                3 => {
+                                    let o = y as usize * stride + x as usize * 4;
+                                    [dados[o + 2], dados[o + 1], dados[o], 255]
+                                }
+                                _ => {
+                                    let o = y as usize * stride + x as usize * 4;
+                                    [dados[o + 2], dados[o + 1], dados[o], dados[o + 3]]
+                                }
+                            };
+                            rgba.extend_from_slice(&pixel);
+                        }
+                    }
+                    Some((largura_saida, altura_saida, rgba))
+                };
+                (simbolos.FPDFBitmap_Destroy)(bitmap);
+                return Ok(resultado);
+            }
+        }
+        Ok(None)
+    }
+
     /// Campos AcroForm da página (vazio se o PDF não tem formulário).
     pub fn campos_formulario(&self, pagina: usize) -> Result<Vec<CampoFormulario>, String> {
         let _trava = ffi::travar();

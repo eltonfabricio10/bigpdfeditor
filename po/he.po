@@ -626,6 +626,9 @@ msgstr "ללא שם במסמך"
 
 
 #. campo: cortar_imagem
+msgid "Crop"
+msgstr "חיתוך"
+
 msgid "Crop image"
 msgstr "חיתוך תמונה"
 
@@ -791,9 +794,6 @@ msgstr "הזזה (גרירה)"
 
 msgid "Delete edited text"
 msgstr "מחיקת טקסט ערוך"
-
-msgid "Size in cm"
-msgstr "גודל בס״מ"
 
 msgid "Copy"
 msgstr "העתקה"

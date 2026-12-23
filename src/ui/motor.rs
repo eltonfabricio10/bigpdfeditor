@@ -83,6 +83,12 @@ impl Documento {
         self.interno.trechos(indice).unwrap_or_default()
     }
 
+    /// Pixels puros da imagem original na área (sem o que está
+    /// por cima dela na página).
+    pub fn pixels_imagem(&self, indice: usize, area: Retangulo) -> Option<(u32, u32, Vec<u8>)> {
+        self.interno.pixels_imagem(indice, area).ok().flatten()
+    }
+
     /// Áreas das imagens que já estão na página.
     pub fn imagens(&self, indice: usize) -> Vec<Retangulo> {
         self.interno

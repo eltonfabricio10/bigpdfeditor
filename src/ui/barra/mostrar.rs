@@ -140,6 +140,7 @@ impl Barra {
                 (textos.cor_padrao_rotulo, vec![&self.grupo_cor_imagem]),
                 (textos.grupo_efeitos, vec![&self.grupo_efeitos]),
                 (textos.propriedades, vec![&self.grupo_propriedades]),
+                (textos.grupo_corte, vec![&self.grupo_corte]),
             ],
             ContextoPainel::Nada => vec![
                 (textos.grupo_pagina, vec![&self.grupo_pagina]),
@@ -222,6 +223,17 @@ impl Barra {
         self.contexto_atual.set(Some(ContextoPainel::Imagem));
         self.montar_abas(textos, ContextoPainel::Imagem);
         self.trazer_aba(3);
+    }
+
+    /// Entrou no modo corte (botão da aba ou clique
+    /// direito): lateral na aba Cortar, dimensões na cara.
+    pub fn mostrar_corte(&self, textos: &Textos) {
+        let mut lembradas = self.abas_lembradas.get();
+        lembradas[Self::indice_contexto(ContextoPainel::Imagem)] = 4;
+        self.abas_lembradas.set(lembradas);
+        self.contexto_atual.set(Some(ContextoPainel::Imagem));
+        self.montar_abas(textos, ContextoPainel::Imagem);
+        self.trazer_aba(4);
     }
 
     pub fn layout_ativo(&self) -> bool {
@@ -482,6 +494,37 @@ impl Barra {
                 ));
             }
             self.propriedades.set_text(&linhas.join("\n"));
+            // Aba Cortar: dimensões novas ao vivo enquanto
+            // arrasta a borda (cm da folha + px proporcionais);
+            // fora do corte, as dimensões atuais da imagem.
+            let area_corte = extras.corte_area.or(extras.imagem_area);
+            if let Some(area) = area_corte {
+                let mut texto = format!(
+                    "{}: {} cm\n{}: {} cm",
+                    textos.largura_cm,
+                    cm(area.largura),
+                    textos.altura_cm,
+                    cm(area.altura),
+                );
+                if px > 0
+                    && py > 0
+                    && let Some(img) = extras.imagem_area
+                    && img.largura > 0.0
+                    && img.altura > 0.0
+                {
+                    let novo_px = (px as f64 * area.largura / img.largura).round() as u32;
+                    let novo_py = (py as f64 * area.altura / img.altura).round() as u32;
+                    texto.push('\n');
+                    texto.push_str(&preencher(
+                        textos.dimensoes_px,
+                        &[
+                            ("largura", &novo_px.to_string()),
+                            ("altura", &novo_py.to_string()),
+                        ],
+                    ));
+                }
+                self.dimensoes_corte.set_text(&texto);
+            }
         }
         for botao in &self.botoes_selecao {
             botao.set_visible(extras.selecao_area);

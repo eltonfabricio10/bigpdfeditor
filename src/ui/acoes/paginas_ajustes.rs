@@ -236,6 +236,11 @@ pub(in super::super) fn preparar_ajuste(a: &mut super::super::janela::App, i: us
             a.estado.imagens[i].altura_px = previa.altura_px;
             a.estado.imagens[i].rgba = previa.rgba;
             a.estado.imagens[i].substituir = true;
+            if a.estado.imagens[i].cobrir_original.is_none()
+                && let Some(original) = &a.estado.imagens[i].original
+            {
+                a.estado.imagens[i].cobrir_original = Some(original.area);
+            }
         }
     }
     a.superficies_imagem.remove(&i);
@@ -322,6 +327,9 @@ pub(in super::super) fn iniciar_corte(app: &Compartilhado, widgets: &Tela) {
     // não corta nada escondido.
     a.cortando = Some(area);
     drop(a);
+    // Aba Cortar na frente: dimensões e botões na cara.
+    let textos = app.borrow().textos();
+    widgets.barra.mostrar_corte(textos);
     atualizar(app, widgets);
 }
 
@@ -350,6 +358,13 @@ pub(in super::super) fn confirmar_corte(app: &Compartilhado, widgets: &Tela) {
         rel_a * anterior.altura,
     ));
     a.estado.imagens[i].area = corte_area;
+    // Sem cobrir, o original inteiro continuava no fundo e a
+    // parte cortada voltava a aparecer ao clicar fora.
+    if a.estado.imagens[i].cobrir_original.is_none()
+        && let Some(original) = &a.estado.imagens[i].original
+    {
+        a.estado.imagens[i].cobrir_original = Some(original.area);
+    }
     a.superficies_imagem.remove(&i);
     drop(a);
     atualizar(app, widgets);

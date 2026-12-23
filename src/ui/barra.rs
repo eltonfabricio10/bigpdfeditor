@@ -93,6 +93,9 @@ pub struct PainelExtras {
     pub dados: Vec<(usize, String, String)>,
     pub campo_tem_texto: bool,
     pub imagem_area: Option<Retangulo>,
+    /// Área do corte em andamento (novas dimensões ao vivo
+    /// na aba Cortar); `None` fora do modo corte.
+    pub corte_area: Option<Retangulo>,
     /// (brilho, contraste, saturação, preto/branco,
     /// transparência, sombra, px largura, px altura, rotação,
     /// cortando)
@@ -122,6 +125,7 @@ pub struct Barra {
     grupo_cor_imagem: gtk4::Box,
     grupo_efeitos: gtk4::Box,
     grupo_propriedades: gtk4::Box,
+    grupo_corte: gtk4::Box,
     grupo_pagina: gtk4::Box,
     grupo_layout: gtk4::Box,
     grupo_posicao: gtk4::Box,
@@ -174,6 +178,7 @@ pub struct Barra {
     botao_cortar: gtk4::Button,
     botao_confirmar_corte: gtk4::Button,
     botao_cancelar_corte: gtk4::Button,
+    dimensoes_corte: gtk4::Label,
     rotulos_ajustes: Vec<gtk4::Label>,
     ajustes: Vec<gtk4::Scale>,
     preto_branco: gtk4::CheckButton,

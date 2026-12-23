@@ -626,6 +626,9 @@ msgstr "naamloos in het document"
 
 
 #. campo: cortar_imagem
+msgid "Crop"
+msgstr "Bijsnijden"
+
 msgid "Crop image"
 msgstr "Afbeelding bijsnijden"
 
@@ -791,9 +794,6 @@ msgstr "Verplaatsen (slepen)"
 
 msgid "Delete edited text"
 msgstr "Bewerkte tekst verwijderen"
-
-msgid "Size in cm"
-msgstr "Grootte in cm"
 
 msgid "Copy"
 msgstr "Kopiëren"

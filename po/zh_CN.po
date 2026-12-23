@@ -626,6 +626,9 @@ msgstr "文档中未命名"
 
 
 #. campo: cortar_imagem
+msgid "Crop"
+msgstr "裁剪"
+
 msgid "Crop image"
 msgstr "裁剪图片"
 
@@ -791,9 +794,6 @@ msgstr "移动（拖动）"
 
 msgid "Delete edited text"
 msgstr "删除已编辑文本"
-
-msgid "Size in cm"
-msgstr "尺寸（厘米）"
 
 msgid "Copy"
 msgstr "复制"

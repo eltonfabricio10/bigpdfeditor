@@ -626,6 +626,9 @@ msgstr "文書に名前なし"
 
 
 #. campo: cortar_imagem
+msgid "Crop"
+msgstr "切り抜き"
+
 msgid "Crop image"
 msgstr "画像を切り抜く"
 
@@ -791,9 +794,6 @@ msgstr "移動（ドラッグ）"
 
 msgid "Delete edited text"
 msgstr "編集したテキストを削除"
-
-msgid "Size in cm"
-msgstr "サイズ（cm）"
 
 msgid "Copy"
 msgstr "コピー"

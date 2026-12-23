@@ -34,11 +34,11 @@ impl Barra {
         caixa.append(&area_aba);
         let mut conteudos_aba = Vec::new();
         let mut cabecalhos = Vec::new();
-        for _ in 0..4 {
+        for _ in 0..5 {
             conteudos_aba.push(gtk4::Box::new(gtk4::Orientation::Vertical, 16));
             let cabecalho = gtk4::Button::new();
             cabecalho.add_css_class("aba-grupo");
-            // Quatro abas dividem a largura por igual; nome
+            // As abas dividem a largura por igual; nome
             // longo encurta com reticências na largura mínima
             // (nome inteiro no tooltip, montar_abas).
             cabecalho.set_hexpand(true);
@@ -252,9 +252,6 @@ impl Barra {
             pos_x_cm.clone().upcast(),
             rotulo_pos_y.clone().upcast(),
             pos_y_cm.clone().upcast(),
-            botao_cortar.clone().upcast(),
-            botao_confirmar_corte.clone().upcast(),
-            botao_cancelar_corte.clone().upcast(),
             botao_substituir.clone().upcast(),
             botao_apagar.clone().upcast(),
         ] {
@@ -314,6 +311,18 @@ impl Barra {
         propriedades.add_css_class("dim-label");
         propriedades.set_wrap(true);
         grupo_propriedades.append(&propriedades);
+
+        // --- Imagem: corte (aba própria) ---
+        // Dimensões novas ao vivo + Confirmar/Cancelar
+        // nomeados; entrar pelo botão, sair confirmando ou
+        // cancelando (Enter/Esc continuam valendo).
+        let grupo_corte = grupo();
+        let dimensoes_corte = etiqueta("");
+        dimensoes_corte.set_wrap(true);
+        grupo_corte.append(&dimensoes_corte);
+        grupo_corte.append(&botao_cortar);
+        grupo_corte.append(&botao_confirmar_corte);
+        grupo_corte.append(&botao_cancelar_corte);
 
         // --- Documento: página e layout ---
         let grupo_pagina = grupo();
@@ -398,6 +407,7 @@ impl Barra {
             grupo_cor_imagem,
             grupo_efeitos,
             grupo_propriedades,
+            grupo_corte,
             grupo_pagina,
             grupo_layout,
             grupo_posicao,
@@ -447,6 +457,7 @@ impl Barra {
             botao_cortar,
             botao_confirmar_corte,
             botao_cancelar_corte,
+            dimensoes_corte,
             rotulos_ajustes,
             ajustes,
             preto_branco,

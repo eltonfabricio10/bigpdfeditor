@@ -626,6 +626,9 @@ msgstr "без имени в документе"
 
 
 #. campo: cortar_imagem
+msgid "Crop"
+msgstr "Обрезать"
+
 msgid "Crop image"
 msgstr "Обрезать изображение"
 
@@ -791,9 +794,6 @@ msgstr "Переместить (перетащить)"
 
 msgid "Delete edited text"
 msgstr "Удалить изменённый текст"
-
-msgid "Size in cm"
-msgstr "Размер в см"
 
 msgid "Copy"
 msgstr "Копировать"

@@ -65,6 +65,31 @@ fn alvo_clique(
     }
 }
 
+/// A imagem original já virou imagem colocada (mover, cortar,
+/// ajustar)? Aí quem responde ao clique é a colocada, na área
+/// atual dela: clicar onde foi cortado/movido não pode
+/// reselecionar o original inteiro e desfazer o corte.
+pub(super) fn original_ja_mexida(a: &App, original: &ImagemOriginal) -> bool {
+    a.estado.imagens.iter().any(|imagem| {
+        imagem.pagina == original.pagina
+            && !imagem.apagada
+            && (imagem
+                .original
+                .as_ref()
+                .map(|o| o.ocorrencia == original.ocorrencia)
+                .unwrap_or(false)
+                || imagem
+                    .cobrir_original
+                    .map(|cobrir| {
+                        (cobrir.x - original.area.x).abs() < 1.0
+                            && (cobrir.y - original.area.y).abs() < 1.0
+                            && (cobrir.largura - original.area.largura).abs() < 1.0
+                            && (cobrir.altura - original.area.altura).abs() < 1.0
+                    })
+                    .unwrap_or(false))
+    })
+}
+
 /// Acerto do campo com folga à esquerda: o vão entre o
 /// rótulo ("Nome:") e o começo da linha também abre
 /// preencher — clicar na frente dos dois-pontos é o gesto
@@ -120,6 +145,7 @@ pub(super) fn selecionar_alvo(
         .rev()
         .find(|(_, o)| {
             o.pagina == pagina
+                && !original_ja_mexida(&a, o)
                 && o.area
                     .deslocado(0.0, deslocamento_em(&a, pagina, o.area.y))
                     .contem(x, y)
@@ -179,6 +205,13 @@ pub(super) fn clicar_folha(app: &Compartilhado, widgets: &Tela, x_tela: f64, y_t
     }
     let mut a = app.borrow_mut();
     if a.documento.is_none() {
+        return;
+    }
+    // Cortando, clique na folha não cancela nem desseleciona:
+    // sair do corte é Confirmar/Cancelar (ou Enter/Esc). Sem
+    // isso, pegar a alça na borda caía fora da área e o corte
+    // sumia da lateral.
+    if a.cortando.is_some() {
         return;
     }
     let (pagina, x, y) = para_pdf(&a, x_tela, y_tela);
@@ -251,8 +284,10 @@ pub(super) fn clicar_folha(app: &Compartilhado, widgets: &Tela, x_tela: f64, y_t
         .imagens_originais
         .iter()
         .enumerate()
+        .rev()
         .find(|(_, original)| {
             original.pagina == pagina
+                && !original_ja_mexida(&a, original)
                 && original
                     .area
                     .deslocado(0.0, deslocamento_em(&a, pagina, original.area.y))
@@ -506,9 +541,15 @@ pub(super) fn atualizar_hover(app: &Compartilhado, widgets: &Tela, x_tela: f64, 
         })
         .map(|(i, _)| (2u8, i));
     let novo = caixinha.or(campo).or(paragrafo);
-    if novo != a.hover {
-        a.hover = novo;
-        drop(a);
+    // Fora da alça/imagem (e da linha de margem): cursor normal.
+    // Sem isto a seta dupla ficava grudada ao sair da imagem.
+    // Durante arrasto ativo nem chega aqui (retorno no topo),
+    // então redimensionar mantém a seta até soltar.
+    let mudou = novo != a.hover;
+    a.hover = novo;
+    drop(a);
+    widgets.area.set_cursor_from_name(None);
+    if mudou {
         widgets.area.queue_draw();
     }
 }

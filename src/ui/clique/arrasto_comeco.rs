@@ -133,6 +133,7 @@ pub(in super::super) fn itens_no_retangulo(
         .enumerate()
         .filter(|(_, original)| {
             original.pagina == pagina
+                && !super::original_ja_mexida(a, original)
                 && original
                     .area
                     .deslocado(0.0, deslocamento_em(a, pagina, original.area.y))
@@ -249,6 +250,7 @@ pub(in super::super) fn comecar_arrasto(
             .rev()
             .find(|(_, original)| {
                 original.pagina == pagina
+                    && !super::original_ja_mexida(&a, original)
                     && original
                         .area
                         .deslocado(0.0, deslocamento_em(&a, pagina, original.area.y))

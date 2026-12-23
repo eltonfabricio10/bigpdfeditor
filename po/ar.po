@@ -626,6 +626,9 @@ msgstr "بدون اسم في المستند"
 
 
 #. campo: cortar_imagem
+msgid "Crop"
+msgstr "قص"
+
 msgid "Crop image"
 msgstr "قص الصورة"
 
@@ -791,9 +794,6 @@ msgstr "نقل (سحب)"
 
 msgid "Delete edited text"
 msgstr "حذف النص المعدّل"
-
-msgid "Size in cm"
-msgstr "الحجم بالسنتيمتر"
 
 msgid "Copy"
 msgstr "نسخ"

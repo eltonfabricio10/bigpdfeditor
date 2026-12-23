@@ -626,6 +626,9 @@ msgstr ""
 
 
 #. campo: cortar_imagem
+msgid "Crop"
+msgstr ""
+
 msgid "Crop image"
 msgstr ""
 
@@ -790,9 +793,6 @@ msgid "Move (drag)"
 msgstr ""
 
 msgid "Delete edited text"
-msgstr ""
-
-msgid "Size in cm"
 msgstr ""
 
 msgid "Copy"
