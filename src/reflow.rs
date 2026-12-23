@@ -190,9 +190,11 @@ pub fn largura_bloco(bloco: &Bloco) -> f64 {
     // folga tem que vencer esses 2%, senão frase longa
     // joga a última palavra pra baixo ao clicar/mover.
     let folga = |conteudo: f64| conteudo / 0.98 + 2.0;
-    if !bloco.texto.contains('\n') && bloco.area.altura <= bloco.formato.tamanho * 1.8 {
-        // Linha única acompanha o conteúdo: mover não
-        // requebra nem corta; só alça estreitando muda.
+    if linha_unica_inalterada(bloco) {
+        // Linha única inalterada acompanha o conteúdo: clicar/
+        // mover não requebra nem corta. Texto editado quebra
+        // na largura da área e empurra o resto (parágrafo que
+        // cresce não vira linha única gigante fora da folha).
         return atual.max(folga(largura_texto(&bloco.texto, &bloco.formato)));
     }
     if bloco.largura_extra == 0.0
@@ -231,8 +233,19 @@ pub fn largura_bloco(bloco: &Bloco) -> f64 {
 /// que o conteúdo — linha única pede o texto inteiro;
 /// parágrafo pede a palavra mais longa (quebrar no meio da
 /// palavra espreme/corta). Recuo da primeira linha soma.
+/// Linha única como veio do documento (célula/rótulo/frase):
+/// sem Enter, altura de uma linha e texto/formato inalterados.
+/// Editou, é parágrafo: quebra na área e empurra o resto.
+fn linha_unica_inalterada(bloco: &Bloco) -> bool {
+    !bloco.texto.contains('\n')
+        && bloco.area.altura <= bloco.formato.tamanho * 1.8
+        && bloco.texto == bloco.texto_original
+        && bloco.formato == bloco.formato_original
+        && bloco.largura_extra == 0.0
+}
+
 pub fn largura_minima_bloco(bloco: &Bloco) -> f64 {
-    if !bloco.texto.contains('\n') && bloco.area.altura <= bloco.formato.tamanho * 1.8 {
+    if linha_unica_inalterada(bloco) {
         return (largura_texto(&bloco.texto, &bloco.formato) + 2.0).max(20.0);
     }
     let maior_palavra = bloco

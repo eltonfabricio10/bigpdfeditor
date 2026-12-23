@@ -367,4 +367,18 @@ fn clicar_mover_nao_requebra_frase_nem_paragrafo() {
         "parágrafo sem quebras virou linha única ou requebrou"
     );
     assert!(reflow::largura_bloco(&sem_quebras) < 500.0);
+    // Parágrafo editado pra crescer (área de uma linha, texto
+    // novo bem mais longo): quebra na largura da área e
+    // empurra o resto — não vira linha única gigante.
+    let mut editado = bloco("Paragrafo curto.", 483.0, 14.0);
+    editado.texto = "Paragrafo bem mais longo que o original, com texto suficiente \
+                     pra quebrar em varias linhas dentro da margem da folha, \
+                     empurrando o que vem abaixo dele para baixo na copia."
+        .into();
+    assert_eq!(reflow::largura_bloco(&editado), 483.0);
+    assert!(
+        reflow::quebrar_paragrafo(&editado.texto, reflow::largura_bloco(&editado), &formato).len()
+            > 1,
+        "parágrafo editado não quebrou"
+    );
 }
