@@ -99,8 +99,8 @@ msgid "Go to page"
 msgstr "Перейти к странице"
 
 #. campo: pagina_de
-msgid "/ {total}"
-msgstr "/ {total}"
+msgid "of {total}"
+msgstr "из {total}"
 
 #. campo: usar_valor
 msgid "Use: {valor}"
@@ -815,9 +815,9 @@ msgstr "Файл"
 msgid "Edit"
 msgstr "Правка"
 
-#. campo: menu_ver
-msgid "View"
-msgstr "Вид"
+#. campo: menu_exibir
+msgid "Display"
+msgstr "Отображение"
 
 #. campo: desfazer
 msgid "Undo"
@@ -842,3 +842,15 @@ msgstr "Боковая панель справа"
 #. campo: fonte_equivalente_aviso
 msgid "The original font does not have {letras}; that part came out in an equivalent font."
 msgstr "В исходном шрифте нет {letras}; эта часть вышла эквивалентным шрифтом."
+
+#. campo: menu_sobre
+msgid "About"
+msgstr "О программе"
+
+#. campo: mostrar_barra_classica
+msgid "Show classic menu bar"
+msgstr "Показывать классическую строку меню"
+
+#. campo: sair
+msgid "Quit"
+msgstr "Выйти"

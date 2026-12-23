@@ -223,6 +223,7 @@ fn editar_empurra_e_estoura_pra_pagina_nova() {
         trechos: Vec::new(),
         trechos_originais: Vec::new(),
         deslocamento: (0.0, 0.0),
+        largura_extra: 0.0,
     });
     estado.blocos.push(Bloco {
         pagina: 0,
@@ -236,6 +237,7 @@ fn editar_empurra_e_estoura_pra_pagina_nova() {
         trechos: Vec::new(),
         trechos_originais: Vec::new(),
         deslocamento: (0.0, 0.0),
+        largura_extra: 0.0,
     });
 
     let relatorio = pdf_copia::salvar_copia(&original, &copia, &estado).unwrap();

@@ -13,6 +13,15 @@ pub enum Tema {
     Escuro,
 }
 
+/// Lateral é apoio: abre sensata (~260px) mesmo com config
+/// antiga envenenada larga; arrastar pode alargar na sessão
+/// e lembrar até o teto de arrasto, mas reabrir nunca passa
+/// do teto de abertura.
+pub const PAINEL_PADRAO: i32 = 260;
+pub const PAINEL_MINIMO: i32 = 180;
+pub const PAINEL_TETO_ABERTURA: i32 = 280;
+pub const PAINEL_TETO_ARRASTO: i32 = 420;
+
 #[derive(Clone, Debug, Default)]
 pub struct Config {
     pub nome: String,
@@ -34,6 +43,8 @@ pub struct Config {
     /// Lateral à esquerda (padrão: direita) e ocultada por ele.
     pub painel_esquerda: bool,
     pub painel_oculto: bool,
+    /// Barra de menu clássica no topo em vez do botão menu.
+    pub barra_classica: bool,
     pub tema: Tema,
 }
 
@@ -62,6 +73,17 @@ impl Config {
             .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))
             .unwrap_or_else(|| PathBuf::from(".config"));
         base.join("bigpdfeditor").join("config.txt")
+    }
+
+    /// Largura com que a lateral abre: padrão sensato e teto
+    /// de abertura, sem depender de config velha larga.
+    pub fn painel_abertura(&self) -> i32 {
+        if self.painel_largura > 0 {
+            self.painel_largura
+                .clamp(PAINEL_MINIMO, PAINEL_TETO_ABERTURA)
+        } else {
+            PAINEL_PADRAO
+        }
     }
 
     pub fn carregar() -> Config {
@@ -133,9 +155,12 @@ impl Config {
                 "janela_largura" => c.janela_largura = geometria_saneada(&valor, 640, 7680),
                 "janela_altura" => c.janela_altura = geometria_saneada(&valor, 480, 4320),
                 "janela_maximizada" => c.janela_maximizada = valor == "sim",
-                "painel_largura" => c.painel_largura = geometria_saneada(&valor, 180, 360),
+                "painel_largura" => {
+                    c.painel_largura = geometria_saneada(&valor, PAINEL_MINIMO, PAINEL_TETO_ARRASTO)
+                }
                 "painel_esquerda" => c.painel_esquerda = valor == "sim",
                 "painel_oculto" => c.painel_oculto = valor == "sim",
+                "barra_classica" => c.barra_classica = valor == "sim",
                 "tema" => {
                     c.tema = match valor.as_str() {
                         "claro" => Tema::Claro,
@@ -165,7 +190,7 @@ impl Config {
              nome={}\nendereco={}\ntelefone={}\ncidade={}\nassinatura={}\n\
              cor={}\nnegrito={}\nitalico={}\nsublinhado={}\nalinhamento={}\n\
              formato_data={}\npasta_copia={}\nidioma={}\n\
-             janela_largura={}\njanela_altura={}\njanela_maximizada={}\npainel_largura={}\npainel_esquerda={}\npainel_oculto={}\ntema={}\n",
+             janela_largura={}\njanela_altura={}\njanela_maximizada={}\npainel_largura={}\npainel_esquerda={}\npainel_oculto={}\nbarra_classica={}\ntema={}\n",
             escapar(&self.nome),
             escapar(&self.endereco),
             escapar(&self.telefone),
@@ -201,6 +226,7 @@ impl Config {
             self.painel_largura,
             if self.painel_esquerda { "sim" } else { "nao" },
             if self.painel_oculto { "sim" } else { "nao" },
+            if self.barra_classica { "sim" } else { "nao" },
             match self.tema {
                 Tema::Automatico => "auto",
                 Tema::Claro => "claro",

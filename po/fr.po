@@ -99,8 +99,8 @@ msgid "Go to page"
 msgstr "Aller à la page"
 
 #. campo: pagina_de
-msgid "/ {total}"
-msgstr "/ {total}"
+msgid "of {total}"
+msgstr "sur {total}"
 
 #. campo: usar_valor
 msgid "Use: {valor}"
@@ -815,8 +815,8 @@ msgstr "Fichier"
 msgid "Edit"
 msgstr "Édition"
 
-#. campo: menu_ver
-msgid "View"
+#. campo: menu_exibir
+msgid "Display"
 msgstr "Affichage"
 
 #. campo: desfazer
@@ -842,3 +842,15 @@ msgstr "Panneau latéral à droite"
 #. campo: fonte_equivalente_aviso
 msgid "The original font does not have {letras}; that part came out in an equivalent font."
 msgstr "La police d'origine n'a pas {letras} ; cette partie est sortie dans une police équivalente."
+
+#. campo: menu_sobre
+msgid "About"
+msgstr "À propos"
+
+#. campo: mostrar_barra_classica
+msgid "Show classic menu bar"
+msgstr "Afficher la barre de menus classique"
+
+#. campo: sair
+msgid "Quit"
+msgstr "Quitter"

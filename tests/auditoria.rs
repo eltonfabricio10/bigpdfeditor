@@ -298,6 +298,7 @@ fn fluxo_ilegivell_nao_apaga_pagina_ao_editar() {
         trechos: Vec::new(),
         trechos_originais: Vec::new(),
         deslocamento: (0.0, 0.0),
+        largura_extra: 0.0,
     });
     let copia = pasta.join("copia.pdf");
     assert!(pdf_copia::salvar_copia(&original, &copia, &estado).is_err());
@@ -359,6 +360,7 @@ fn corrigir_letra_sem_mudar_linhas_nao_empurra_resto() {
         trechos: Vec::new(),
         trechos_originais: Vec::new(),
         deslocamento: (0.0, 0.0),
+        largura_extra: 0.0,
     });
     let copia = pasta.join("copia.pdf");
     pdf_copia::salvar_copia(&original, &copia, &estado).unwrap();

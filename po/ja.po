@@ -99,8 +99,8 @@ msgid "Go to page"
 msgstr "ページへ移動"
 
 #. campo: pagina_de
-msgid "/ {total}"
-msgstr "/ {total}"
+msgid "of {total}"
+msgstr "全 {total} ページ"
 
 #. campo: usar_valor
 msgid "Use: {valor}"
@@ -815,8 +815,8 @@ msgstr "ファイル"
 msgid "Edit"
 msgstr "編集"
 
-#. campo: menu_ver
-msgid "View"
+#. campo: menu_exibir
+msgid "Display"
 msgstr "表示"
 
 #. campo: desfazer
@@ -842,3 +842,15 @@ msgstr "サイドパネルを右に"
 #. campo: fonte_equivalente_aviso
 msgid "The original font does not have {letras}; that part came out in an equivalent font."
 msgstr "元のフォントに {letras} がないため、その部分は同等のフォントで出力されました。"
+
+#. campo: menu_sobre
+msgid "About"
+msgstr "について"
+
+#. campo: mostrar_barra_classica
+msgid "Show classic menu bar"
+msgstr "クラシックメニューバーを表示"
+
+#. campo: sair
+msgid "Quit"
+msgstr "終了"

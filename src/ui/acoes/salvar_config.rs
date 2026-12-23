@@ -432,7 +432,7 @@ pub(in super::super) fn abrir_configuracoes(app: &Compartilhado, widgets: &Tela)
     linha.set(linha.get() + 1);
 
     // Pasta das cópias: por padrão, mesma do original (vazio).
-    // Desmarcar abre o seletor na hora pra procurar outra.
+    // Desmarcar só libera o seletor; abrir é no botão.
     let linha_pasta = linha.get();
     let pasta_copia = campo_texto(textos.pasta_copias, &config.pasta_copia);
     let mesma_pasta = gtk4::CheckButton::with_label(textos.mesma_pasta_original);
@@ -490,11 +490,12 @@ pub(in super::super) fn abrir_configuracoes(app: &Compartilhado, widgets: &Tela)
         });
         let abrir2 = abrir_seletor.clone();
         escolher_pasta.connect_clicked(move |_| abrir2());
+        // Desmarcar NÃO abre diálogo (decisão do Elton):
+        // primeiro desativa, depois clica no seletor quando
+        // quiser. Cancelar o seletor sem pasta volta pra
+        // mesma do original (callback acima).
         mesma_pasta.connect_toggled(move |caixa| {
             aplicar_mesma(caixa.is_active());
-            if !caixa.is_active() {
-                abrir_seletor();
-            }
         });
     }
 
@@ -552,6 +553,12 @@ pub(in super::super) fn abrir_configuracoes(app: &Compartilhado, widgets: &Tela)
         });
     }
 
+    // Barra de menu clássica no topo, no lugar do botão menu.
+    let barra_classica = gtk4::CheckButton::with_label(textos.mostrar_barra_classica);
+    barra_classica.set_active(config.barra_classica);
+    grade.attach(&barra_classica, 0, linha.get(), 2, 1);
+    linha.set(linha.get() + 1);
+
     let salvar = gtk4::Button::with_label(textos.salvar_configuracoes);
     salvar.add_css_class("suggested-action");
     grade.attach(&salvar, 0, linha.get(), 2, 1);
@@ -599,6 +606,7 @@ pub(in super::super) fn abrir_configuracoes(app: &Compartilhado, widgets: &Tela)
             n => TODOS.get((n - 1) as usize).copied(),
         };
         a.config.painel_esquerda = escolha_lateral.selected() == 1;
+        a.config.barra_classica = barra_classica.is_active();
         a.idioma = a.config.idioma_em_uso();
         let resultado = a.config.salvar();
         let textos = a.textos();

@@ -229,6 +229,7 @@ pub(in super::super) fn atualizar(app: &Compartilhado, widgets: &Tela) {
                     bigpdfeditor::config::Tema::Claro => 1,
                     bigpdfeditor::config::Tema::Escuro => 2,
                 },
+                a.config.barra_classica,
             ),
         )
     };
@@ -282,7 +283,7 @@ pub(in super::super) fn atualizar(app: &Compartilhado, widgets: &Tela) {
     // visível — nada some nem finge que faz.
     for (nome, acao) in widgets.acoes_menu.borrow().iter() {
         let ligado = match nome.as_str() {
-            "abrir" | "configuracoes" | "sobre" | "tema" | "lateral-lado" => true,
+            "abrir" | "configuracoes" | "sobre" | "tema" | "lateral-lado" | "sair" => true,
             "salvar" => tem_doc && !salvando,
             "desfazer" => pode_desfazer,
             "refazer" => pode_refazer,
@@ -309,12 +310,10 @@ pub(in super::super) fn atualizar(app: &Compartilhado, widgets: &Tela) {
             _ => {}
         }
     }
-    if widgets.menu_estado.get() != Some(estado_menu) {
-        widgets.menu_estado.set(Some(estado_menu));
-        widgets
-            .menu
-            .set_menu_model(Some(&modelo_menu(textos, estado_menu.0)));
-    }
+    // Menu remontado com habilitação/marcas do momento
+    // (montar_menus não mexe se algum menu estiver aberto).
+    widgets.menu_estado.set(Some(estado_menu));
+    montar_menus(app, widgets);
     // Painel lateral só com documento; sem documento, tela
     // vazia limpa. Seção e valores sempre do que está
     // selecionado.

@@ -35,11 +35,14 @@ pub(in super::super) fn ligar(app: &Compartilhado, widgets: &Tela, botoes: Botoe
     // em `atualizar`, via `widgets.acoes_menu`.
     {
         let grupo = gtk4::gio::SimpleActionGroup::new();
-        let acoes: [(&str, AcaoJanela); 20] = [
+        let acoes: [(&str, AcaoJanela); 21] = [
             ("abrir", escolher_abrir),
             ("configuracoes", abrir_configuracoes),
             ("sobre", mostrar_sobre),
             ("fechar", fechar_documento),
+            // Sair fecha a janela: o aviso de edição não salva
+            // do close-request vale igual.
+            ("sair", |_, widgets| widgets.janela.close()),
             ("lateral", alternar_lateral),
             ("desfazer", desfazer),
             ("refazer", refazer),
@@ -179,9 +182,9 @@ pub(in super::super) fn ligar(app: &Compartilhado, widgets: &Tela, botoes: Botoe
         let widgets2 = widgets.clone();
         let clique = gtk4::GestureClick::new();
         clique.set_button(1);
-        clique.connect_pressed(move |_, _, x, y| {
+        clique.connect_pressed(move |_, n_press, x, y| {
             let (ox, oy) = origem_visual(&app, &widgets2);
-            clicar_folha(&app, &widgets2, x - ox, y - oy);
+            clicar_folha(&app, &widgets2, x - ox, y - oy, n_press);
         });
         widgets.area.add_controller(clique);
         // Botão direito: menu de clique nomeado conforme o alvo.
@@ -543,6 +546,7 @@ pub(in super::super) fn ligar(app: &Compartilhado, widgets: &Tela, botoes: Botoe
                     gtk4::gdk::Key::z => desfazer(&app, &widgets2),
                     gtk4::gdk::Key::y => refazer(&app, &widgets2),
                     gtk4::gdk::Key::o => escolher_abrir(&app, &widgets2),
+                    gtk4::gdk::Key::q => widgets2.janela.close(),
                     gtk4::gdk::Key::s => escolher_salvar(&app, &widgets2),
                     gtk4::gdk::Key::plus | gtk4::gdk::Key::equal => {
                         mudar_zoom(&app, &widgets2, 1.25)

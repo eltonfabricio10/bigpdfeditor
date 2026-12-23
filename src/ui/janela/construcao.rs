@@ -74,6 +74,8 @@ pub fn construir(
         espaco: false,
         zoom: 1.0,
         selecao: Selecao::Nenhuma,
+        editando_bloco: false,
+        editando_campo: false,
         paginas_detectadas: HashSet::new(),
         detectando: HashSet::new(),
         imagens_originais: Vec::new(),
@@ -111,11 +113,7 @@ pub fn construir(
                 800
             },
             a.config.janela_maximizada,
-            if a.config.painel_largura > 0 {
-                a.config.painel_largura
-            } else {
-                238
-            },
+            a.config.painel_abertura(),
         )
     };
     janela.set_default_size(geo_largura, geo_altura);
@@ -139,13 +137,16 @@ pub fn construir(
     ferramentas.set_margin_end(6);
     ferramentas.set_margin_top(2);
     ferramentas.set_margin_bottom(2);
+    let barra_classica = gtk4::Box::new(gtk4::Orientation::Horizontal, 2);
+    barra_classica.set_margin_start(6);
+    barra_classica.set_visible(app.borrow().config.barra_classica);
     let menu = gtk4::MenuButton::new();
+    // Igual aos outros botões da barra: sem fundo parado,
+    // fundo só no hover/clique/aberto.
+    menu.add_css_class("flat");
+    menu.set_visible(!app.borrow().config.barra_classica);
     menu.set_icon_name("open-menu-symbolic");
     menu.set_tooltip_text(Some(textos.menu));
-    menu.set_menu_model(Some(&modelo_menu(
-        textos,
-        app.borrow().config.painel_oculto,
-    )));
     let abrir = icones::botao("folder-open", textos.abrir_pdf_dica);
     let salvar = icones::botao("device-floppy", textos.salvar_copia_dica);
     let desfazer = icones::botao("arrow-back-up", textos.desfazer_dica);
@@ -327,9 +328,9 @@ pub fn construir(
     // mínimo: geometria guardada de janela maior (maximizada)
     // com painel largo deixava a folha com 65px, overlay
     // medido abaixo do mínimo (warning) e clique sem alvo.
-    // Lateral é apoio, não metade da janela: teto de 360px
-    // mesmo com geometria guardada larga.
-    let geo_painel = geo_painel.clamp(180, 360.min((geo_largura - 320).max(180)));
+    // Lateral é apoio: abertura no máximo 280px, mesmo com
+    // config antiga envenenada larga (360 se regravava).
+    let geo_painel = geo_painel.clamp(180, 280.min((geo_largura - 320).max(180)));
     if geo_esquerda {
         meio.set_start_child(Some(&painel));
         meio.set_end_child(Some(&sobreposicao));
@@ -357,6 +358,7 @@ pub fn construir(
 
     let visao = libadwaita::ToolbarView::new();
     visao.add_top_bar(&cabecalho);
+    visao.add_top_bar(&barra_classica);
     visao.add_top_bar(&ferramentas);
     visao.set_content(Some(&conteudo));
     janela.set_content(Some(&visao));
@@ -381,6 +383,7 @@ pub fn construir(
         rotulo_zoom,
         zoom_mais: zoom_mais.clone(),
         menu,
+        barra_classica: barra_classica.clone(),
         acao_salvar,
         acao_fechar,
         acoes_menu: RefCell::new(Vec::new()),
@@ -440,14 +443,17 @@ pub fn construir(
     // resto todo pra lateral (painel até o meio). Com a
     // janela já no tamanho real, recoloca a divisória na
     // largura guardada do painel, clampada.
-    {
+    // Maximizar pode chegar depois do primeiro idle
+    // (configure do compositor): recoloca algumas vezes no
+    // arranque, só encolhendo se passar do teto de abertura.
+    for atraso in [0u64, 300, 900] {
         let widgets2 = widgets.clone();
-        gtk4::glib::idle_add_local_once(move || {
+        gtk4::glib::timeout_add_local_once(std::time::Duration::from_millis(atraso), move || {
             let total = widgets2.divisoria.width();
-            if total < 640 {
+            if total < 640 || widgets2.painel.width() <= 280 {
                 return;
             }
-            let painel = geo_painel.clamp(180, 360.min((total - 320).max(180)));
+            let painel = geo_painel.clamp(180, 280.min((total - 320).max(180)));
             let painel_inicio = widgets2
                 .divisoria
                 .start_child()
@@ -540,10 +546,6 @@ pub(in super::super) fn retraduzir(app: &Compartilhado, widgets: &Tela) {
         .set_tooltip_text(Some(textos.aumentar_zoom));
     widgets.rotulo_zoom.set_tooltip_text(Some(textos.zoom));
     widgets.menu.set_tooltip_text(Some(textos.menu));
-    widgets.menu.set_menu_model(Some(&modelo_menu(
-        textos,
-        app.borrow().config.painel_oculto,
-    )));
     widgets.menu_estado.set(None);
     widgets
         .botao_data
@@ -652,7 +654,15 @@ pub(in super::super) fn instalar_css() {
          border-radius: 3px; } \
          .bloco-folha text { background: transparent; } \
          .fundo-folha, .fundo-folha viewport { background: #8c8f93; } \
-         .tela-vazia { background-color: @window_bg_color; color: @window_fg_color; }",
+         .tela-vazia { background-color: @window_bg_color; color: @window_fg_color; } \
+         .menu-itens button { border-radius: 8px; padding: 6px 10px; } \
+         .menu-itens button:hover { background-color: alpha(@accent_bg_color, 0.28); } \
+         popover.menu button { border-radius: 8px; padding: 6px 10px; } \
+         popover.menu button:hover { background-color: alpha(@accent_bg_color, 0.28); \
+           color: @window_fg_color; } \
+         popover.menu button:active { background-color: alpha(@accent_bg_color, 0.45); } \
+         menubar > item:hover { background-color: alpha(@accent_bg_color, 0.28); \
+           border-radius: 8px; }",
     );
         if let Some(tela) = gtk4::gdk::Display::default() {
             gtk4::style_context_add_provider_for_display(

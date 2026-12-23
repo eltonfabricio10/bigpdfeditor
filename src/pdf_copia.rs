@@ -596,7 +596,7 @@ pub fn salvar_copia_opcoes(
             let fonte = fontes.para_bloco(&mut doc, &recursos, recurso_original.as_deref(), bloco);
             let linhas = reflow::quebrar_paragrafo_medido(
                 &bloco.texto,
-                bloco.area.largura,
+                reflow::largura_bloco(bloco),
                 &bloco.formato,
                 &|t| fonte.largura(t, &bloco.formato),
             );
@@ -666,7 +666,7 @@ pub fn salvar_copia_opcoes(
                     bloco
                         .formato
                         .recuo_primeira_linha
-                        .clamp(0.0, (bloco.area.largura * 0.8).max(0.0))
+                        .clamp(0.0, (bloco.largura_atual() * 0.8).max(0.0))
                 } else {
                     0.0
                 };
@@ -684,10 +684,10 @@ pub fn salvar_copia_opcoes(
                     .sum();
                 let dx = match bloco.formato.alinhamento {
                     crate::modelo::Alinhamento::Centro => {
-                        ((bloco.area.largura - recuo - largura_total) / 2.0).max(0.0)
+                        ((bloco.largura_atual() - recuo - largura_total) / 2.0).max(0.0)
                     }
                     crate::modelo::Alinhamento::Direita => {
-                        (bloco.area.largura - recuo - largura_total).max(0.0)
+                        (bloco.largura_atual() - recuo - largura_total).max(0.0)
                     }
                     _ => 0.0,
                 };
@@ -704,7 +704,7 @@ pub fn salvar_copia_opcoes(
                     let desenho = LinhaDesenho {
                         x: bloco.area.x + bloco.deslocamento.0 + recuo + dx + desloc_x,
                         y_topo: y_destino,
-                        largura: bloco.area.largura - recuo - dx - desloc_x,
+                        largura: bloco.largura_atual() - recuo - dx - desloc_x,
                         linha: texto,
                         formato: &formato_desenho,
                         fonte: fonte_segmento,
@@ -962,8 +962,8 @@ pub fn salvar_copia_opcoes(
                 &|t: &mut Tela, y_destino: f64| {
                     let a = Retangulo::new(area.x, y_destino, area.largura, area.altura);
                     let cor = crate::modelo::Cor::AZUL_CANETA;
-                    let folga = (a.largura.min(a.altura) * 0.16).max(0.6);
-                    let espessura = (a.largura.min(a.altura) * 0.14).clamp(1.0, 2.2);
+                    let folga = (a.largura.min(a.altura) * 0.05).clamp(0.3, 1.0);
+                    let espessura = (a.largura.min(a.altura) * 0.2).clamp(1.4, 3.0);
                     t.linha(
                         a.x + folga,
                         a.y + folga,

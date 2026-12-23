@@ -253,14 +253,24 @@ pub struct Bloco {
     /// Deslocamento do alinhamento na folha (dx, dy): a área
     /// original fica pra remover o texto de onde ele estava.
     pub deslocamento: (f64, f64),
+    /// Esticar/diminuir a largura pelas alças laterais:
+    /// positivo alarga, negativo estreita; o texto requebra
+    /// dentro e a altura acompanha. A área original fica
+    /// pra cobertura/remoção do texto de onde ele estava.
+    pub largura_extra: f64,
 }
 
 impl Bloco {
+    pub fn largura_atual(&self) -> f64 {
+        (self.area.largura + self.largura_extra).max(20.0)
+    }
+
     pub fn foi_editado(&self) -> bool {
         self.texto != self.texto_original
             || self.formato != self.formato_original
             || self.trechos != self.trechos_originais
             || self.deslocamento != (0.0, 0.0)
+            || self.largura_extra != 0.0
     }
 }
 

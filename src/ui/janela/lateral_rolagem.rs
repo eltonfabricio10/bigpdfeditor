@@ -33,11 +33,7 @@ pub(in super::super) fn aplicar_lateral(app: &Compartilhado, widgets: &Tela, tem
         (
             a.config.painel_esquerda,
             a.config.painel_oculto,
-            if a.config.painel_largura > 0 {
-                a.config.painel_largura
-            } else {
-                238
-            },
+            a.config.painel_abertura(),
         )
     };
     let painel_eh_inicio = widgets
@@ -53,7 +49,7 @@ pub(in super::super) fn aplicar_lateral(app: &Compartilhado, widgets: &Tela, tem
         } else {
             largura_painel
         }
-        .clamp(180, 360.min((widgets.divisoria.width() - 320).max(180)));
+        .clamp(180, 420.min((widgets.divisoria.width() - 320).max(180)));
         widgets.divisoria.set_start_child(None::<&gtk4::Widget>);
         widgets.divisoria.set_end_child(None::<&gtk4::Widget>);
         if esquerda {
@@ -119,11 +115,14 @@ pub(in super::super) fn guardar_geometria(app: &Compartilhado, widgets: &Tela) {
         a.config.janela_altura = altura;
     }
     a.config.janela_maximizada = maximizada;
-    if painel >= 180 {
-        // Nunca guarda lateral exagerada (metade da janela):
-        // o que ele arrastou vale até o teto sensato.
-        a.config.painel_largura = painel.min(360);
-    }
+    // Nunca guarda lateral exagerada: arrastar alarga na
+    // sessão, mas o guardado fica no teto de abertura —
+    // config antiga larga não se perpetua regravando.
+    a.config.painel_largura = if painel >= 180 {
+        painel.min(280)
+    } else {
+        a.config.painel_abertura()
+    };
     let _ = a.config.salvar();
 }
 

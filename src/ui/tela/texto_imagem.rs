@@ -104,7 +104,8 @@ pub(in super::super) fn desenhar_texto_bloco(
     {
         formato_medida.nome_fonte = Some(nome.to_string());
     }
-    let linhas = reflow::quebrar_paragrafo(&bloco.texto, bloco.area.largura, &formato_medida);
+    let linhas =
+        reflow::quebrar_paragrafo(&bloco.texto, reflow::largura_bloco(bloco), &formato_medida);
     let total = linhas.len();
     for (i, linha) in linhas.iter().enumerate() {
         let y =
@@ -119,7 +120,7 @@ pub(in super::super) fn desenhar_texto_bloco(
             bloco
                 .formato
                 .recuo_primeira_linha
-                .clamp(0.0, (bloco.area.largura * 0.8).max(0.0))
+                .clamp(0.0, (bloco.largura_atual() * 0.8).max(0.0))
         } else {
             0.0
         };
@@ -131,8 +132,8 @@ pub(in super::super) fn desenhar_texto_bloco(
             .map(|(texto, formato, _)| reflow::largura_texto(texto, formato))
             .sum();
         let dx = match bloco.formato.alinhamento {
-            Alinhamento::Centro => ((bloco.area.largura - recuo - largura_total) / 2.0).max(0.0),
-            Alinhamento::Direita => (bloco.area.largura - recuo - largura_total).max(0.0),
+            Alinhamento::Centro => ((bloco.largura_atual() - recuo - largura_total) / 2.0).max(0.0),
+            Alinhamento::Direita => (bloco.largura_atual() - recuo - largura_total).max(0.0),
             _ => 0.0,
         };
         let mut desloc_x = 0.0;
@@ -143,7 +144,7 @@ pub(in super::super) fn desenhar_texto_bloco(
                 contexto,
                 bloco.area.x + bloco.deslocamento.0 + recuo + dx + desloc_x,
                 y,
-                bloco.area.largura - recuo - dx - desloc_x,
+                bloco.largura_atual() - recuo - dx - desloc_x,
                 texto,
                 &formato_desenho,
                 i + 1 == total,
@@ -309,6 +310,7 @@ mod tests {
             trechos: Vec::new(),
             trechos_originais: Vec::new(),
             deslocamento: (0.0, 0.0),
+            largura_extra: 0.0,
         }
     }
 

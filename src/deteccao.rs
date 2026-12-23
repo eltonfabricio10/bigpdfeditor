@@ -411,7 +411,12 @@ fn eh_caixinha(texto: &str) -> Option<(&str, bool, &str, (usize, usize))> {
 
 /// Área do X dentro do vão da marca, calibrada pela largura
 /// real da linha (métrica da fonte do documento, não chute).
-fn area_caixinha_texto(linha: &LinhaTexto, prefixo: &str, vao: (usize, usize)) -> Retangulo {
+fn area_caixinha_texto(
+    linha: &LinhaTexto,
+    antes: &str,
+    prefixo: &str,
+    vao: (usize, usize),
+) -> Retangulo {
     let formato = Formatacao {
         tamanho: linha.tamanho,
         ..Formatacao::default()
@@ -424,8 +429,9 @@ fn area_caixinha_texto(linha: &LinhaTexto, prefixo: &str, vao: (usize, usize)) -
         1.0
     };
     let chars: Vec<char> = prefixo.chars().collect();
-    let antes: String = chars.iter().take(vao.0).collect();
-    let dentro: String = chars.iter().take(vao.1).collect();
+    let base = antes.to_string();
+    let antes: String = format!("{base}{}", chars.iter().take(vao.0).collect::<String>());
+    let dentro: String = format!("{base}{}", chars.iter().take(vao.1).collect::<String>());
     let x0 = linha.area.x + crate::reflow::largura_texto(&antes, &formato) * escala;
     let x1 = linha.area.x + crate::reflow::largura_texto(&dentro, &formato) * escala;
     // Sem espaço ("()"): vão virtual do tamanho de um espaço.
@@ -436,13 +442,165 @@ fn area_caixinha_texto(linha: &LinhaTexto, prefixo: &str, vao: (usize, usize)) -
     } else {
         (x0, x1)
     };
-    let lado = (x1 - x0).min(linha.tamanho * 0.75).max(4.0);
+    // X bem visível preenchendo o vão (Elton: estava
+    // minúsculo): altura quase a da letra e largura generosa
+    // centrada no vão — o respiro lateral dos parênteses/
+    // colchetes absorve sem o X estourar pra cima deles.
+    // Largura presa ao vão interno (espaço + respiro dos
+    // parênteses/colchetes): mais larga que isso o X monta
+    // em cima da marca. Altura quase a da letra.
+    let largura = (x1 - x0 + linha.tamanho * 0.2).clamp(linha.tamanho * 0.42, linha.tamanho * 0.72);
+    let altura = linha.tamanho * 0.84;
+    // Centrado na altura da letra, não na caixa da linha:
+    // centrar na caixa jogava o X pro canto inferior do vão
+    // (foto do Elton).
     Retangulo::new(
-        (x0 + x1) / 2.0 - lado / 2.0,
-        linha.area.y + ((linha.area.altura - lado) / 2.0).max(0.0),
-        lado,
-        lado,
+        (x0 + x1) / 2.0 - largura / 2.0,
+        linha.area.y + linha.tamanho * 0.5 - altura / 2.0,
+        largura,
+        altura,
     )
+}
+
+/// Todas as caixinhas de uma linha, em qualquer posição:
+/// "( ) Sim ( ) Não", "Aceita? ( ) Sim", "Sim ( )". Antes só
+/// a do começo da linha era detectada e as outras não
+/// marcavam. Devolve (rótulo, marcada, área do vão).
+fn caixinhas_na_linha(linha: &LinhaTexto) -> Vec<(String, bool, Retangulo)> {
+    let texto = linha.texto.trim();
+    // Deslocamento do trim inicial dentro da área da linha é
+    // desprezível (espaços); a calibração pela largura total
+    // em area_caixinha_texto absorve.
+    let mut achadas: Vec<(usize, usize, bool, (usize, usize))> = Vec::new();
+    let bytes = texto.as_bytes();
+    let mut i = 0;
+    while i < texto.len() {
+        let resto = &texto[i..];
+        let mut c = resto.chars();
+        let Some(ch) = c.next() else { break };
+        let antes_ok = i == 0 || bytes[i - 1] == b' ';
+        if antes_ok && ['☐', '□', '▢', '○', '☑', '☒', '☓'].contains(&ch) {
+            let marcada = ['☑', '☒', '☓'].contains(&ch);
+            achadas.push((i, i + ch.len_utf8(), marcada, (0, 1)));
+            i += ch.len_utf8();
+            continue;
+        }
+        if antes_ok && (ch == '(' || ch == '[') {
+            let fecha = if ch == '(' { ')' } else { ']' };
+            let dentro = &resto[ch.len_utf8()..];
+            let espacos = dentro.len() - dentro.trim_start_matches(' ').len();
+            let (conteudo, marcada) = if espacos > 0 && espacos <= 6 {
+                (espacos, false)
+            } else if dentro.starts_with(['x', 'X']) {
+                (1, true)
+            } else {
+                (0, false)
+            };
+            if dentro[conteudo..].starts_with(fecha) {
+                let fim = i + ch.len_utf8() + conteudo + fecha.len_utf8();
+                achadas.push((i, fim, marcada, (1, 1 + conteudo.max(1))));
+                i = fim;
+                continue;
+            }
+        }
+        i += ch.len_utf8();
+    }
+    achadas
+        .iter()
+        .enumerate()
+        .map(|(n, &(inicio, fim, marcada, vao))| {
+            let proxima = achadas.get(n + 1).map(|a| a.0).unwrap_or(texto.len());
+            let depois = texto[fim..proxima].trim().trim_end_matches([';', ',']);
+            let rotulo = if !depois.is_empty() {
+                depois.to_string()
+            } else {
+                let anterior = if n == 0 { 0 } else { achadas[n - 1].1 };
+                texto[anterior..inicio].trim().to_string()
+            };
+            (
+                if rotulo.is_empty() {
+                    "Opção".to_string()
+                } else {
+                    rotulo
+                },
+                marcada,
+                area_caixinha_texto(linha, &texto[..inicio], &texto[inicio..fim], vao),
+            )
+        })
+        .collect()
+}
+
+/// Rótulos depois de cada caixinha da linha, com a área só
+/// do rótulo: "[ ] Elétrica [ ] Hidráulica" -> dois rótulos
+/// editáveis, sem os colchetes. Clicar no rótulo abre
+/// editar; clicar na caixinha marca (prioridade dela).
+fn rotulos_caixinha(linha: &LinhaTexto) -> Vec<(String, Retangulo)> {
+    let texto = linha.texto.trim();
+    // Fins das marcas, na ordem.
+    let mut fins: Vec<(usize, usize)> = Vec::new(); // (fim da marca, início da próxima)
+    let bytes = texto.as_bytes();
+    let mut i = 0;
+    while i < texto.len() {
+        let resto = &texto[i..];
+        let Some(ch) = resto.chars().next() else {
+            break;
+        };
+        let antes_ok = i == 0 || bytes[i - 1] == b' ';
+        if antes_ok && ['☐', '□', '▢', '○', '☑', '☒', '☓'].contains(&ch) {
+            fins.push((i + ch.len_utf8(), i));
+            i += ch.len_utf8();
+            continue;
+        }
+        if antes_ok && (ch == '(' || ch == '[') {
+            let fecha = if ch == '(' { ')' } else { ']' };
+            let dentro = &resto[ch.len_utf8()..];
+            let espacos = dentro.len() - dentro.trim_start_matches(' ').len();
+            let conteudo = if espacos > 0 && espacos <= 6 {
+                espacos
+            } else if dentro.starts_with(['x', 'X']) {
+                1
+            } else {
+                0
+            };
+            if dentro[conteudo..].starts_with(fecha) {
+                let fim = i + ch.len_utf8() + conteudo + fecha.len_utf8();
+                fins.push((fim, i));
+                i = fim;
+                continue;
+            }
+        }
+        i += ch.len_utf8();
+    }
+    // Calibração igual à área da caixinha.
+    let formato = Formatacao {
+        tamanho: linha.tamanho,
+        ..Formatacao::default()
+    };
+    let medida_total = crate::reflow::largura_texto(texto, &formato);
+    let escala = if medida_total > 0.0 && linha.area.largura > 0.0 {
+        (linha.area.largura / medida_total).clamp(0.5, 2.0)
+    } else {
+        1.0
+    };
+    let x_de =
+        |prefixo: &str| linha.area.x + crate::reflow::largura_texto(prefixo, &formato) * escala;
+    let mut rotulos = Vec::new();
+    for (n, &(fim, _)) in fins.iter().enumerate() {
+        let limite = fins.get(n + 1).map(|f| f.1).unwrap_or(texto.len());
+        let bruto = &texto[fim..limite];
+        let rotulo = bruto.trim().trim_end_matches([';', ',']).trim();
+        if rotulo.is_empty() {
+            continue;
+        }
+        let inicio = fim + (bruto.len() - bruto.trim_start().len());
+        let x = x_de(&texto[..inicio]);
+        let largura = (crate::reflow::largura_texto(rotulo, &formato) * escala).max(8.0);
+        rotulos.push((
+            rotulo.to_string(),
+            Retangulo::new(x, linha.area.y, largura, linha.area.altura),
+        ));
+    }
+    rotulos
 }
 
 /// Texto que pode ser rótulo de campo: curto, poucas palavras,
@@ -517,17 +675,16 @@ pub fn campos_e_caixinhas(
         if texto.is_empty() {
             continue;
         }
-        if let Some((rotulo, marcada, prefixo, vao)) = eh_caixinha(texto) {
-            caixinhas.push(Caixinha {
-                pagina,
-                rotulo: if rotulo.is_empty() {
-                    "Opção".to_string()
-                } else {
-                    rotulo.to_string()
-                },
-                area: area_caixinha_texto(linha, prefixo, vao),
-                marcada,
-            });
+        let da_linha = caixinhas_na_linha(linha);
+        if !da_linha.is_empty() {
+            for (rotulo, marcada, area) in da_linha {
+                caixinhas.push(Caixinha {
+                    pagina,
+                    rotulo,
+                    area,
+                    marcada,
+                });
+            }
             continue;
         }
         // "Nome:" / "Endereço:" / "Telefone:" -> campo à direita do rótulo.
@@ -614,6 +771,23 @@ pub fn campos_e_caixinhas(
     ordenar_por_coluna(&mut campos, colunas.as_ref(), |c| c.area);
     ordenar_por_coluna(&mut caixinhas, colunas.as_ref(), |c| c.area);
     (campos, caixinhas)
+}
+
+/// Linha de item de lista com marcador ("- item", "• item"):
+/// cada item é uma unidade com o recuo dele. Juntar os itens
+/// num bloco só achatava o recuo pra margem do cabeçalho ao
+/// clicar pra editar — e juntava ou não conforme a largura da
+/// linha mais longa, então duas listas iguais na mesma página
+/// eram reconhecidas de jeitos diferentes.
+fn eh_item_marcador(texto: &str) -> bool {
+    let t = texto.trim_start();
+    let mut chars = t.chars();
+    match chars.next() {
+        Some('-' | '–' | '—' | '•') => {
+            matches!(chars.next(), Some(' ' | '\t' | '\u{00a0}'))
+        }
+        _ => false,
+    }
 }
 
 /// Agrupa linhas vizinhas em blocos de parágrafo: mesma coluna,
@@ -710,7 +884,13 @@ pub fn blocos(pagina: usize, linhas: &[LinhaTexto]) -> Vec<Bloco> {
                         && ultima_linha
                             .map(|l| l.area.largura < largura_estimada * 0.35)
                             .unwrap_or(false);
-                    !celula
+                    // Item de lista com marcador nunca gruda no
+                    // bloco anterior (cabeçalho ou item de cima):
+                    // abre bloco próprio, no recuo dele. A linha
+                    // de continuação do item (sem marcador) é
+                    // que junta nele.
+                    !eh_item_marcador(&linha.texto)
+                        && !celula
                         && gap >= -2.0
                         // Caixa do trecho é só a tinta (x-height):
                         // entrelinha de 1,5 corpo vira vão de
@@ -783,6 +963,7 @@ pub fn blocos(pagina: usize, linhas: &[LinhaTexto]) -> Vec<Bloco> {
                     trechos: Vec::new(),
                     trechos_originais: Vec::new(),
                     deslocamento: (0.0, 0.0),
+                    largura_extra: 0.0,
                 });
                 metas.push((linha.area.x, linha.area.x, linha.area.direita(), 1));
                 aberto = Some((resultado.len() - 1, 1));
@@ -796,8 +977,13 @@ pub fn blocos(pagina: usize, linhas: &[LinhaTexto]) -> Vec<Bloco> {
         if meta.3 > 1 && meta.0 - meta.1 > 8.0 {
             bloco.formato.recuo_primeira_linha = meta.0 - meta.1;
         }
+        // Item de lista: o recuo dele é a posição, não
+        // alinhamento — heurística de centro/direita deslocava
+        // o item ao abrir pra editar.
         let centro = (meta.1 + meta.2) / 2.0;
-        if meta.1 > largura_estimada * 0.45 {
+        if eh_item_marcador(&bloco.texto_original) {
+            bloco.formato.alinhamento = crate::modelo::Alinhamento::Esquerda;
+        } else if meta.1 > largura_estimada * 0.45 {
             bloco.formato.alinhamento = crate::modelo::Alinhamento::Direita;
         } else if (centro - largura_estimada / 2.0).abs() < largura_estimada * 0.08
             && meta.1 > largura_estimada * 0.18
@@ -805,6 +991,37 @@ pub fn blocos(pagina: usize, linhas: &[LinhaTexto]) -> Vec<Bloco> {
             bloco.formato.alinhamento = crate::modelo::Alinhamento::Centro;
         }
         bloco.formato_original = bloco.formato.clone();
+    }
+    // Linha que começa com caixinha ficou fora dos blocos
+    // (senão editar arrastava a caixinha junto), mas o rótulo
+    // depois dela é texto editável como qualquer outro:
+    // "[x] Hidráulica" — clicar em Hidráulica abre editar,
+    // clicar na caixinha marca.
+    for linha in linhas
+        .iter()
+        .filter(|l| eh_caixinha(l.texto.trim()).is_some())
+    {
+        for (rotulo, area) in rotulos_caixinha(linha) {
+            let formato = Formatacao {
+                tamanho: linha.tamanho,
+                cor: crate::modelo::Cor::PRETO,
+                ..Formatacao::default()
+            };
+            resultado.push(Bloco {
+                pagina,
+                area,
+                texto_original: rotulo.clone(),
+                texto: rotulo,
+                formato: formato.clone(),
+                formato_original: formato,
+                fonte_original: None,
+                fonte_recurso: None,
+                trechos: Vec::new(),
+                trechos_originais: Vec::new(),
+                deslocamento: (0.0, 0.0),
+                largura_extra: 0.0,
+            });
+        }
     }
     ordenar_por_coluna(&mut resultado, colunas.as_ref(), |b| b.area);
     resultado

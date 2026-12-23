@@ -312,7 +312,7 @@ pub(in super::super) fn posicionar_editores(app: &Compartilhado, widgets: &Tela)
         let a = app.borrow();
         let (ox, oy) = origem_visual(app, widgets);
         match a.selecao {
-            Selecao::Campo(i) => match a.estado.campos.get(i) {
+            Selecao::Campo(i) if a.editando_campo => match a.estado.campos.get(i) {
                 Some(campo) => {
                     let area = campo
                         .area_texto()
@@ -347,7 +347,7 @@ pub(in super::super) fn posicionar_editores(app: &Compartilhado, widgets: &Tela)
                 }
                 None => Foto::Nenhum,
             },
-            Selecao::Bloco(i) => match a.estado.blocos.get(i) {
+            Selecao::Bloco(i) if a.editando_bloco => match a.estado.blocos.get(i) {
                 Some(bloco) => {
                     // Clicar pra editar não aumenta o campo
                     // demarcado: abre do tamanho do bloco
@@ -355,7 +355,7 @@ pub(in super::super) fn posicionar_editores(app: &Compartilhado, widgets: &Tela)
                     // verdade no texto editado.
                     let altura_editor = reflow::altura_editor(
                         &bloco.texto,
-                        bloco.area.largura,
+                        bloco.largura_atual(),
                         &bloco.formato,
                         bloco.area.altura,
                         bloco.foi_editado(),
@@ -377,7 +377,7 @@ pub(in super::super) fn posicionar_editores(app: &Compartilhado, widgets: &Tela)
                         bloco.area.y - 2.0 / a.zoom
                             + bloco.deslocamento.1
                             + deslocamento_em(&a, bloco.pagina, bloco.area.y),
-                        bloco.area.largura + 2.0 / a.zoom + folga,
+                        bloco.largura_atual() + 2.0 / a.zoom + folga,
                         altura_editor,
                     );
                     Foto::Bloco {
@@ -462,6 +462,10 @@ pub(in super::super) fn posicionar_editores(app: &Compartilhado, widgets: &Tela)
                 widgets.sincronizando.set(true);
                 widgets.entrada.set_text(&texto);
                 widgets.sincronizando.set(false);
+                // Reabrir/trocar de campo: cursor no fim, sem
+                // seleção — texto existente fica pra continuar,
+                // a primeira tecla não apaga tudo.
+                gtk4::prelude::EditableExt::set_position(&widgets.entrada, -1);
             }
             widgets.provedor_editor.load_from_data(&css);
             widgets.texto.set_visible(false);
@@ -552,12 +556,17 @@ pub(in super::super) fn focar_selecao(app: &Compartilhado, widgets: &Tela) {
         // Solta o borrow antes de rolar/focar: set_value emite
         // value-changed na hora e o callback de rolagem precisa
         // do estado — segurar borrow aqui era o panic.
-        let selecao = app.borrow().selecao;
+        let (selecao, editando_bloco, editando_campo) = {
+            let a = app.borrow();
+            (a.selecao, a.editando_bloco, a.editando_campo)
+        };
         // Rola até o editor: Tab/zoom não podem deixar o foco
         // fora da vista.
         let editor = match selecao {
-            Selecao::Campo(_) => Some(widgets.entrada.upcast_ref::<gtk4::Widget>()),
-            Selecao::Bloco(_) => Some(widgets.texto.upcast_ref::<gtk4::Widget>()),
+            Selecao::Campo(_) if editando_campo => {
+                Some(widgets.entrada.upcast_ref::<gtk4::Widget>())
+            }
+            Selecao::Bloco(_) if editando_bloco => Some(widgets.texto.upcast_ref::<gtk4::Widget>()),
             _ => None,
         };
         // Editor mora na camada sobre a vista: coordenada dele
@@ -588,12 +597,16 @@ pub(in super::super) fn focar_selecao(app: &Compartilhado, widgets: &Tela) {
             }
         }
         match selecao {
-            // Sem forçar cursor pro fim: onde clicou é onde
-            // o cursor fica; clicar de novo reposiciona.
-            Selecao::Campo(_) if !widgets.entrada.has_focus() => {
+            // Reabrir campo preenchido: grab_focus do Entry
+            // seleciona tudo e a primeira tecla apagava o
+            // texto (relato do Elton). Cursor no fim, sem
+            // seleção, pra continuar de onde parou. Clicar
+            // dentro do editor já focado reposiciona normal.
+            Selecao::Campo(_) if editando_campo && !widgets.entrada.has_focus() => {
                 widgets.entrada.grab_focus();
+                gtk4::prelude::EditableExt::set_position(&widgets.entrada, -1);
             }
-            Selecao::Bloco(_) if !widgets.texto.has_focus() => {
+            Selecao::Bloco(_) if editando_bloco && !widgets.texto.has_focus() => {
                 widgets.texto.grab_focus();
             }
             _ => {}
@@ -601,111 +614,398 @@ pub(in super::super) fn focar_selecao(app: &Compartilhado, widgets: &Tela) {
     });
 }
 
-/// Menu agrupado aprovado: Arquivo | Editar | Inserir |
-/// Página | Ver | Programa. Recurso num lugar principal só;
-/// o menu repete da barra de cima o que tem atalho (abrir,
-/// salvar, desfazer, zoom, lateral) e guarda o resto nomeado.
-/// Nada que o programa não faça.
-pub(in super::super) fn modelo_menu(textos: &Textos, lateral_oculta: bool) -> gtk4::gio::Menu {
-    fn item(rotulo: &str, acao: &str, atalho: Option<&str>) -> gtk4::gio::MenuItem {
-        let item = gtk4::gio::MenuItem::new(Some(rotulo), Some(acao));
-        if let Some(atalho) = atalho {
-            item.set_attribute_value("accel", Some(&atalho.to_variant()));
-        }
-        item
+/// Menu agrupado: Arquivo | Editar | Inserir | Página |
+/// Exibir | Sobre (Configurações dentro de Editar). Recurso
+/// num lugar principal só; o menu repete da barra de cima o
+/// que tem atalho e guarda o resto nomeado. Popover próprio
+/// (não o modelo Gio) porque o PopoverMenu do GTK não
+/// desenha ícone — e cada item tem ícone Tabler alinhado,
+/// hover visível e atalho à direita.
+struct ItemMenuPrincipal {
+    rotulo: String,
+    icone: &'static str,
+    atalho: Option<&'static str>,
+    acao: &'static str,
+    subitens: Vec<ItemMenuPrincipal>,
+}
+
+fn item_menu(
+    rotulo: &str,
+    icone: &'static str,
+    acao: &'static str,
+    atalho: Option<&'static str>,
+) -> ItemMenuPrincipal {
+    ItemMenuPrincipal {
+        rotulo: rotulo.to_string(),
+        icone,
+        atalho,
+        acao,
+        subitens: Vec::new(),
     }
-    fn grupo(rotulo: &str, itens: &[gtk4::gio::MenuItem]) -> gtk4::gio::MenuItem {
-        let submenu = gtk4::gio::Menu::new();
-        for item in itens {
-            submenu.append_item(item);
-        }
-        gtk4::gio::MenuItem::new_submenu(Some(rotulo), &submenu)
-    }
-    let menu = gtk4::gio::Menu::new();
-    menu.append_item(&grupo(
-        textos.menu_arquivo,
-        &[
-            item(textos.abrir_pdf, "win.abrir", Some("<Control>o")),
-            item(textos.salvar_copia, "win.salvar", Some("<Control>s")),
-            item(textos.fechar_documento, "win.fechar", None),
-        ],
-    ));
-    menu.append_item(&grupo(
-        textos.menu_editar,
-        &[
-            item(textos.desfazer, "win.desfazer", Some("<Control>z")),
-            item(textos.refazer, "win.refazer", Some("<Control><Shift>z")),
-            item(textos.copiar, "win.copiar", Some("<Control>c")),
-            item(
-                textos.apagar_selecionados,
-                "win.apagar-selecao",
-                Some("Delete"),
-            ),
-        ],
-    ));
-    menu.append_item(&grupo(
-        textos.menu_inserir,
-        &[
-            item(textos.inserir_imagem, "win.inserir-imagem", None),
-            item(textos.inserir_pagina_branco, "win.pagina-branco", None),
-            item(textos.data_de_hoje, "win.data", None),
-            item(textos.assinatura, "win.assinatura", None),
-        ],
-    ));
-    menu.append_item(&grupo(
-        textos.grupo_pagina,
-        &[
-            item(textos.girar_pagina, "win.girar-pagina", None),
-            item(textos.apagar_pagina, "win.apagar-pagina", None),
-            item(textos.margens, "win.margens", None),
-        ],
-    ));
-    let zoom = grupo(
-        textos.zoom,
-        &[
-            item(textos.aumentar_zoom, "win.zoom-mais", Some("<Control>plus")),
-            item(
-                textos.diminuir_zoom,
-                "win.zoom-menos",
-                Some("<Control>minus"),
-            ),
-            item("100%", "win.zoom-100", Some("<Control>0")),
-        ],
-    );
-    let tema = grupo(
-        textos.tema,
-        &[
-            item(textos.idioma_automatico, "win.tema::automatico", None),
-            item(textos.tema_claro, "win.tema::claro", None),
-            item(textos.tema_escuro, "win.tema::escuro", None),
-        ],
-    );
-    menu.append_item(&grupo(
-        textos.menu_ver,
-        &[
-            zoom,
-            item(textos.lateral_esquerda, "win.lateral-lado::esquerda", None),
-            item(textos.lateral_direita, "win.lateral-lado::direita", None),
-            item(
-                if lateral_oculta {
-                    textos.mostrar_lateral
-                } else {
-                    textos.ocultar_lateral
+}
+
+fn grupos_menu(
+    textos: &Textos,
+    lateral_oculta: bool,
+) -> Vec<(String, &'static str, Vec<ItemMenuPrincipal>)> {
+    vec![
+        (
+            textos.menu_arquivo.to_string(),
+            "folder-open",
+            vec![
+                item_menu(textos.abrir_pdf, "folder-open", "abrir", Some("Ctrl+O")),
+                item_menu(
+                    textos.salvar_copia,
+                    "device-floppy",
+                    "salvar",
+                    Some("Ctrl+S"),
+                ),
+                item_menu(textos.fechar_documento, "x", "fechar", None),
+                item_menu(textos.sair, "x", "sair", Some("Ctrl+Q")),
+            ],
+        ),
+        (
+            textos.menu_editar.to_string(),
+            "pencil",
+            vec![
+                item_menu(textos.desfazer, "arrow-back-up", "desfazer", Some("Ctrl+Z")),
+                item_menu(
+                    textos.refazer,
+                    "arrow-forward-up",
+                    "refazer",
+                    Some("Ctrl+Shift+Z"),
+                ),
+                item_menu(textos.copiar, "forms", "copiar", Some("Ctrl+C")),
+                item_menu(
+                    textos.apagar_selecionados,
+                    "trash",
+                    "apagar-selecao",
+                    Some("Delete"),
+                ),
+                // Configurações mora em Editar (decisão do Elton).
+                item_menu(textos.configuracoes, "settings", "configuracoes", None),
+            ],
+        ),
+        (
+            textos.menu_inserir.to_string(),
+            "plus",
+            vec![
+                item_menu(textos.inserir_imagem, "photo", "inserir-imagem", None),
+                item_menu(
+                    textos.inserir_pagina_branco,
+                    "file-plus",
+                    "pagina-branco",
+                    None,
+                ),
+                item_menu(textos.data_de_hoje, "calendar", "data", None),
+                item_menu(textos.assinatura, "signature", "assinatura", None),
+            ],
+        ),
+        (
+            textos.grupo_pagina.to_string(),
+            "file-text",
+            vec![
+                item_menu(
+                    textos.girar_pagina,
+                    "rotate-clockwise",
+                    "girar-pagina",
+                    None,
+                ),
+                item_menu(textos.apagar_pagina, "trash", "apagar-pagina", None),
+                item_menu(textos.margens, "forms", "margens", None),
+            ],
+        ),
+        (
+            textos.menu_exibir.to_string(),
+            "layout-sidebar",
+            vec![
+                ItemMenuPrincipal {
+                    rotulo: textos.zoom.to_string(),
+                    icone: "zoom-in",
+                    atalho: None,
+                    acao: "",
+                    subitens: vec![
+                        item_menu(textos.aumentar_zoom, "zoom-in", "zoom-mais", Some("Ctrl++")),
+                        item_menu(
+                            textos.diminuir_zoom,
+                            "zoom-out",
+                            "zoom-menos",
+                            Some("Ctrl+-"),
+                        ),
+                        item_menu("100%", "zoom-in", "zoom-100", Some("Ctrl+0")),
+                    ],
                 },
-                "win.lateral",
-                Some("F9"),
-            ),
-            tema,
-        ],
-    ));
-    menu.append_item(&grupo(
-        textos.grupo_programa,
-        &[
-            item(textos.configuracoes, "win.configuracoes", None),
-            item(textos.sobre, "win.sobre", None),
-        ],
-    ));
-    menu
+                item_menu(
+                    textos.lateral_esquerda,
+                    "layout-sidebar",
+                    "lateral-lado::esquerda",
+                    None,
+                ),
+                item_menu(
+                    textos.lateral_direita,
+                    "layout-sidebar",
+                    "lateral-lado::direita",
+                    None,
+                ),
+                item_menu(
+                    if lateral_oculta {
+                        textos.mostrar_lateral
+                    } else {
+                        textos.ocultar_lateral
+                    },
+                    "layout-sidebar",
+                    "lateral",
+                    Some("F9"),
+                ),
+                ItemMenuPrincipal {
+                    rotulo: textos.tema.to_string(),
+                    icone: "palette",
+                    atalho: None,
+                    acao: "",
+                    subitens: vec![
+                        item_menu(
+                            textos.idioma_automatico,
+                            "palette",
+                            "tema::automatico",
+                            None,
+                        ),
+                        item_menu(textos.tema_claro, "palette", "tema::claro", None),
+                        item_menu(textos.tema_escuro, "palette", "tema::escuro", None),
+                    ],
+                },
+            ],
+        ),
+        (
+            textos.menu_sobre.to_string(),
+            "file-text",
+            vec![item_menu(textos.sobre, "file-text", "sobre", None)],
+        ),
+    ]
+}
+
+/// Popover com os itens de um grupo: ícone Tabler, nome,
+/// atalho à direita, marca ✓ nas escolhas (tema/lado).
+fn popover_itens(
+    app: &Compartilhado,
+    widgets: &Tela,
+    itens: Vec<ItemMenuPrincipal>,
+) -> gtk4::Popover {
+    let caixa = gtk4::Box::new(gtk4::Orientation::Vertical, 2);
+    caixa.add_css_class("menu-itens");
+    caixa.set_margin_top(6);
+    caixa.set_margin_bottom(6);
+    caixa.set_margin_start(6);
+    caixa.set_margin_end(6);
+    let popover = gtk4::Popover::new();
+    popover.set_has_arrow(false);
+    for item in itens {
+        let linha = gtk4::Box::new(gtk4::Orientation::Horizontal, 10);
+        // Marca das escolhas com estado (tema, lado da lateral).
+        let (nome_acao, alvo) = match item.acao.split_once("::") {
+            Some((nome, alvo)) => (nome, Some(alvo)),
+            None => (item.acao, None),
+        };
+        let (habilitado, marcado) = widgets
+            .acoes_menu
+            .borrow()
+            .iter()
+            .find(|(nome, _)| nome == nome_acao)
+            .map(|(_, acao)| {
+                let marcado = alvo
+                    .map(|alvo| {
+                        acao.state()
+                            .and_then(|estado| estado.get::<String>())
+                            .as_deref()
+                            == Some(alvo)
+                    })
+                    .unwrap_or(false);
+                (acao.is_enabled(), marcado)
+            })
+            .unwrap_or((true, false));
+        let marca = gtk4::Label::new(Some(if marcado { "✓" } else { " " }));
+        marca.set_width_chars(1);
+        linha.append(&marca);
+        linha.append(&icones::imagem(item.icone, 16));
+        let nome = gtk4::Label::new(Some(&item.rotulo));
+        nome.set_xalign(0.0);
+        nome.set_hexpand(true);
+        linha.append(&nome);
+        if let Some(atalho) = item.atalho {
+            let dica = gtk4::Label::new(Some(atalho));
+            dica.add_css_class("dim-label");
+            linha.append(&dica);
+        }
+        if !item.subitens.is_empty() {
+            linha.append(&icones::imagem("chevron-right", 14));
+        }
+        let botao = gtk4::Button::new();
+        botao.set_child(Some(&linha));
+        botao.add_css_class("flat");
+        botao.set_sensitive(habilitado);
+        let app2 = app.clone();
+        let widgets2 = widgets.clone();
+        let popover2 = popover.clone();
+        botao.connect_clicked(move |botao| {
+            if !item.subitens.is_empty() {
+                let sub = popover_itens(&app2, &widgets2, {
+                    // Reconstrói os subitens (o clique consome um).
+                    item.subitens
+                        .iter()
+                        .map(|s| ItemMenuPrincipal {
+                            rotulo: s.rotulo.clone(),
+                            icone: s.icone,
+                            atalho: s.atalho,
+                            acao: s.acao,
+                            subitens: Vec::new(),
+                        })
+                        .collect()
+                });
+                sub.set_parent(botao);
+                sub.set_position(gtk4::PositionType::Right);
+                sub.connect_closed(|p| p.unparent());
+                sub.popup();
+                return;
+            }
+            popover2.popdown();
+            let (nome, alvo) = match item.acao.split_once("::") {
+                Some((nome, alvo)) => (nome, Some(alvo.to_variant())),
+                None => (item.acao, None),
+            };
+            let _ = gtk4::prelude::WidgetExt::activate_action(
+                &widgets2.janela,
+                &format!("win.{nome}"),
+                alvo.as_ref(),
+            );
+        });
+        caixa.append(&botao);
+    }
+    popover.set_child(Some(&caixa));
+    popover
+}
+
+/// Monta os dois jeitos do menu: botão hambúrguer (grupos
+/// que abrem pro lado) e barra clássica (Arquivo|Editar|…
+/// no topo). Qual aparece é a escolha guardada.
+pub(in super::super) fn montar_menus(app: &Compartilhado, widgets: &Tela) {
+    // Menu aberto não se remonta por baixo do clique.
+    let aberto = widgets
+        .menu
+        .popover()
+        .map(|p| p.is_visible())
+        .unwrap_or(false)
+        || widgets
+            .barra_classica
+            .first_child()
+            .map(|_| {
+                let mut filho = widgets.barra_classica.first_child();
+                let mut algum = false;
+                while let Some(f) = filho {
+                    if let Some(botao) = f.downcast_ref::<gtk4::MenuButton>()
+                        && botao.popover().map(|p| p.is_visible()).unwrap_or(false)
+                    {
+                        algum = true;
+                    }
+                    filho = f.next_sibling();
+                }
+                algum
+            })
+            .unwrap_or(false);
+    if aberto {
+        return;
+    }
+    let (textos, lateral_oculta, classica) = {
+        let a = app.borrow();
+        (a.textos(), a.config.painel_oculto, a.config.barra_classica)
+    };
+    let grupos = grupos_menu(textos, lateral_oculta);
+    // Hambúrguer: lista de grupos, cada um abre pro lado.
+    let caixa = gtk4::Box::new(gtk4::Orientation::Vertical, 2);
+    caixa.add_css_class("menu-itens");
+    caixa.set_margin_top(6);
+    caixa.set_margin_bottom(6);
+    caixa.set_margin_start(6);
+    caixa.set_margin_end(6);
+    for (rotulo, icone, itens) in &grupos {
+        let linha = gtk4::Box::new(gtk4::Orientation::Horizontal, 10);
+        linha.append(&icones::imagem(icone, 16));
+        let nome = gtk4::Label::new(Some(rotulo));
+        nome.set_xalign(0.0);
+        nome.set_hexpand(true);
+        linha.append(&nome);
+        linha.append(&icones::imagem("chevron-right", 14));
+        let botao = gtk4::Button::new();
+        botao.set_child(Some(&linha));
+        botao.add_css_class("flat");
+        let app2 = app.clone();
+        let widgets2 = widgets.clone();
+        let itens = itens
+            .iter()
+            .map(|s| ItemMenuPrincipal {
+                rotulo: s.rotulo.clone(),
+                icone: s.icone,
+                atalho: s.atalho,
+                acao: s.acao,
+                subitens: s
+                    .subitens
+                    .iter()
+                    .map(|t| ItemMenuPrincipal {
+                        rotulo: t.rotulo.clone(),
+                        icone: t.icone,
+                        atalho: t.atalho,
+                        acao: t.acao,
+                        subitens: Vec::new(),
+                    })
+                    .collect(),
+            })
+            .collect::<Vec<_>>();
+        botao.connect_clicked(move |botao| {
+            let sub = popover_itens(&app2, &widgets2, {
+                itens
+                    .iter()
+                    .map(|s| ItemMenuPrincipal {
+                        rotulo: s.rotulo.clone(),
+                        icone: s.icone,
+                        atalho: s.atalho,
+                        acao: s.acao,
+                        subitens: s
+                            .subitens
+                            .iter()
+                            .map(|t| ItemMenuPrincipal {
+                                rotulo: t.rotulo.clone(),
+                                icone: t.icone,
+                                atalho: t.atalho,
+                                acao: t.acao,
+                                subitens: Vec::new(),
+                            })
+                            .collect(),
+                    })
+                    .collect()
+            });
+            sub.set_parent(botao);
+            sub.set_position(gtk4::PositionType::Right);
+            sub.connect_closed(|p| p.unparent());
+            sub.popup();
+        });
+        caixa.append(&botao);
+    }
+    let popover = gtk4::Popover::new();
+    popover.set_has_arrow(false);
+    popover.set_child(Some(&caixa));
+    widgets.menu.set_popover(Some(&popover));
+    // Barra clássica: um botão nomeado por grupo.
+    while let Some(filho) = widgets.barra_classica.first_child() {
+        widgets.barra_classica.remove(&filho);
+    }
+    for (rotulo, _icone, itens) in grupos {
+        let botao = gtk4::MenuButton::new();
+        botao.set_label(&rotulo);
+        botao.set_always_show_arrow(false);
+        botao.add_css_class("flat");
+        botao.set_popover(Some(&popover_itens(app, widgets, itens)));
+        widgets.barra_classica.append(&botao);
+    }
+    widgets.barra_classica.set_visible(classica);
+    widgets.menu.set_visible(!classica);
 }
 
 /// Fecha o documento e volta pra tela vazia. Com edição não

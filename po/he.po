@@ -99,8 +99,8 @@ msgid "Go to page"
 msgstr "מעבר לעמוד"
 
 #. campo: pagina_de
-msgid "/ {total}"
-msgstr "/ {total}"
+msgid "of {total}"
+msgstr "מתוך {total}"
 
 #. campo: usar_valor
 msgid "Use: {valor}"
@@ -815,8 +815,8 @@ msgstr "קובץ"
 msgid "Edit"
 msgstr "עריכה"
 
-#. campo: menu_ver
-msgid "View"
+#. campo: menu_exibir
+msgid "Display"
 msgstr "תצוגה"
 
 #. campo: desfazer
@@ -842,3 +842,15 @@ msgstr "חלונית צד מימין"
 #. campo: fonte_equivalente_aviso
 msgid "The original font does not have {letras}; that part came out in an equivalent font."
 msgstr "בגופן המקורי אין {letras}; החלק הזה יצא בגופן שווה־ערך."
+
+#. campo: menu_sobre
+msgid "About"
+msgstr "אודות"
+
+#. campo: mostrar_barra_classica
+msgid "Show classic menu bar"
+msgstr "הצגת סרגל תפריטים קלאסי"
+
+#. campo: sair
+msgid "Quit"
+msgstr "יציאה"

@@ -51,6 +51,13 @@ const ICONES: &[(&str, &str)] = &[
     icone!("trash"),
     icone!("eraser"),
     icone!("layout-sidebar"),
+    icone!("crop"),
+    icone!("ruler"),
+    icone!("sparkles"),
+    icone!("info-circle"),
+    icone!("user"),
+    icone!("arrows-move"),
+    icone!("layout"),
 ];
 
 thread_local! {

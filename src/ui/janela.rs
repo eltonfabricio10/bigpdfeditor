@@ -115,6 +115,12 @@ pub(super) struct App {
     pub(super) espaco: bool,
     pub(super) zoom: f64,
     pub(super) selecao: Selecao,
+    /// Bloco em edição de texto (2 cliques). 1 clique só
+    /// seleciona pra mover/esticar, sem abrir o editor.
+    pub(super) editando_bloco: bool,
+    /// Campo em digitação (2 cliques ou Tab). 1 clique só
+    /// seleciona pra mover. Caixinha marca em 1 clique.
+    pub(super) editando_campo: bool,
     pub(super) paginas_detectadas: HashSet<usize>,
     /// Páginas com detecção em andamento noutra thread (arquivo grande).
     pub(super) detectando: HashSet<usize>,
@@ -229,13 +235,15 @@ pub(super) struct Widgets {
     pub(super) rotulo_zoom: gtk4::Label,
     pub(super) zoom_mais: gtk4::Button,
     pub(super) menu: gtk4::MenuButton,
+    /// Barra de menu clássica (alternativa ao botão menu).
+    pub(super) barra_classica: gtk4::Box,
     pub(super) acao_salvar: gtk4::gio::SimpleAction,
     pub(super) acao_fechar: gtk4::gio::SimpleAction,
     /// Ações do menu agrupado, pra habilitar pelo contexto.
     pub(super) acoes_menu: RefCell<Vec<(String, gtk4::gio::SimpleAction)>>,
     /// (lateral oculta, esquerda, tema) do modelo de menu em
     /// uso: só remonta quando muda.
-    pub(super) menu_estado: Cell<Option<(bool, bool, u8)>>,
+    pub(super) menu_estado: Cell<Option<(bool, bool, u8, bool)>>,
     pub(super) botao_lateral: gtk4::ToggleButton,
     /// Camada absoluta sobre a folha (editores, barra flutuante
     /// e sugestão): posição em coordenadas do documento, sem o

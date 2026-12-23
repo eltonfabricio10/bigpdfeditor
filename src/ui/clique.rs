@@ -100,6 +100,42 @@ fn campo_contem(campo: &Campo, desloc: f64, x: f64, y: f64) -> bool {
     folga.contem(x, y) || campo.area_texto().deslocado(0.0, desloc).contem(x, y)
 }
 
+/// Ponto sobre uma alça da área (canto/lado), incluindo a
+/// metade da alça que fica fora da imagem. Pura e testável.
+fn sobre_alca(area: Retangulo, alcance: f64, x: f64, y: f64) -> bool {
+    let dir_x = (x - area.x).abs() < alcance || (x - area.direita()).abs() < alcance;
+    let dir_y = (y - area.y).abs() < alcance || (y - area.baixo()).abs() < alcance;
+    let expandida = Retangulo::new(
+        area.x - alcance,
+        area.y - alcance,
+        area.largura + alcance * 2.0,
+        area.altura + alcance * 2.0,
+    );
+    expandida.contem(x, y) && (dir_x || dir_y)
+}
+
+/// Clique na alça da imagem selecionada: a alça fica metade
+/// fora da área, então sem isto o clique caía no branco e
+/// cancelava a seleção (e o arrasto nem começava).
+fn sobre_alca_selecionada(a: &App, pagina: usize, x: f64, y: f64) -> bool {
+    let (area, pagina_imagem) = match a.selecao {
+        Selecao::Imagem(i) => match a.estado.imagens.get(i) {
+            Some(img) => (a.cortando.unwrap_or(img.area), img.pagina),
+            None => return false,
+        },
+        Selecao::ImagemOriginal(i) => match a.imagens_originais.get(i) {
+            Some(o) => (o.area, o.pagina),
+            None => return false,
+        },
+        _ => return false,
+    };
+    if pagina_imagem != pagina {
+        return false;
+    }
+    let na_tela = area.deslocado(0.0, deslocamento_em(a, pagina, area.y));
+    sobre_alca(na_tela, 12.0 / a.zoom.max(0.1), x, y)
+}
+
 /// Botão direito: seleciona o alvo sem abrir editor, sem
 /// marcar caixinha e sem perder a edição aberta (quem chama
 /// faz flush antes). Branco limpa a seleção.
@@ -115,6 +151,12 @@ pub(super) fn selecionar_alvo(
     }
     let (pagina, x, y) = para_pdf(&a, x_tela, y_tela);
     a.pagina = pagina;
+    if sobre_alca_selecionada(&a, pagina, x, y) {
+        let selecao = a.selecao;
+        drop(a);
+        atualizar(app, widgets);
+        return selecao;
+    }
     let imagem = a
         .estado
         .imagens
@@ -163,14 +205,14 @@ pub(super) fn selecionar_alvo(
             }
             let desloc = deslocamentos.get(i).copied().unwrap_or(0.0);
             let altura = if bloco.foi_editado() {
-                reflow::altura(&bloco.texto, bloco.area.largura, &bloco.formato)
+                reflow::altura(&bloco.texto, bloco.largura_atual(), &bloco.formato)
             } else {
                 bloco.area.altura
             };
             Retangulo::new(
                 bloco.area.x + bloco.deslocamento.0 - 2.0,
                 bloco.area.y + bloco.deslocamento.1 + desloc - 2.0,
-                bloco.area.largura + 4.0,
+                bloco.largura_atual() + 4.0,
                 altura + 4.0,
             )
             .contem(x, y)
@@ -189,7 +231,13 @@ pub(super) fn selecionar_alvo(
     selecao
 }
 
-pub(super) fn clicar_folha(app: &Compartilhado, widgets: &Tela, x_tela: f64, y_tela: f64) {
+pub(super) fn clicar_folha(
+    app: &Compartilhado,
+    widgets: &Tela,
+    x_tela: f64,
+    y_tela: f64,
+    n_press: i32,
+) {
     // Clique nunca cai no vazio por detecção pendente/falha da
     // thread: página ainda não detectada detecta agora, na
     // hora, antes de decidir o alvo.
@@ -216,6 +264,38 @@ pub(super) fn clicar_folha(app: &Compartilhado, widgets: &Tela, x_tela: f64, y_t
     }
     let (pagina, x, y) = para_pdf(&a, x_tela, y_tela);
     a.pagina = pagina;
+    // Alça da imagem selecionada (metade fora da área):
+    // clicar nela mantém a seleção; arrastar redimensiona.
+    if sobre_alca_selecionada(&a, pagina, x, y) {
+        drop(a);
+        atualizar(app, widgets);
+        return;
+    }
+    // Alça de largura do bloco selecionado: clicar/arrastar
+    // nela não desseleciona (metade fica fora da área).
+    if let Selecao::Bloco(i) = a.selecao
+        && let Some(bloco) = a.estado.blocos.get(i)
+        && bloco.pagina == pagina
+    {
+        let deslocamentos = deslocamentos_blocos(&a);
+        let desloc = deslocamentos.get(&i).copied().unwrap_or(0.0);
+        let altura = if bloco.foi_editado() {
+            reflow::altura(&bloco.texto, bloco.largura_atual(), &bloco.formato)
+        } else {
+            bloco.area.altura
+        };
+        let alcance = 12.0 / a.zoom.max(0.1);
+        let meio_y = bloco.area.y + bloco.deslocamento.1 + desloc + altura / 2.0;
+        let perto = ((x - (bloco.area.x + bloco.deslocamento.0 - 2.0)).abs() < alcance
+            || (x - (bloco.area.x + bloco.deslocamento.0 + bloco.largura_atual() + 2.0)).abs()
+                < alcance)
+            && (y - meio_y).abs() < alcance + 6.0;
+        if perto {
+            drop(a);
+            atualizar(app, widgets);
+            return;
+        }
+    }
     a.retrato_pendente = false;
     let (pode_preencher, pode_modificar) = a
         .documento
@@ -261,11 +341,13 @@ pub(super) fn clicar_folha(app: &Compartilhado, widgets: &Tela, x_tela: f64, y_t
             let area = caixa
                 .area
                 .deslocado(0.0, deslocamento_em(&a, pagina, caixa.area.y));
+            // Tolerância generosa: caixinha é alvo pequeno e
+            // clicar no parêntese/colchete também marca.
             let expandida = Retangulo::new(
-                area.x - 4.0,
-                area.y - 4.0,
-                area.largura + 8.0,
-                area.altura + 8.0,
+                area.x - 8.0,
+                area.y - 8.0,
+                area.largura + 16.0,
+                area.altura + 16.0,
             );
             caixa.pagina == pagina && expandida.contem(x, y)
         })
@@ -306,14 +388,14 @@ pub(super) fn clicar_folha(app: &Compartilhado, widgets: &Tela, x_tela: f64, y_t
             }
             let desloc = deslocamentos.get(i).copied().unwrap_or(0.0);
             let altura = if bloco.foi_editado() {
-                reflow::altura(&bloco.texto, bloco.area.largura, &bloco.formato)
+                reflow::altura(&bloco.texto, bloco.largura_atual(), &bloco.formato)
             } else {
                 bloco.area.altura
             };
             Retangulo::new(
                 bloco.area.x + bloco.deslocamento.0 - 2.0,
                 bloco.area.y + bloco.deslocamento.1 + desloc - 2.0,
-                bloco.area.largura + 4.0,
+                bloco.largura_atual() + 4.0,
                 altura + 4.0,
             )
             .contem(x, y)
@@ -322,6 +404,7 @@ pub(super) fn clicar_folha(app: &Compartilhado, widgets: &Tela, x_tela: f64, y_t
 
     match alvo_clique(imagem_colocada, caixinha, campo, imagem_original, paragrafo) {
         AlvoClique::ImagemColocada(i) => {
+            a.editando_bloco = false;
             a.selecao = Selecao::Imagem(i);
             drop(a);
             atualizar(app, widgets);
@@ -341,15 +424,21 @@ pub(super) fn clicar_folha(app: &Compartilhado, widgets: &Tela, x_tela: f64, y_t
             if !pode_preencher {
                 sem_permissao!();
             }
+            a.editando_bloco = false;
             a.selecao = Selecao::Campo(i);
+            a.editando_campo = n_press >= 2;
+            let editando = a.editando_campo;
             drop(a);
             atualizar(app, widgets);
-            focar_selecao(app, widgets);
+            if editando {
+                focar_selecao(app, widgets);
+            }
         }
         AlvoClique::ImagemOriginal(i) => {
             if !pode_modificar {
                 sem_permissao!();
             }
+            a.editando_bloco = false;
             a.selecao = Selecao::ImagemOriginal(i);
             drop(a);
             atualizar(app, widgets);
@@ -358,10 +447,16 @@ pub(super) fn clicar_folha(app: &Compartilhado, widgets: &Tela, x_tela: f64, y_t
             if !pode_modificar {
                 sem_permissao!();
             }
+            // Clicou 1 vez move/estica, clicou 2x edita
+            // (definição do Elton). Preencher segue 1 clique.
             a.selecao = Selecao::Bloco(i);
+            a.editando_bloco = n_press >= 2;
+            let editando = a.editando_bloco;
             drop(a);
             atualizar(app, widgets);
-            focar_selecao(app, widgets);
+            if editando {
+                focar_selecao(app, widgets);
+            }
         }
         AlvoClique::Nada => {
             // Área em branco (folha, margem ou respiro entre
@@ -375,11 +470,13 @@ pub(super) fn clicar_folha(app: &Compartilhado, widgets: &Tela, x_tela: f64, y_t
     }
 }
 
-/// Cursor de seta dupla da alça: canto diagonal, lado reto.
-/// Nova área ao arrastar uma alça: cada alça obedece a
-/// direção dela — canto diagonal, lado só no eixo dele
-/// (com proporção, o outro eixo acompanha ancorado no
-/// centro). Lado oposto fica parado. Pura e testável.
+/// Nova área ao arrastar uma alça: cada alça obedece só a
+/// direção dela — topo/baixo só altura, esquerda/direita só
+/// largura, canto os dois eixos. "Manter proporção" vale só
+/// no canto; na alça de lado ele não pode mexer no outro
+/// eixo (regra do Elton: alça do topo só vai pro topo, sem
+/// mexer nas laterais). Lado oposto fica parado. Pura e
+/// testável.
 pub(super) fn redimensionar_area(
     inicial: Retangulo,
     alca: (i8, i8),
@@ -402,20 +499,75 @@ pub(super) fn redimensionar_area(
         altura = (inicial.altura - dy).max(8.0);
         y = inicial.baixo() - altura;
     }
-    if manter_proporcao && inicial.altura > 0.0 {
+    if manter_proporcao && dir_x != 0 && dir_y != 0 && inicial.altura > 0.0 {
+        // Canto com proporção: os dois eixos andam juntos,
+        // ancorados no canto oposto. Quem manda é o eixo que
+        // mais andou em relação ao tamanho inicial — arrastar
+        // o canto reto pra baixo também redimensiona.
         let proporcao = inicial.largura / inicial.altura;
-        if dir_x != 0 {
-            altura = (largura / proporcao).max(8.0);
-            y = if dir_y == -1 {
-                inicial.baixo() - altura
-            } else if dir_y == 1 {
-                inicial.y
-            } else {
-                inicial.y + (inicial.altura - altura) / 2.0
-            };
-        } else if dir_y != 0 {
+        let andou_x = (largura - inicial.largura).abs() / inicial.largura.max(1.0);
+        let andou_y = (altura - inicial.altura).abs() / inicial.altura;
+        if andou_y > andou_x {
             largura = (altura * proporcao).max(16.0);
-            x = inicial.x + (inicial.largura - largura) / 2.0;
+        } else {
+            altura = (largura / proporcao).max(8.0);
+        }
+        x = if dir_x == -1 {
+            inicial.direita() - largura
+        } else {
+            inicial.x
+        };
+        y = if dir_y == -1 {
+            inicial.baixo() - altura
+        } else {
+            inicial.y
+        };
+    }
+    Retangulo::new(x, y, largura, altura)
+}
+
+/// Prende a área redimensionada na página sem deslocar o
+/// lado oposto à alça: quem para na borda é só a borda
+/// arrastada (o clamp antigo empurrava o retângulo inteiro
+/// e o lado parado andava junto). Pura e testável.
+pub(super) fn prender_na_pagina(
+    nova: Retangulo,
+    inicial: Retangulo,
+    alca: (i8, i8),
+    pagina: (f64, f64),
+) -> Retangulo {
+    let (mut x, mut y) = (nova.x, nova.y);
+    let (mut largura, mut altura) = (nova.largura, nova.altura);
+    match alca.0 {
+        -1 => {
+            // Direita parada; esquerda para no 0.
+            x = x.max(0.0);
+            largura = (inicial.direita() - x).max(16.0);
+            x = inicial.direita() - largura;
+        }
+        1 => {
+            x = inicial.x;
+            largura = largura.min((pagina.0 - x).max(16.0));
+        }
+        _ => {
+            x = inicial.x;
+            largura = inicial.largura;
+        }
+    }
+    match alca.1 {
+        -1 => {
+            // Baixo parado; topo para no 0.
+            y = y.max(0.0);
+            altura = (inicial.baixo() - y).max(8.0);
+            y = inicial.baixo() - altura;
+        }
+        1 => {
+            y = inicial.y;
+            altura = altura.min((pagina.1 - y).max(8.0));
+        }
+        _ => {
+            y = inicial.y;
+            altura = inicial.altura;
         }
     }
     Retangulo::new(x, y, largura, altura)
@@ -527,14 +679,14 @@ pub(super) fn atualizar_hover(app: &Compartilhado, widgets: &Tela, x_tela: f64, 
             }
             let desloc = deslocamentos.get(i).copied().unwrap_or(0.0);
             let altura = if bloco.foi_editado() {
-                reflow::altura(&bloco.texto, bloco.area.largura, &bloco.formato)
+                reflow::altura(&bloco.texto, bloco.largura_atual(), &bloco.formato)
             } else {
                 bloco.area.altura
             };
             Retangulo::new(
                 bloco.area.x + bloco.deslocamento.0 - 2.0,
                 bloco.area.y + bloco.deslocamento.1 + desloc - 2.0,
-                bloco.area.largura + 4.0,
+                bloco.largura_atual() + 4.0,
                 altura + 4.0,
             )
             .contem(x, y)
@@ -591,6 +743,8 @@ pub(super) fn proximo_campo(app: &Compartilhado, widgets: &Tela, voltar: bool) {
         (atual + 1) % indices.len()
     };
     a.selecao = Selecao::Campo(indices[proximo]);
+    a.editando_campo = true;
+    a.editando_bloco = false;
     a.pagina = a.estado.campos[indices[proximo]].pagina;
     a.retrato_pendente = false;
     drop(a);

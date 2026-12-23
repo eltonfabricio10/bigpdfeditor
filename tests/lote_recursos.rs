@@ -45,6 +45,7 @@ fn bloco(pagina: usize, y: f64, texto: &str, formato: Formatacao) -> Bloco {
         trechos: Vec::new(),
         trechos_originais: Vec::new(),
         deslocamento: (0.0, 0.0),
+        largura_extra: 0.0,
     }
 }
 
@@ -464,6 +465,21 @@ fn geometria_guarda_e_saneia() {
     assert!(!ruim.janela_maximizada);
     assert_eq!(geometria_saneada("inf", 640, 7680), 0);
     assert_eq!(geometria_saneada("1100", 640, 7680), 1100);
+    // Config antiga envenenada larga não abre larga: teto
+    // de abertura 280, padrão 260 sem config.
+    assert_eq!(
+        Config::de_texto("painel_largura=360\n").painel_abertura(),
+        280
+    );
+    assert_eq!(
+        Config::de_texto("painel_largura=640\n").painel_abertura(),
+        260
+    );
+    assert_eq!(Config::default().painel_abertura(), 260);
+    assert_eq!(
+        Config::de_texto("painel_largura=240\n").painel_abertura(),
+        240
+    );
 }
 
 #[test]
@@ -562,6 +578,66 @@ fn lista_numerada_mantem_linhas_e_negritos() {
     assert!(ys.len() >= 5, "linhas na cópia: {ys:?}");
 }
 
+/// Duas listas com hífen e recuo na mesma página (fotos do
+/// Elton): uma era reconhecida linha a linha e a outra como
+/// bloco todo, achatando o recuo dos itens pra margem do
+/// cabeçalho ao clicar. As duas têm que reconhecer igual:
+/// cada item no bloco dele, no x dele, alinhado à esquerda.
+#[test]
+fn lista_hifen_recuo_reconhece_linha_a_linha() {
+    use bigpdfeditor::deteccao;
+    let linha = |texto: &str, x: f64, y: f64, largura: f64| LinhaTexto {
+        texto: texto.to_string(),
+        area: Retangulo::new(x, y, largura, 11.0),
+        tamanho: 12.0,
+    };
+    let linhas = vec![
+        // Linha larga da página: é o contexto que fazia a
+        // largura do item mais longo decidir o agrupamento.
+        linha(
+            "Texto corrido ocupando a largura toda da folha",
+            56.0,
+            40.0,
+            483.0,
+        ),
+        linha("- Manutenção de computadores em geral:", 56.0, 100.0, 212.0),
+        linha("- Substituição de peça", 76.0, 118.0, 115.0),
+        linha("- Formatação", 76.0, 136.0, 62.0),
+        linha("- Instalação de programas", 76.0, 154.0, 135.0),
+        linha("- Identificação de problemas", 76.0, 172.0, 150.0),
+        linha("- Instalação de sistemas em redes:", 56.0, 220.0, 190.0),
+        linha("- Crimpagem de cabo", 76.0, 238.0, 105.0),
+        linha(
+            "- Configurações de compartilhamento de arquivos e impressora",
+            76.0,
+            256.0,
+            330.0,
+        ),
+        linha("- Configurações de roteadores", 76.0, 274.0, 165.0),
+    ];
+    let blocos = deteccao::blocos(0, &linhas);
+    let itens: Vec<&Bloco> = blocos
+        .iter()
+        .filter(|b| b.texto.starts_with("- "))
+        .collect();
+    assert_eq!(itens.len(), 9, "blocos: {blocos:?}");
+    for item in &itens {
+        assert!(
+            !item.texto.contains('\n'),
+            "item juntou com vizinho: {:?}",
+            item.texto
+        );
+        assert_eq!(item.formato.alinhamento, Alinhamento::Esquerda);
+        assert_eq!(item.formato.recuo_primeira_linha, 0.0);
+    }
+    // Cabeçalhos na margem, itens no recuo — nenhum achatado.
+    let xs: Vec<f64> = itens.iter().map(|b| b.area.x).collect();
+    assert_eq!(
+        xs,
+        vec![56.0, 76.0, 76.0, 76.0, 76.0, 56.0, 76.0, 76.0, 76.0]
+    );
+}
+
 #[test]
 fn ajustes_corte_sombra_na_copia() {
     let pasta = pasta("ajustes");
@@ -645,6 +721,41 @@ fn lateral_lado_e_oculto_na_config() {
 }
 
 #[test]
+fn caixinhas_todas_na_mesma_linha() {
+    use bigpdfeditor::deteccao::campos_e_caixinhas;
+    // "( ) Sim ( ) Não" numa linha só: as duas marcam, não só
+    // a primeira (defeito relatado pelo Elton).
+    let texto = "( ) Sim    ( ) Não";
+    let linha = LinhaTexto {
+        texto: texto.to_string(),
+        area: Retangulo::new(56.0, 100.0, 150.0, 14.0),
+        tamanho: 12.0,
+    };
+    let (_, caixinhas) = campos_e_caixinhas(0, &[linha], 595.0, Formatacao::default());
+    assert_eq!(caixinhas.len(), 2, "{caixinhas:?}");
+    assert_eq!(caixinhas[0].rotulo, "Sim");
+    assert_eq!(caixinhas[1].rotulo, "Não");
+    assert!(caixinhas[1].area.x > caixinhas[0].area.direita());
+    // Rótulo antes da caixinha também detecta.
+    let linha = LinhaTexto {
+        texto: "Aceita? ( ) Sim".to_string(),
+        area: Retangulo::new(56.0, 100.0, 120.0, 14.0),
+        tamanho: 12.0,
+    };
+    let (_, caixinhas) = campos_e_caixinhas(0, &[linha], 595.0, Formatacao::default());
+    assert_eq!(caixinhas.len(), 1, "{caixinhas:?}");
+    assert_eq!(caixinhas[0].rotulo, "Sim");
+    // Parêntese de frase não vira caixinha.
+    let linha = LinhaTexto {
+        texto: "Veja o anexo (pagina 2) depois".to_string(),
+        area: Retangulo::new(56.0, 100.0, 200.0, 14.0),
+        tamanho: 12.0,
+    };
+    let (_, caixinhas) = campos_e_caixinhas(0, &[linha], 595.0, Formatacao::default());
+    assert!(caixinhas.is_empty(), "{caixinhas:?}");
+}
+
+#[test]
 fn caixinha_parenteses_x_no_vao() {
     use bigpdfeditor::deteccao::campos_e_caixinhas;
     for texto in ["( ) Sim", "[ ] Não", "(  ) Talvez"] {
@@ -660,11 +771,14 @@ fn caixinha_parenteses_x_no_vao() {
         // (fecha termina por volta de x=56+11).
         assert!(area.x > 57.0, "{texto}: x={}", area.x);
         assert!(area.direita() < 72.0, "{texto}: direita={}", area.direita());
+        // X bem visível (Elton: estava minúsculo): altura
+        // quase a da letra (12pt), largura generosa no vão.
         assert!(
-            area.largura <= 9.0 && area.altura <= 9.0,
+            area.largura >= 5.5 && area.altura >= 10.0,
             "{texto}: {area:?}"
         );
-        assert!((area.y + area.altura / 2.0 - 107.0).abs() < 1.0);
+        // Centrado na altura da letra, não no pé da linha.
+        assert!((area.y + area.altura / 2.0 - 106.0).abs() < 1.0, "{area:?}");
     }
     // Cópia: X desenhado dentro da área da caixinha.
     let pasta = pasta("caixinha");
@@ -681,7 +795,44 @@ fn caixinha_parenteses_x_no_vao() {
     pdf_copia::salvar_copia(&original, &copia, &estado).unwrap();
     let doc = Document::load(&copia).unwrap();
     let conteudo = conteudo_pagina(&doc, 1);
-    assert!(conteudo.contains("60.96"), "X fora do vão: {conteudo}");
+    assert!(conteudo.contains("60.3"), "X fora do vão: {conteudo}");
+}
+
+#[test]
+fn rotulo_depois_da_caixinha_e_editavel() {
+    // "[x] Hidráulica": clicar no rótulo abre editar; a
+    // caixinha continua só marcando.
+    for (texto, esperado) in [
+        ("[ ] Elétrica [ ] Hidráulica [ ] Informática", 3),
+        ("( ) Sim ( ) Não", 2),
+        ("[x] Hidráulica", 1),
+    ] {
+        let linha = LinhaTexto {
+            texto: texto.to_string(),
+            area: Retangulo::new(56.0, 100.0, texto.len() as f64 * 6.0, 14.0),
+            tamanho: 12.0,
+        };
+        let blocos = bigpdfeditor::deteccao::blocos(0, &[linha]);
+        assert_eq!(blocos.len(), esperado, "{texto}: {blocos:?}");
+        assert!(
+            blocos
+                .iter()
+                .all(|b| !b.texto.contains(['[', ']', '(', ')'])),
+            "{texto}: {blocos:?}"
+        );
+        // Áreas depois da caixinha, em ordem, sem sobrepor a marca.
+        assert!(blocos[0].area.x > 56.0, "{texto}: {blocos:?}");
+        for par in blocos.windows(2) {
+            assert!(par[1].area.x > par[0].area.direita(), "{texto}: {blocos:?}");
+        }
+    }
+    let linha = LinhaTexto {
+        texto: "[x] Hidráulica".to_string(),
+        area: Retangulo::new(56.0, 100.0, 90.0, 14.0),
+        tamanho: 12.0,
+    };
+    let blocos = bigpdfeditor::deteccao::blocos(0, &[linha]);
+    assert_eq!(blocos[0].texto, "Hidráulica");
 }
 
 #[test]

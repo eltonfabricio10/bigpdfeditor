@@ -89,7 +89,7 @@ pub(in super::super) fn itens_no_retangulo(
             let area = Retangulo::new(
                 bloco.area.x + bloco.deslocamento.0,
                 bloco.area.y + bloco.deslocamento.1 + desloc,
-                bloco.area.largura,
+                bloco.largura_atual(),
                 bloco.area.altura,
             );
             area.sobreposicao(&ret) > 0.0
@@ -362,6 +362,50 @@ pub(in super::super) fn comecar_arrasto(
             return;
         }
     }
+    // Alça de largura do bloco selecionado (1 clique
+    // seleciona, arrastar a lateral estica/diminui).
+    if let Selecao::Bloco(i) = a.selecao
+        && !a.editando_bloco
+        && let Some(bloco) = a.estado.blocos.get(i)
+        && bloco.pagina == pagina
+    {
+        let deslocamentos = deslocamentos_blocos(&a);
+        let desloc = deslocamentos.get(&i).copied().unwrap_or(0.0);
+        let altura = if bloco.foi_editado() {
+            reflow::altura(&bloco.texto, bloco.largura_atual(), &bloco.formato)
+        } else {
+            bloco.area.altura
+        };
+        let area = Retangulo::new(
+            bloco.area.x + bloco.deslocamento.0,
+            bloco.area.y + bloco.deslocamento.1 + desloc,
+            bloco.largura_atual(),
+            altura,
+        );
+        let alcance = 12.0 / a.zoom.max(0.1);
+        let dir = if (x - (area.x - 2.0)).abs() < alcance {
+            -1
+        } else if (x - (area.direita() + 2.0)).abs() < alcance {
+            1
+        } else {
+            0
+        };
+        let meio_y = area.y + altura / 2.0;
+        if dir != 0 && (y - meio_y).abs() < alcance + 6.0 {
+            let mut arrasto = arrasto_base(
+                super::super::janela::TipoArrasto::Bloco(i),
+                area,
+                pagina,
+                inicio,
+            );
+            arrasto.redimensionando = true;
+            arrasto.alca = (dir, 0);
+            // (largura_extra inicial, deslocamento.x inicial)
+            arrasto.desloc_inicial = (bloco.largura_extra, bloco.deslocamento.0);
+            a.arrasto = Some(arrasto);
+            return;
+        }
+    }
     // Parágrafo sob o cursor: arrastar move o bloco inteiro.
     let deslocamentos = deslocamentos_blocos(&a);
     let bloco_sob = a
@@ -375,14 +419,14 @@ pub(in super::super) fn comecar_arrasto(
             }
             let desloc = deslocamentos.get(i).copied().unwrap_or(0.0);
             let altura = if bloco.foi_editado() {
-                reflow::altura(&bloco.texto, bloco.area.largura, &bloco.formato)
+                reflow::altura(&bloco.texto, bloco.largura_atual(), &bloco.formato)
             } else {
                 bloco.area.altura
             };
             Retangulo::new(
                 bloco.area.x + bloco.deslocamento.0 - 2.0,
                 bloco.area.y + bloco.deslocamento.1 + desloc - 2.0,
-                bloco.area.largura + 4.0,
+                bloco.largura_atual() + 4.0,
                 altura + 4.0,
             )
             .contem(x, y)
@@ -422,14 +466,14 @@ pub(in super::super) fn comecar_arrasto(
         let bloco = &a.estado.blocos[i];
         let desloc = deslocamentos.get(&i).copied().unwrap_or(0.0);
         let altura = if bloco.foi_editado() {
-            reflow::altura(&bloco.texto, bloco.area.largura, &bloco.formato)
+            reflow::altura(&bloco.texto, bloco.largura_atual(), &bloco.formato)
         } else {
             bloco.area.altura
         };
         let area = Retangulo::new(
             bloco.area.x + bloco.deslocamento.0,
             bloco.area.y + bloco.deslocamento.1 + desloc,
-            bloco.area.largura,
+            bloco.largura_atual(),
             altura,
         );
         let mut arrasto = arrasto_base(

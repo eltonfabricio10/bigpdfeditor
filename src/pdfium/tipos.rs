@@ -203,6 +203,7 @@ impl Trecho {
             trechos: Vec::new(),
             trechos_originais: Vec::new(),
             deslocamento: (0.0, 0.0),
+            largura_extra: 0.0,
         }
     }
 }
@@ -348,6 +349,12 @@ pub fn linhas_de_trechos(trechos: &[Trecho]) -> Vec<LinhaTexto> {
                 ordenados.sort_by(f64::total_cmp);
                 ordenados[ordenados.len() / 2]
             };
+            let palavras = segmento
+                .iter()
+                .filter(|t| t.texto.trim().chars().count() > 1)
+                .count()
+                * 2
+                >= segmento.len();
             let mut texto = String::new();
             let mut area = segmento[0].area;
             let mut tamanho = tamanho_de(segmento[0]);
@@ -359,8 +366,25 @@ pub fn linhas_de_trechos(trechos: &[Trecho]) -> Vec<LinhaTexto> {
                     let letras_soltas = anterior.texto.trim().chars().count() <= 1
                         && trecho.texto.trim().chars().count() <= 1;
                     let avanco = trecho.area.x - anterior.area.x;
+                    // Linha de palavras (trecho com mais de uma
+                    // letra é a maioria): a fronteira entre
+                    // trechos já é o espaço — o vão de tinta
+                    // entre palavras pode ser menor que 0,16
+                    // corpo (lista numerada com negrito colava
+                    // "ouvirestrela,aponteparacima"). Pontuação
+                    // grudada não ganha espaço. Caixa de avanço
+                    // pode até sobrepor a palavra seguinte
+                    // (inclui o espaço), por isso o vão pode
+                    // ser negativo sem colar as palavras.
+                    let gruda = trecho
+                        .texto
+                        .trim_start()
+                        .starts_with([',', '.', ';', ':', '!', '?', '%', ')', ']', '}'])
+                        || anterior.texto.trim_end().ends_with(['(', '[', '{']);
                     let separa = if letras_soltas {
                         avanco > corpo * 0.7 && avanco > vao_tipico * 1.45 + 0.5
+                    } else if palavras {
+                        vao > -corpo * 0.5 && !gruda
                     } else {
                         vao > corpo * 0.16
                     };

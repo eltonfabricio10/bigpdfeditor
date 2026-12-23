@@ -4,7 +4,7 @@
 //! Enter duplo deixa linha em branco, palavra gigante quebra na
 //! margem sem vazar, e o bloco cresce empurrando o resto.
 
-use crate::modelo::{Familia, Formatacao};
+use crate::modelo::{Bloco, Familia, Formatacao};
 
 /// Largura aproximada de um caractere, em fração do tamanho da fonte.
 /// Valores médios das fontes padrão do PDF (Helvetica/Times/Courier),
@@ -180,6 +180,19 @@ pub struct LinhaQuebrada {
 
 /// Quebra respeitando o recuo da primeira linha do formato: a
 /// primeira linha de cada parágrafo tem largura útil menor.
+/// Largura de quebra do bloco: linha única (célula/rótulo)
+/// nunca quebra nem corta — a caixa acompanha o texto
+/// inteiro mesmo se a área detectada veio um fio estreita.
+/// Parágrafo de verdade quebra na largura atual (alças).
+pub fn largura_bloco(bloco: &Bloco) -> f64 {
+    let atual = bloco.largura_atual();
+    if !bloco.texto.contains('\n') && bloco.area.altura <= bloco.formato.tamanho * 1.8 {
+        atual.max(largura_texto(&bloco.texto, &bloco.formato) + 2.0)
+    } else {
+        atual
+    }
+}
+
 pub fn quebrar_paragrafo(texto: &str, largura: f64, formato: &Formatacao) -> Vec<LinhaQuebrada> {
     quebrar_paragrafo_medido(texto, largura, formato, &|t| largura_texto(t, formato))
 }

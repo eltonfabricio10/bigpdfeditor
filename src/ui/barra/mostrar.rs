@@ -117,34 +117,51 @@ impl Barra {
         }
     }
 
-    /// Abas de grupo do contexto: nome curto traduzido, nunca
-    /// só ícone. Grupo com pouca coisa fica direto na aba.
+    /// Abas de grupo do contexto: só ícone Tabler óbvio,
+    /// nome traduzido no tooltip (decisão do Elton).
     pub(super) fn montar_abas(&self, textos: &Textos, contexto: ContextoPainel) {
-        let abas: Vec<(&str, Vec<&gtk4::Box>)> = match contexto {
+        let abas: Vec<(&str, &str, Vec<&gtk4::Box>)> = match contexto {
             ContextoPainel::Campo => vec![
-                (textos.fonte, vec![&self.grupo_fonte]),
-                (textos.cor_padrao_rotulo, vec![&self.grupo_cor]),
-                (textos.dados_guardados, vec![&self.grupo_dados]),
+                (textos.fonte, "typography", vec![&self.grupo_fonte]),
+                (textos.cor_padrao_rotulo, "palette", vec![&self.grupo_cor]),
+                (textos.dados_guardados, "user", vec![&self.grupo_dados]),
             ],
             ContextoPainel::Paragrafo => vec![
-                (textos.fonte, vec![&self.grupo_fonte]),
-                (textos.cor_padrao_rotulo, vec![&self.grupo_cor]),
-                (textos.grupo_paragrafo, vec![&self.grupo_paragrafo]),
-                (textos.grupo_posicao, vec![&self.grupo_posicao]),
+                (textos.fonte, "typography", vec![&self.grupo_fonte]),
+                (textos.cor_padrao_rotulo, "palette", vec![&self.grupo_cor]),
+                (
+                    textos.grupo_paragrafo,
+                    "align-left",
+                    vec![&self.grupo_paragrafo],
+                ),
+                (
+                    textos.grupo_posicao,
+                    "arrows-move",
+                    vec![&self.grupo_posicao],
+                ),
             ],
             ContextoPainel::Imagem => vec![
                 (
                     textos.grupo_geometria,
+                    "ruler",
                     vec![&self.grupo_geometria, &self.grupo_posicao],
                 ),
-                (textos.cor_padrao_rotulo, vec![&self.grupo_cor_imagem]),
-                (textos.grupo_efeitos, vec![&self.grupo_efeitos]),
-                (textos.propriedades, vec![&self.grupo_propriedades]),
-                (textos.grupo_corte, vec![&self.grupo_corte]),
+                (
+                    textos.cor_padrao_rotulo,
+                    "palette",
+                    vec![&self.grupo_cor_imagem],
+                ),
+                (textos.grupo_efeitos, "sparkles", vec![&self.grupo_efeitos]),
+                (
+                    textos.propriedades,
+                    "info-circle",
+                    vec![&self.grupo_propriedades],
+                ),
+                (textos.grupo_corte, "crop", vec![&self.grupo_corte]),
             ],
             ContextoPainel::Nada => vec![
-                (textos.grupo_pagina, vec![&self.grupo_pagina]),
-                (textos.layout_pagina, vec![&self.grupo_layout]),
+                (textos.grupo_pagina, "file-text", vec![&self.grupo_pagina]),
+                (textos.layout_pagina, "layout", vec![&self.grupo_layout]),
             ],
         };
         self.atualizando.set(true);
@@ -163,18 +180,14 @@ impl Barra {
             }
         }
         let total = abas.len();
-        for (i, (nome, grupos)) in abas.iter().enumerate() {
+        for (i, (nome, icone, grupos)) in abas.iter().enumerate() {
             let conteudo = &self.conteudos_aba[i];
             for grupo in grupos {
                 conteudo.append(*grupo);
             }
             let cabecalho = &self.cabecalhos[i];
-            cabecalho.set_label(nome);
+            cabecalho.set_child(Some(&icones::imagem(icone, 20)));
             cabecalho.set_tooltip_text(Some(nome));
-            if let Some(rotulo) = cabecalho.child().and_downcast::<gtk4::Label>() {
-                rotulo.set_ellipsize(gtk4::pango::EllipsizeMode::End);
-                rotulo.set_single_line_mode(true);
-            }
             self.faixa_abas.append(cabecalho);
             self.area_aba.append(conteudo);
         }

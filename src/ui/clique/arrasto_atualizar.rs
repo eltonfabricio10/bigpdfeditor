@@ -109,6 +109,27 @@ pub(in super::super) fn atualizar_arrasto(
         }
     }
     match tipo {
+        super::super::janela::TipoArrasto::Bloco(i) if redimensionando => {
+            // Alça lateral: só a largura muda (fonte igual),
+            // texto requebra e a altura acompanha pelo delta.
+            if let Some(bloco) = a.estado.blocos.get_mut(i) {
+                if alca.0 > 0 {
+                    let teto = (largura_pag - inicial.x).max(20.0);
+                    let largura = (inicial.largura + dx).clamp(20.0, teto);
+                    bloco.largura_extra = largura - bloco.area.largura;
+                } else {
+                    // Esquerda: borda direita parada.
+                    let direita = inicial.direita();
+                    let novo_x = (inicial.x + dx).clamp(0.0, direita - 20.0);
+                    let largura = direita - novo_x;
+                    bloco.largura_extra = largura - bloco.area.largura;
+                    bloco.deslocamento.0 = desloc_inicial.1 + (novo_x - inicial.x);
+                }
+            }
+            a.pagina = pagina_inicial;
+            drop(a);
+            atualizar(app, widgets);
+        }
         super::super::janela::TipoArrasto::Bloco(i) => {
             let mut nova = Retangulo::new(
                 (inicial.x + dx).clamp(0.0, (largura_pag - inicial.largura).max(0.0)),
@@ -151,18 +172,16 @@ pub(in super::super) fn atualizar_arrasto(
         }
         super::super::janela::TipoArrasto::Imagem => {
             let nova = if redimensionando {
-                let mut nova = super::redimensionar_area(
+                let nova = super::redimensionar_area(
                     inicial,
                     alca,
                     dx,
                     dy,
                     a.manter_proporcao && a.cortando.is_none(),
                 );
-                nova.x = nova.x.clamp(0.0, (largura_pag - nova.largura).max(0.0));
-                nova.y = nova.y.clamp(0.0, (altura_pag - nova.altura).max(0.0));
-                nova.largura = nova.largura.min(largura_pag);
-                nova.altura = nova.altura.min(altura_pag);
-                nova
+                // Borda da página para só a borda arrastada;
+                // lado oposto (e eixo que não é da alça) parado.
+                super::prender_na_pagina(nova, inicial, alca, (largura_pag, altura_pag))
             } else {
                 // Mover: pode atravessar pra página seguinte/
                 // anterior na rolagem contínua.
@@ -563,6 +582,20 @@ mod testes_clique {
     }
 
     #[test]
+    pub(in super::super) fn clique_na_alca_fora_da_imagem_mantem_selecao() {
+        use bigpdfeditor::modelo::Retangulo;
+        let area = Retangulo::new(100.0, 100.0, 200.0, 100.0);
+        // Canto superior direito, metade da alça fora da área
+        // (foto do Elton): é alça, não branco.
+        assert!(super::super::sobre_alca(area, 12.0, 305.0, 95.0));
+        // Lado esquerdo, fora da área.
+        assert!(super::super::sobre_alca(area, 12.0, 95.0, 150.0));
+        // Centro da imagem não é alça; longe também não.
+        assert!(!super::super::sobre_alca(area, 12.0, 200.0, 150.0));
+        assert!(!super::super::sobre_alca(area, 12.0, 320.0, 80.0));
+    }
+
+    #[test]
     pub(in super::super) fn alcas_obedecem_a_direcao() {
         use bigpdfeditor::modelo::Retangulo;
         let ini = Retangulo::new(100.0, 100.0, 200.0, 100.0);
@@ -588,11 +621,51 @@ mod testes_clique {
         );
         let n = super::super::redimensionar_area(ini, (0, -1), 99.0, -20.0, false);
         assert_eq!((n.x, n.y, n.largura, n.altura), (100.0, 80.0, 200.0, 120.0));
-        // Com proporção, lado esquerdo acompanha no centro
-        // vertical (não cresce só pra baixo).
-        let n = super::super::redimensionar_area(ini, (-1, 0), -40.0, 0.0, true);
-        assert_eq!((n.x, n.largura, n.altura), (60.0, 240.0, 120.0));
-        assert_eq!(n.y + n.altura / 2.0, 150.0);
+        // Com proporção ligada, alça de lado continua só no
+        // eixo dela (regra do Elton): topo só altura sem mexer
+        // nas laterais, esquerda só largura sem mexer em
+        // cima/baixo — mesmo arrastando torto.
+        let n = super::super::redimensionar_area(ini, (0, -1), 99.0, -20.0, true);
+        assert_eq!((n.x, n.y, n.largura, n.altura), (100.0, 80.0, 200.0, 120.0));
+        let n = super::super::redimensionar_area(ini, (0, 1), 99.0, 20.0, true);
+        assert_eq!(
+            (n.x, n.y, n.largura, n.altura),
+            (100.0, 100.0, 200.0, 120.0)
+        );
+        let n = super::super::redimensionar_area(ini, (-1, 0), -40.0, 99.0, true);
+        assert_eq!((n.x, n.y, n.largura, n.altura), (60.0, 100.0, 240.0, 100.0));
+        let n = super::super::redimensionar_area(ini, (1, 0), 40.0, 99.0, true);
+        assert_eq!(
+            (n.x, n.y, n.largura, n.altura),
+            (100.0, 100.0, 240.0, 100.0)
+        );
+        // Canto com proporção: dois eixos juntos, canto oposto
+        // parado — inclusive arrastando reto pra baixo.
+        let n = super::super::redimensionar_area(ini, (1, 1), 0.0, 20.0, true);
+        assert_eq!(
+            (n.x, n.y, n.largura, n.altura),
+            (100.0, 100.0, 240.0, 120.0)
+        );
+        let n = super::super::redimensionar_area(ini, (-1, -1), -40.0, 0.0, true);
+        assert_eq!(
+            (n.x, n.y, n.direita(), n.baixo()),
+            (60.0, 80.0, 300.0, 200.0)
+        );
+        // Corte usa a mesma conta sem proporção: lado só no
+        // eixo dele, canto nos dois.
+        let n = super::super::redimensionar_area(ini, (0, -1), 99.0, -20.0, false);
+        assert_eq!((n.x, n.largura), (100.0, 200.0));
+        // Borda da página: só a borda arrastada para, o lado
+        // oposto não anda junto.
+        let n = super::super::redimensionar_area(ini, (0, -1), 0.0, -500.0, true);
+        let n = super::super::prender_na_pagina(n, ini, (0, -1), (595.0, 842.0));
+        assert_eq!((n.x, n.y, n.largura, n.baixo()), (100.0, 0.0, 200.0, 200.0));
+        let n = super::super::redimensionar_area(ini, (1, 0), 500.0, 0.0, true);
+        let n = super::super::prender_na_pagina(n, ini, (1, 0), (595.0, 842.0));
+        assert_eq!(
+            (n.x, n.y, n.direita(), n.altura),
+            (100.0, 100.0, 595.0, 100.0)
+        );
         // Cursor de seta dupla na direção de cada alça.
         assert_eq!(super::super::cursor_alca(1, 1), Some("nwse-resize"));
         assert_eq!(super::super::cursor_alca(1, -1), Some("nesw-resize"));

@@ -500,6 +500,7 @@ fn inline_desce_com_bloco_editado_e_overlay_preserva() {
             trechos: Vec::new(),
             trechos_originais: Vec::new(),
             deslocamento: (0.0, 0.0),
+            largura_extra: 0.0,
         }],
         ..Estado::default()
     };
@@ -608,6 +609,7 @@ fn estado_editar() -> Estado {
                     trechos: Vec::new(),
                     trechos_originais: Vec::new(),
                     deslocamento: (0.0, 0.0),
+                    largura_extra: 0.0,
         }],
         ..Estado::default()
     }
@@ -1589,6 +1591,7 @@ fn inline_estoura_pra_pagina_extra() {
             trechos: Vec::new(),
             trechos_originais: Vec::new(),
             deslocamento: (0.0, 0.0),
+            largura_extra: 0.0,
         }],
         ..Estado::default()
     };

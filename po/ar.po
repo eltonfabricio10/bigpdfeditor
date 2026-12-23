@@ -99,8 +99,8 @@ msgid "Go to page"
 msgstr "الانتقال إلى صفحة"
 
 #. campo: pagina_de
-msgid "/ {total}"
-msgstr "/ {total}"
+msgid "of {total}"
+msgstr "من {total}"
 
 #. campo: usar_valor
 msgid "Use: {valor}"
@@ -815,8 +815,8 @@ msgstr "ملف"
 msgid "Edit"
 msgstr "تحرير"
 
-#. campo: menu_ver
-msgid "View"
+#. campo: menu_exibir
+msgid "Display"
 msgstr "عرض"
 
 #. campo: desfazer
@@ -842,3 +842,15 @@ msgstr "اللوحة الجانبية على اليمين"
 #. campo: fonte_equivalente_aviso
 msgid "The original font does not have {letras}; that part came out in an equivalent font."
 msgstr "الخط الأصلي لا يحتوي على {letras}؛ خرج هذا الجزء بخط مكافئ."
+
+#. campo: menu_sobre
+msgid "About"
+msgstr "حول"
+
+#. campo: mostrar_barra_classica
+msgid "Show classic menu bar"
+msgstr "إظهار شريط القوائم الكلاسيكي"
+
+#. campo: sair
+msgid "Quit"
+msgstr "خروج"

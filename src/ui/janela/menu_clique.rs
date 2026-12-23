@@ -514,8 +514,45 @@ pub(in super::super) fn mostrar_menu_clique(app: &Compartilhado, widgets: &Tela,
     popover.set_parent(&widgets.area);
     popover.set_has_arrow(false);
     popover.set_pointing_to(Some(&gtk4::gdk::Rectangle::new(x as i32, y as i32, 1, 1)));
+    let textos = app.borrow().textos();
     for (rotulo, atalho, sensivel, acao) in itens {
-        let linha = gtk4::Box::new(gtk4::Orientation::Horizontal, 24);
+        let linha = gtk4::Box::new(gtk4::Orientation::Horizontal, 10);
+        // Ícone Tabler em cada item, igual ao menu principal.
+        let icone = if rotulo == textos.copiar || rotulo == textos.copiar_texto {
+            "forms"
+        } else if rotulo == textos.apagar_selecionados
+            || rotulo == textos.apagar_imagem
+            || rotulo == textos.apagar_texto_editado
+        {
+            "trash"
+        } else if rotulo == textos.limpar_campo || rotulo == textos.limpar_selecao {
+            "eraser"
+        } else if rotulo == textos.data_de_hoje {
+            "calendar"
+        } else if rotulo == textos.assinatura {
+            "signature"
+        } else if rotulo == textos.inserir_imagem || rotulo == textos.substituir_imagem {
+            "photo"
+        } else if rotulo == textos.inserir_pagina_branco {
+            "file-plus"
+        } else if rotulo == textos.girar_pagina || rotulo == textos.girar_direita {
+            "rotate-clockwise"
+        } else if rotulo == textos.cortar_imagem {
+            "forms"
+        } else if rotulo == textos.propriedades {
+            "settings"
+        } else if rotulo == textos.colar {
+            "file-text"
+        } else if rotulo == textos.centro_horizontal
+            || rotulo == textos.centro_vertical
+            || rotulo == textos.margem_esquerda
+            || rotulo == textos.margem_direita
+        {
+            "align-center"
+        } else {
+            "pencil"
+        };
+        linha.append(&icones::imagem(icone, 16));
         let nome = gtk4::Label::new(Some(&rotulo));
         nome.set_xalign(0.0);
         nome.set_hexpand(true);

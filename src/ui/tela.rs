@@ -56,7 +56,8 @@ pub(super) fn delta_bloco(bloco: &Bloco) -> f64 {
         return 0.0;
     }
     let linhas_novas =
-        reflow::quebrar_paragrafo(&bloco.texto, bloco.area.largura, &bloco.formato).len() as f64;
+        reflow::quebrar_paragrafo(&bloco.texto, reflow::largura_bloco(bloco), &bloco.formato).len()
+            as f64;
     let altura_original = bloco.formato_original.altura_linha_simples();
     let linhas_originais = (bloco.area.altura / altura_original).round().max(1.0);
     let delta = linhas_novas * altura_linha - linhas_originais * altura_original;
@@ -614,7 +615,14 @@ fn pintar_fundo(
         contexto.save().ok();
         contexto.rectangle(MARGEM_FOLHA, topo, largura * zoom, pe - topo);
         contexto.clip();
-        let _ = contexto.set_source_surface(superficie, MARGEM_FOLHA, topo - segmento.y0 * zoom);
+        // Origem da superfície no pixel inteiro: origem
+        // fracionária reamostra a faixa e deixa fio de cabelo
+        // na costura entre segmentos.
+        let _ = contexto.set_source_surface(
+            superficie,
+            MARGEM_FOLHA,
+            topo - (segmento.y0 * zoom).round(),
+        );
         let _ = contexto.paint();
         contexto.restore().ok();
     }
@@ -656,7 +664,7 @@ fn pintar_fundo(
             let _ = contexto.set_source_surface(
                 superficie,
                 MARGEM_FOLHA,
-                MARGEM_FOLHA + restauracao.desloc_topo * zoom,
+                MARGEM_FOLHA + (restauracao.desloc_topo * zoom).round(),
             );
             let _ = contexto.paint();
             contexto.restore().ok();
@@ -668,12 +676,16 @@ fn pintar_fundo(
     if !ocultar.is_empty() {
         contexto.set_source_rgb(previa.fundo.0, previa.fundo.1, previa.fundo.2);
         for area in ocultar {
-            contexto.rectangle(
-                MARGEM_FOLHA + area.x * zoom,
-                MARGEM_FOLHA + area.y * zoom,
-                area.largura * zoom,
-                area.altura * zoom,
+            // Bordas no pixel inteiro, sem fio de antialias.
+            let (x0, y0) = (
+                (MARGEM_FOLHA + area.x * zoom).floor(),
+                (MARGEM_FOLHA + area.y * zoom).floor(),
             );
+            let (x1, y1) = (
+                (MARGEM_FOLHA + area.direita() * zoom).ceil(),
+                (MARGEM_FOLHA + area.baixo() * zoom).ceil(),
+            );
+            contexto.rectangle(x0, y0, x1 - x0, y1 - y0);
             let _ = contexto.fill();
         }
     }

@@ -99,8 +99,8 @@ msgid "Go to page"
 msgstr "转到页面"
 
 #. campo: pagina_de
-msgid "/ {total}"
-msgstr "/ {total}"
+msgid "of {total}"
+msgstr "共 {total} 页"
 
 #. campo: usar_valor
 msgid "Use: {valor}"
@@ -815,9 +815,9 @@ msgstr "文件"
 msgid "Edit"
 msgstr "编辑"
 
-#. campo: menu_ver
-msgid "View"
-msgstr "查看"
+#. campo: menu_exibir
+msgid "Display"
+msgstr "显示"
 
 #. campo: desfazer
 msgid "Undo"
@@ -842,3 +842,15 @@ msgstr "侧边栏在右侧"
 #. campo: fonte_equivalente_aviso
 msgid "The original font does not have {letras}; that part came out in an equivalent font."
 msgstr "原字体没有 {letras}；这部分已用等效字体输出。"
+
+#. campo: menu_sobre
+msgid "About"
+msgstr "关于"
+
+#. campo: mostrar_barra_classica
+msgid "Show classic menu bar"
+msgstr "显示经典菜单栏"
+
+#. campo: sair
+msgid "Quit"
+msgstr "退出"

@@ -99,8 +99,8 @@ msgid "Go to page"
 msgstr "Ga naar pagina"
 
 #. campo: pagina_de
-msgid "/ {total}"
-msgstr "/ {total}"
+msgid "of {total}"
+msgstr "van {total}"
 
 #. campo: usar_valor
 msgid "Use: {valor}"
@@ -815,9 +815,9 @@ msgstr "Bestand"
 msgid "Edit"
 msgstr "Bewerken"
 
-#. campo: menu_ver
-msgid "View"
-msgstr "Beeld"
+#. campo: menu_exibir
+msgid "Display"
+msgstr "Weergave"
 
 #. campo: desfazer
 msgid "Undo"
@@ -842,3 +842,15 @@ msgstr "Zijpaneel rechts"
 #. campo: fonte_equivalente_aviso
 msgid "The original font does not have {letras}; that part came out in an equivalent font."
 msgstr "Het originele lettertype heeft {letras} niet; dat deel kwam er in een gelijkwaardig lettertype uit."
+
+#. campo: menu_sobre
+msgid "About"
+msgstr "Over"
+
+#. campo: mostrar_barra_classica
+msgid "Show classic menu bar"
+msgstr "Klassieke menubalk tonen"
+
+#. campo: sair
+msgid "Quit"
+msgstr "Afsluiten"

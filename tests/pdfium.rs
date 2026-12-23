@@ -527,3 +527,59 @@ fn tamanho_e_o_da_folha_nao_o_nominal() {
         trechos[0].tamanho
     );
 }
+
+/// Lista numerada com negrito, palavra por trecho e vão de
+/// tinta pequeno entre palavras: abrir pra editar preserva
+/// espaços e linhas como no original (defeito do Elton:
+/// "ouvirestrela,aponteparacima").
+#[test]
+fn lista_numerada_negrito_preserva_espacos() {
+    use bigpdfeditor::modelo::Retangulo;
+    use bigpdfeditor::pdfium::{CorRgba, FonteTrecho, Trecho};
+    let trecho = |texto: &str, x: f64, y: f64, largura: f64| Trecho {
+        pagina: 0,
+        indice_objeto: 0,
+        texto: texto.to_string(),
+        fonte: FonteTrecho {
+            nome: "Helvetica".into(),
+            nome_completo: "Helvetica".into(),
+            familia: "Helvetica".into(),
+            embutida: false,
+            peso: 400,
+        },
+        tamanho: 14.0,
+        cor: CorRgba {
+            r: 0,
+            g: 0,
+            b: 0,
+            a: 255,
+        },
+        area: Retangulo::new(x, y, largura, 11.0),
+    };
+    // Vão de tinta de 1,2pt (0,09 corpo) entre palavras.
+    let trechos = vec![
+        trecho("1.", 80.0, 100.0, 14.0),
+        trecho("Quando", 95.2, 100.0, 52.0),
+        trecho("ouvir", 144.4, 100.0, 30.0),
+        trecho("estrela", 175.6, 100.0, 42.0),
+        trecho(",", 218.2, 100.0, 4.0),
+        trecho("aponte", 223.4, 100.0, 40.0),
+        trecho("para", 264.6, 100.0, 28.0),
+        trecho("cima.", 293.8, 100.0, 36.0),
+        trecho("2.", 80.0, 122.0, 14.0),
+        trecho("Quando", 95.2, 122.0, 48.0),
+        trecho("ouvir", 144.4, 122.0, 30.0),
+        trecho("caminho", 175.6, 122.0, 55.0),
+        trecho(",", 231.2, 122.0, 4.0),
+        trecho("mova", 236.4, 122.0, 32.0),
+        trecho("os", 269.6, 122.0, 14.0),
+        trecho("dedos", 284.8, 122.0, 36.0),
+    ];
+    let linhas = pdfium::linhas_de_trechos(&trechos);
+    assert_eq!(linhas.len(), 2, "linhas: {linhas:?}");
+    assert_eq!(
+        linhas[0].texto,
+        "1. Quando ouvir estrela, aponte para cima."
+    );
+    assert_eq!(linhas[1].texto, "2. Quando ouvir caminho, mova os dedos");
+}

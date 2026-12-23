@@ -99,8 +99,8 @@ msgid "Go to page"
 msgstr "Vai alla pagina"
 
 #. campo: pagina_de
-msgid "/ {total}"
-msgstr "/ {total}"
+msgid "of {total}"
+msgstr "di {total}"
 
 #. campo: usar_valor
 msgid "Use: {valor}"
@@ -815,8 +815,8 @@ msgstr "File"
 msgid "Edit"
 msgstr "Modifica"
 
-#. campo: menu_ver
-msgid "View"
+#. campo: menu_exibir
+msgid "Display"
 msgstr "Visualizza"
 
 #. campo: desfazer
@@ -842,3 +842,15 @@ msgstr "Pannello laterale a destra"
 #. campo: fonte_equivalente_aviso
 msgid "The original font does not have {letras}; that part came out in an equivalent font."
 msgstr "Il carattere originale non ha {letras}; quella parte è uscita in un carattere equivalente."
+
+#. campo: menu_sobre
+msgid "About"
+msgstr "Informazioni"
+
+#. campo: mostrar_barra_classica
+msgid "Show classic menu bar"
+msgstr "Mostra barra dei menu classica"
+
+#. campo: sair
+msgid "Quit"
+msgstr "Esci"
