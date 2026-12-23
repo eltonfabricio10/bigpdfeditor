@@ -209,17 +209,15 @@ pub(super) struct Arrasto {
     pub(super) mover_inicial: Vec<(u8, usize, f64, f64)>,
 }
 
-/// Menu abre no hover (decisão do Elton): geração cancela o
-/// fechamento agendado quando o mouse entra em outro menu,
-/// `ligado` evita empilhar controlador no botão hambúrguer
-/// (persistente, enquanto os menus remontam) e `subs` guarda
-/// os submenus abertos pra fechar os vizinhos ao trocar.
+/// Menu só abre no clique, hambúrguer e clássica (decisão
+/// do Elton); hover só dentro do menu aberto — item abre
+/// submenu e, na clássica, vizinho troca com menu aberto.
+/// `subs` guarda os submenus abertos pra fechar os vizinhos
+/// ao trocar.
 pub(super) struct MenuHover {
-    pub(super) geracao: Cell<u64>,
-    pub(super) ligado: Cell<bool>,
     pub(super) subs: RefCell<Vec<gtk4::Popover>>,
     /// Popovers da barra clássica (botão comum, sem setinha
-    /// de MenuButton): guardados pra fechar/trocar no hover.
+    /// de MenuButton): guardados pra trocar/fechar.
     pub(super) classicos: RefCell<Vec<gtk4::Popover>>,
 }
 

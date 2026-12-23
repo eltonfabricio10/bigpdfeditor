@@ -799,14 +799,13 @@ fn grupos_menu(
     ]
 }
 
-/// Barra clássica e submenus abrem no hover: passar o mouse
-/// abre, passar pro vizinho troca, sair de tudo fecha depois
-/// de um respiro (sem piscar no vão botão→menu). Hambúrguer
-/// é exceção: só abre no clique (ver ligar_hover_hamburguer).
-fn hover_entrar(widgets: &Tela) {
-    let g = widgets.menu_hover.geracao.get().wrapping_add(1);
-    widgets.menu_hover.geracao.set(g);
-}
+// Menu de verdade (decisão do Elton): hambúrguer e barra
+// clássica só abrem no clique; com um menu aberto, passar
+// o mouse pro vizinho troca; fecha no segundo clique, no
+// Esc ou clicando fora. Hover sozinho não abre nem fecha
+// nada — abrir/fechar no hover fazia o menu sumir e o
+// Sobre abrir sozinho na mão dele. Submenu dentro do menu
+// aberto abre no hover do item, como sempre.
 
 /// Fecha os submenus abertos, menos `exceto` e menos os
 /// ancestrais de `manter`. Ancestral é o popover que contém
@@ -841,13 +840,10 @@ fn fechar_subs(widgets: &Tela, exceto: Option<&gtk4::Popover>, manter: Option<&g
     }
 }
 
+/// Fecha os menus de topo da barra clássica. O hambúrguer
+/// fica fora: quem fecha ele é o próprio MenuButton
+/// (segundo clique, Esc, clique fora) ou ação escolhida.
 fn fechar_topo(widgets: &Tela, exceto: Option<&gtk4::Popover>) {
-    if let Some(popover) = widgets.menu.popover()
-        && Some(&popover) != exceto
-        && popover.is_visible()
-    {
-        popover.popdown();
-    }
     for popover in widgets.menu_hover.classicos.borrow().iter() {
         if Some(popover) != exceto && popover.is_visible() {
             popover.popdown();
@@ -855,20 +851,15 @@ fn fechar_topo(widgets: &Tela, exceto: Option<&gtk4::Popover>) {
     }
 }
 
-fn hover_sair(widgets: &Tela) {
-    hover_entrar(widgets);
-    let geracao = widgets.menu_hover.geracao.get();
-    let widgets2 = widgets.clone();
-    gtk4::glib::timeout_add_local_once(std::time::Duration::from_millis(350), move || {
-        if widgets2.menu_hover.geracao.get() == geracao {
-            fechar_subs(&widgets2, None, None);
-            fechar_topo(&widgets2, None);
-        }
-    });
+fn fechar_hamburguer(widgets: &Tela) {
+    if let Some(popover) = widgets.menu.popover()
+        && popover.is_visible()
+    {
+        popover.popdown();
+    }
 }
 
 fn abrir_topo(widgets: &Tela, popover: &gtk4::Popover) {
-    hover_entrar(widgets);
     fechar_subs(widgets, None, None);
     fechar_topo(widgets, Some(popover));
     // Popover sem janela por trás (menu remontado) não abre:
@@ -878,44 +869,24 @@ fn abrir_topo(widgets: &Tela, popover: &gtk4::Popover) {
     }
 }
 
-fn ligar_hover_popover(widgets: &Tela, popover: &gtk4::Popover) {
-    let movimento = gtk4::EventControllerMotion::new();
-    let widgets2 = widgets.clone();
-    movimento.connect_enter(move |_, _, _| hover_entrar(&widgets2));
-    let widgets2 = widgets.clone();
-    movimento.connect_leave(move |_| hover_sair(&widgets2));
-    popover.add_controller(movimento);
-}
-
+/// Barra clássica: hover só troca pro vizinho quando já tem
+/// menu aberto; com tudo fechado, passar o mouse não abre.
 fn ligar_hover_botao_topo(widgets: &Tela, botao: &gtk4::Button, popover: &gtk4::Popover) {
     let movimento = gtk4::EventControllerMotion::new();
     let widgets2 = widgets.clone();
     let popover2 = popover.clone();
-    movimento.connect_enter(move |_, _, _| abrir_topo(&widgets2, &popover2));
-    let widgets2 = widgets.clone();
-    movimento.connect_leave(move |_| hover_sair(&widgets2));
+    movimento.connect_enter(move |_, _, _| {
+        let algum_aberto = widgets2
+            .menu_hover
+            .classicos
+            .borrow()
+            .iter()
+            .any(|p| p.is_visible());
+        if algum_aberto && !popover2.is_visible() {
+            abrir_topo(&widgets2, &popover2);
+        }
+    });
     botao.add_controller(movimento);
-}
-
-/// Hambúrguer só abre no clique (decisão do Elton): passar
-/// o mouse por cima não abre — era esse hover que derrubava
-/// o app ao abrir o menu sem clicar. Dentro dele, grupos e
-/// submenus seguem no hover; a barra clássica também. O
-/// controlador aqui só cancela o fechamento pendente quando
-/// o mouse volta pro botão com o menu já aberto, e agenda o
-/// fechamento ao sair de tudo. Botão persistente (o menu
-/// remonta): controlador uma vez só.
-fn ligar_hover_hamburguer(widgets: &Tela) {
-    if widgets.menu_hover.ligado.get() {
-        return;
-    }
-    widgets.menu_hover.ligado.set(true);
-    let movimento = gtk4::EventControllerMotion::new();
-    let widgets2 = widgets.clone();
-    movimento.connect_enter(move |_, _, _| hover_entrar(&widgets2));
-    let widgets2 = widgets.clone();
-    movimento.connect_leave(move |_| hover_sair(&widgets2));
-    widgets.menu.add_controller(movimento);
 }
 
 /// Submenu (grupo do hambúrguer, Zoom, Tema): abre no hover
@@ -927,7 +898,6 @@ fn abrir_submenu(
     itens: &[ItemMenuPrincipal],
     celula: &Rc<RefCell<Option<gtk4::Popover>>>,
 ) {
-    hover_entrar(widgets);
     // Botão fora da janela (menu pai já fechou/remontou):
     // abrir submenu aqui é o segfault do realize fora de
     // toplevel. Sem janela por trás, não abre nada.
@@ -951,7 +921,6 @@ fn abrir_submenu(
             }
             p.unparent();
         });
-        ligar_hover_popover(widgets, &sub);
     }
     if sub.parent().is_none() {
         sub.set_parent(botao);
@@ -967,36 +936,26 @@ fn abrir_submenu(
     }
 }
 
-/// Sobre não tem submenu (decisão do Elton): clique abre a
-/// janela direto; hover também, depois de um respiro de
-/// intenção — só passar por cima a caminho de outro menu
-/// não abre janela na cara.
+/// Sobre não tem submenu e só abre no clique (decisão do
+/// Elton): hover nele nunca abre a janela — com respiro de
+/// intenção ela abria sozinha na cara dele. Hover só fecha
+/// o submenu vizinho, igual a item comum.
 fn ligar_sobre(widgets: &Tela, botao: &gtk4::Button, classica: bool) {
-    let ativar = |widgets: &Tela| {
-        fechar_subs(widgets, None, None);
-        fechar_topo(widgets, None);
-        let _ = gtk4::prelude::WidgetExt::activate_action(&widgets.janela, "win.sobre", None);
-    };
     let widgets2 = widgets.clone();
-    botao.connect_clicked(move |_| ativar(&widgets2));
+    botao.connect_clicked(move |_| {
+        fechar_subs(&widgets2, None, None);
+        fechar_topo(&widgets2, None);
+        fechar_hamburguer(&widgets2);
+        let _ = gtk4::prelude::WidgetExt::activate_action(&widgets2.janela, "win.sobre", None);
+    });
     let movimento = gtk4::EventControllerMotion::new();
     let widgets2 = widgets.clone();
     movimento.connect_enter(move |_, _, _| {
-        hover_entrar(&widgets2);
         fechar_subs(&widgets2, None, None);
         if classica {
             fechar_topo(&widgets2, None);
         }
-        let geracao = widgets2.menu_hover.geracao.get();
-        let widgets3 = widgets2.clone();
-        gtk4::glib::timeout_add_local_once(std::time::Duration::from_millis(400), move || {
-            if widgets3.menu_hover.geracao.get() == geracao {
-                ativar(&widgets3);
-            }
-        });
     });
-    let widgets2 = widgets.clone();
-    movimento.connect_leave(move |_| hover_entrar(&widgets2));
     botao.add_controller(movimento);
 }
 
@@ -1071,7 +1030,6 @@ fn popover_itens(
             let celula2 = celula_sub.clone();
             movimento.connect_enter(move |_, _, _| {
                 if subitens.is_empty() {
-                    hover_entrar(&widgets2);
                     // Fecha o submenu vizinho, nunca o menu
                     // que contém este item.
                     fechar_subs(&widgets2, None, Some(botao2.upcast_ref::<gtk4::Widget>()));
@@ -1194,9 +1152,10 @@ pub(in super::super) fn montar_menus(app: &Compartilhado, widgets: &Tela) {
     let popover = gtk4::Popover::new();
     popover.set_has_arrow(false);
     popover.set_child(Some(&caixa));
-    ligar_hover_popover(widgets, &popover);
+    // Sem controlador de hover no hambúrguer nem no popover
+    // dele: aberto no clique, fica aberto até segundo
+    // clique, Esc ou clique fora.
     widgets.menu.set_popover(Some(&popover));
-    ligar_hover_hamburguer(widgets);
     // Barra clássica: um botão nomeado por grupo, botão
     // comum sem setinha (MenuButton desenha seta feia).
     // Solta os popovers antes dos botões sumirem, senão o
@@ -1219,7 +1178,6 @@ pub(in super::super) fn montar_menus(app: &Compartilhado, widgets: &Tela) {
         let botao = gtk4::Button::with_label(&rotulo);
         botao.add_css_class("flat");
         let popover = popover_itens(app, widgets, itens);
-        ligar_hover_popover(widgets, &popover);
         popover.set_parent(&botao);
         widgets
             .menu_hover

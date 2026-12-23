@@ -397,8 +397,6 @@ pub fn construir(
         acoes_menu: RefCell::new(Vec::new()),
         menu_estado: Cell::new(None),
         menu_hover: MenuHover {
-            geracao: Cell::new(0),
-            ligado: Cell::new(false),
             subs: RefCell::new(Vec::new()),
             classicos: RefCell::new(Vec::new()),
         },
