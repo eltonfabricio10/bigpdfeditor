@@ -35,7 +35,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             libgtk-4-dev libadwaita-1-dev libpoppler-glib-dev \
-            libcairo2-dev pkg-config gettext
+            libcairo2-dev pkg-config gettext \
+            fonts-noto-cjk fonts-noto-color-emoji fonts-noto-core
 
       - name: Rust estável com fmt e clippy
         uses: dtolnay/rust-toolchain@stable
