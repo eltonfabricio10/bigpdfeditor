@@ -441,6 +441,31 @@ pub fn salvar_copia_opcoes(
             }
         }
     }
+    // Objeto de cada página final: duplicada (mesma origem de
+    // novo) ganha clone ANTES de desenhar qualquer edição, senão
+    // as duas desenham no mesmo objeto e se misturam na cópia.
+    let mut ids_finais: Vec<Option<ObjectId>> = Vec::with_capacity(finais.len());
+    {
+        let mut vistos: std::collections::HashMap<usize, ObjectId> =
+            std::collections::HashMap::new();
+        for pagina_doc in &finais {
+            match pagina_doc.origem {
+                Some(origem) => {
+                    let original_id = paginas[&((origem + 1) as u32)];
+                    match vistos.entry(origem) {
+                        std::collections::hash_map::Entry::Occupied(_) => {
+                            ids_finais.push(Some(clonar_pagina(&mut doc, original_id)));
+                        }
+                        std::collections::hash_map::Entry::Vacant(vaga) => {
+                            vaga.insert(original_id);
+                            ids_finais.push(Some(original_id));
+                        }
+                    }
+                }
+                None => ids_finais.push(None),
+            }
+        }
+    }
     let mut fontes = Fontes::new(estado, nomes_ocupados.clone());
     let mut extras: Vec<PaginaExtra> = Vec::new();
     // Conteúdo desenhado sobre página em branco inserida:
@@ -456,9 +481,7 @@ pub fn salvar_copia_opcoes(
         if let Some(progresso) = &opcoes.progresso {
             progresso(indice, total_final);
         }
-        let pagina_id_opt = pagina_doc
-            .origem
-            .and_then(|origem| paginas.get(&((origem + 1) as u32)).copied());
+        let pagina_id_opt = ids_finais[indice];
         let (largura_pag, altura_pag) = match pagina_id_opt {
             Some(pagina_id) => conteudo::tamanho_pagina(&doc, pagina_id),
             None => (pagina_doc.largura, pagina_doc.altura),
@@ -487,7 +510,17 @@ pub fn salvar_copia_opcoes(
             .iter()
             .filter(|i| i.pagina == indice && i.original.is_some())
             .collect();
-        let reconstruir = !editados.is_empty() || !imagens_originais.is_empty();
+        // Linha do documento mexida/apagada também reconstrói:
+        // o grupo original sai do fluxo e a forma redesenha
+        // no lugar (sem duplicar o traço).
+        let formas_mexidas: Vec<usize> = estado
+            .formas
+            .iter()
+            .filter(|f| f.pagina == indice && f.original_mexida())
+            .filter_map(|f| f.original.as_ref().map(|o| o.ocorrencia))
+            .collect();
+        let reconstruir =
+            !editados.is_empty() || !imagens_originais.is_empty() || !formas_mexidas.is_empty();
 
         // Grupos do desenho original (parse uma vez por página mexida).
         let grupos = if reconstruir {
@@ -607,7 +640,10 @@ pub fn salvar_copia_opcoes(
             let altura_linha = bloco.formato.altura_linha();
             let altura_original = bloco.formato_original.altura_linha_simples();
             let linhas_originais = (bloco.area.altura / altura_original).round().max(1.0);
-            let delta = if bloco.texto.trim().is_empty() {
+            let delta = if bloco.eh_inserido() {
+                // Caixa de texto nova não empurra a página.
+                0.0
+            } else if bloco.texto.trim().is_empty() {
                 -bloco.area.altura
             } else {
                 linhas.len() as f64 * altura_linha - linhas_originais * altura_original
@@ -740,10 +776,18 @@ pub fn salvar_copia_opcoes(
             let mut ops_imagens_por_cima: Vec<Operation> = Vec::new();
 
             for grupo in &grupos {
+                // Linha do documento que virou elemento mexido/
+                // apagado: o desenho original sai; a forma
+                // redesenha por cima no lugar novo.
+                if grupo.tipo == Tipo::Caminho && formas_mexidas.contains(&grupo.ordem) {
+                    continue;
+                }
                 // Grupo dentro de um bloco editado: sai (será redesenhado).
                 let dono = editado_info.iter().find(|e| {
                     let bloco = &estado.blocos[e.indice];
-                    grupo.tipo == Tipo::Texto && dentro(grupo, &bloco.area)
+                    // Caixa inserida não é dona de texto nenhum:
+                    // o que está embaixo dela continua na cópia.
+                    !bloco.eh_inserido() && grupo.tipo == Tipo::Texto && dentro(grupo, &bloco.area)
                 });
                 if let Some(info) = dono {
                     if !inseriu_redesenho.contains(&info.indice) {
@@ -828,9 +872,11 @@ pub fn salvar_copia_opcoes(
             for info in &editado_info {
                 if !inseriu_redesenho.contains(&info.indice) {
                     let bloco = &estado.blocos[info.indice];
-                    let mut cobertura = Tela::new(altura_pag);
-                    cobertura.cobrir(bloco.area);
-                    ops_base.extend(cobertura.ops);
+                    if !bloco.eh_inserido() {
+                        let mut cobertura = Tela::new(altura_pag);
+                        cobertura.cobrir(bloco.area);
+                        ops_base.extend(cobertura.ops);
+                    }
                     let ops = redesenhar(info, &mut fontes, &mut itens_extra);
                     ops_base.extend(ops);
                 }
@@ -962,21 +1008,22 @@ pub fn salvar_copia_opcoes(
                 &|t: &mut Tela, y_destino: f64| {
                     let a = Retangulo::new(area.x, y_destino, area.largura, area.altura);
                     let cor = crate::modelo::Cor::AZUL_CANETA;
-                    let folga = (a.largura.min(a.altura) * 0.05).clamp(0.3, 1.0);
                     let espessura = (a.largura.min(a.altura) * 0.2).clamp(1.4, 3.0);
+                    let folga_x = espessura / 2.0 + 0.2;
+                    let folga_y = 0.5;
                     t.linha(
-                        a.x + folga,
-                        a.y + folga,
-                        a.direita() - folga,
-                        a.baixo() - folga,
+                        a.x + folga_x,
+                        a.y + folga_y,
+                        a.direita() - folga_x,
+                        a.baixo() - folga_y,
                         cor,
                         espessura,
                     );
                     t.linha(
-                        a.x + folga,
-                        a.baixo() - folga,
-                        a.direita() - folga,
-                        a.y + folga,
+                        a.x + folga_x,
+                        a.baixo() - folga_y,
+                        a.direita() - folga_x,
+                        a.y + folga_y,
                         cor,
                         espessura,
                     );
@@ -1018,6 +1065,30 @@ pub fn salvar_copia_opcoes(
                     let destino = Retangulo::new(area.x, y_destino, area.largura, area.altura);
                     t.sombra(destino, sombra.0, sombra.1.0, sombra.1.1, sombra.2);
                     t.imagem_rotacionada(&nome, destino, rotacao)
+                },
+                &mut tela,
+                &mut itens_extra,
+            );
+        }
+
+        // --- Formas do usuário ---
+        for forma in estado
+            .formas
+            .iter()
+            .filter(|f| f.pagina == indice && !f.apagada)
+            // Linha do documento ainda no lugar já está no
+            // fluxo original: redesenhar duplicaria o traço.
+            .filter(|f| f.original.is_none() || f.original_mexida())
+        {
+            let forma = forma.clone();
+            let y = forma.area.y + desloc_overlay(forma.area.y);
+            rotear(
+                y,
+                forma.area.altura,
+                &|t: &mut Tela, y_destino: f64| {
+                    let mut destino = forma.clone();
+                    destino.area.y = y_destino;
+                    t.forma(&destino);
                 },
                 &mut tela,
                 &mut itens_extra,
@@ -1100,7 +1171,14 @@ pub fn salvar_copia_opcoes(
 
     if !extras.is_empty() || estado.paginas_alteradas(total) {
         montar_paginas(
-            &mut doc, &paginas, &finais, extras, brancas, &fontes, textos,
+            &mut doc,
+            &paginas,
+            &finais,
+            &ids_finais,
+            extras,
+            brancas,
+            &fontes,
+            textos,
         )?;
     }
     relatorio.fontes = fontes.descricoes.clone();

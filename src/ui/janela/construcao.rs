@@ -2,9 +2,9 @@
 
 #![allow(unused_imports)]
 use super::super::acoes::{
-    abrir_configuracoes, alinhar_na_folha, apagar_imagem, apagar_pagina, escolher_imagem,
-    escolher_salvar, girar_imagem, girar_pagina, inserir_assinatura, inserir_data,
-    inserir_pagina_branco, tamanho_imagem_cm,
+    abrir_configuracoes, alinhar_na_folha, apagar_forma, apagar_imagem, apagar_pagina,
+    duplicar_pagina, escolher_imagem, escolher_salvar, girar_imagem, girar_pagina,
+    inserir_assinatura, inserir_data, inserir_forma, inserir_pagina_branco, tamanho_imagem_cm,
 };
 use super::super::barra::{AcaoBarra, Barra, ContextoPainel, PainelExtras, RECUO_PT};
 use super::super::clique::{atualizar_arrasto, clicar_folha, comecar_arrasto, proximo_campo};
@@ -73,6 +73,7 @@ pub fn construir(
         selecao_area: None,
         espaco: false,
         zoom: 1.0,
+        zoom_previa: false,
         selecao: Selecao::Nenhuma,
         editando_bloco: false,
         editando_campo: false,
@@ -237,11 +238,11 @@ pub fn construir(
 
     let rolagem = gtk4::ScrolledWindow::new();
     rolagem.add_css_class("fundo-folha");
-    // Barra de rolagem visível de verdade: sem overlay que some
-    // no hover, vertical sempre com documento, horizontal só
-    // quando o zoom passa da largura.
+    // Barras de rolagem visíveis de verdade: sem overlay que
+    // some no hover, as duas sempre (horizontal anda quando o
+    // zoom passa da largura; Shift+roda também rola de lado).
     rolagem.set_overlay_scrolling(false);
-    rolagem.set_policy(gtk4::PolicyType::Automatic, gtk4::PolicyType::Always);
+    rolagem.set_policy(gtk4::PolicyType::Always, gtk4::PolicyType::Always);
     rolagem.set_child(Some(&fixo));
     rolagem.set_vexpand(true);
     rolagem.set_hexpand(true);
@@ -265,10 +266,13 @@ pub fn construir(
         editor.set_valign(gtk4::Align::Fill);
         camada.put(editor, 0.0, 0.0);
     }
-    // A folha desenhada para antes da barra de rolagem: sem
-    // isto ela pintava por cima da barra e ela "não existia".
+    // A folha desenhada para antes das barras de rolagem: sem
+    // isto ela pintava por cima e a barra "não existia" (era o
+    // caso da horizontal, coberta no rodapé).
     area.set_margin_end(LARGURA_BARRA_ROLAGEM);
+    area.set_margin_bottom(LARGURA_BARRA_ROLAGEM);
     camada.set_margin_end(LARGURA_BARRA_ROLAGEM);
+    camada.set_margin_bottom(LARGURA_BARRA_ROLAGEM);
     sobreposicao.add_overlay(&camada);
     // A folha é o documento: coordenadas do PDF, sempre esquerda→direita,
     // mesmo com a interface em árabe/hebraico.
@@ -388,6 +392,11 @@ pub fn construir(
         acao_fechar,
         acoes_menu: RefCell::new(Vec::new()),
         menu_estado: Cell::new(None),
+        menu_hover: MenuHover {
+            geracao: Cell::new(0),
+            ligado: Cell::new(false),
+            subs: RefCell::new(Vec::new()),
+        },
         botao_lateral: botao_lateral.clone(),
         camada,
         rotulo_data,
@@ -648,6 +657,8 @@ pub(in super::super) fn instalar_css() {
          paned > separator { min-width: 6px; background-color: alpha(@window_fg_color, 0.18); } \
          scrollbar.vertical { min-width: 14px; } \
          scrollbar.vertical slider { min-width: 10px; } \
+         scrollbar.horizontal { min-height: 14px; } \
+         scrollbar.horizontal slider { min-height: 10px; } \
          .campo-folha { background: rgba(120,170,255,0.15); border: 1px solid rgba(60,110,220,0.7); \
          border-radius: 3px; padding: 0 2px; min-height: 0; } \
          .bloco-folha { background: rgba(255,170,80,0.10); border: 1px solid rgba(210,110,20,0.85); \

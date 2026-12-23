@@ -304,6 +304,70 @@ pub(in super::super) fn comecar_arrasto(
             return;
         }
     }
+    // Forma: sob o cursor ou já selecionada (alças fora da
+    // área), move/redimensiona como imagem. Linha do
+    // documento já convertida não rouba arrasto de campo/
+    // caixinha/texto que está por cima dela (campo continua
+    // campo); já selecionada, arrasta normal pelas alças.
+    if let Some(i) = super::forma_no_ponto(&a, pagina, x, y) {
+        let eh_original = a
+            .estado
+            .formas
+            .get(i)
+            .map(|f| f.original.is_some())
+            .unwrap_or(false);
+        let prioridade = eh_original
+            && a.selecao != Selecao::Forma(i)
+            && (a.estado.campos.iter().any(|c| {
+                c.pagina == pagina
+                    && super::campo_contem(c, deslocamento_em(&a, pagina, c.area.y), x, y)
+            }) || a.estado.caixinhas.iter().any(|c| {
+                c.pagina == pagina
+                    && c.area
+                        .deslocado(0.0, deslocamento_em(&a, pagina, c.area.y))
+                        .expandido(8.0)
+                        .contem(x, y)
+            }) || a.estado.blocos.iter().any(|b| {
+                b.pagina == pagina
+                    && Retangulo::new(
+                        b.area.x + b.deslocamento.0 - 2.0,
+                        b.area.y + b.deslocamento.1 - 2.0,
+                        b.largura_atual() + 4.0,
+                        b.area.altura + 4.0,
+                    )
+                    .contem(x, y)
+            }));
+        if !prioridade {
+            a.selecao = Selecao::Forma(i);
+        }
+    }
+    if let Selecao::Forma(i) = a.selecao
+        && let Some(forma) = a.estado.formas.get(i)
+        && forma.pagina == pagina
+    {
+        let area = forma.area;
+        let na_tela = area.deslocado(0.0, deslocamento_em(&a, pagina, area.y));
+        let alcance = 12.0 / a.zoom.max(0.1);
+        let expandida = Retangulo::new(
+            na_tela.x - alcance,
+            na_tela.y - alcance,
+            na_tela.largura + alcance * 2.0,
+            na_tela.altura + alcance * 2.0,
+        );
+        if expandida.contem(x, y) {
+            let (dir_x, dir_y) = super::direcao_alca(na_tela, x, y, alcance);
+            let mut arrasto = arrasto_base(
+                super::super::janela::TipoArrasto::Forma(i),
+                area,
+                pagina,
+                inicio,
+            );
+            arrasto.redimensionando = dir_x != 0 || dir_y != 0;
+            arrasto.alca = (dir_x, dir_y);
+            a.arrasto = Some(arrasto);
+            return;
+        }
+    }
     // Dentro do retângulo de seleção: arrastar move os itens.
     if let Some(sel) = a.selecao_area.clone()
         && sel.pagina == pagina
@@ -408,30 +472,7 @@ pub(in super::super) fn comecar_arrasto(
     }
     // Parágrafo sob o cursor: arrastar move o bloco inteiro.
     let deslocamentos = deslocamentos_blocos(&a);
-    let bloco_sob = a
-        .estado
-        .blocos
-        .iter()
-        .enumerate()
-        .find(|(i, bloco)| {
-            if bloco.pagina != pagina {
-                return false;
-            }
-            let desloc = deslocamentos.get(i).copied().unwrap_or(0.0);
-            let altura = if bloco.foi_editado() {
-                reflow::altura(&bloco.texto, bloco.largura_atual(), &bloco.formato)
-            } else {
-                bloco.area.altura
-            };
-            Retangulo::new(
-                bloco.area.x + bloco.deslocamento.0 - 2.0,
-                bloco.area.y + bloco.deslocamento.1 + desloc - 2.0,
-                bloco.largura_atual() + 4.0,
-                altura + 4.0,
-            )
-            .contem(x, y)
-        })
-        .map(|(i, _)| i);
+    let bloco_sob = super::bloco_no_ponto(&a, pagina, x, y);
     // Campo ganha do parágrafo no clique ambíguo (mesa única).
     let campo_sob = a
         .estado
@@ -483,6 +524,40 @@ pub(in super::super) fn comecar_arrasto(
             inicio,
         );
         arrasto.desloc_inicial = bloco.deslocamento;
+        a.arrasto = Some(arrasto);
+        return;
+    }
+    // Linha do documento: arrastar direto nela já move o
+    // elemento (converte na hora), sem precisar clicar antes.
+    // Campo/texto acima já ganharam nas checagens anteriores.
+    let forma_linha = super::forma_no_ponto(&a, pagina, x, y).filter(|&i| {
+        a.estado
+            .formas
+            .get(i)
+            .map(|f| f.original.is_some())
+            .unwrap_or(false)
+    });
+    let indice_forma = match forma_linha {
+        Some(i) => Some(i),
+        None => super::caminho_no_ponto(&a, pagina, x, y)
+            .and_then(|c| super::selecionar_caminho(&mut a, c)),
+    };
+    if let Some(i) = indice_forma
+        && let Some(forma) = a.estado.formas.get(i)
+    {
+        let area = forma.area;
+        a.selecao = Selecao::Forma(i);
+        let na_tela = area.deslocado(0.0, deslocamento_em(&a, pagina, area.y));
+        let alcance = 12.0 / a.zoom.max(0.1);
+        let (dir_x, dir_y) = super::direcao_alca(na_tela, x, y, alcance);
+        let mut arrasto = arrasto_base(
+            super::super::janela::TipoArrasto::Forma(i),
+            area,
+            pagina,
+            inicio,
+        );
+        arrasto.redimensionando = dir_x != 0 || dir_y != 0;
+        arrasto.alca = (dir_x, dir_y);
         a.arrasto = Some(arrasto);
         return;
     }

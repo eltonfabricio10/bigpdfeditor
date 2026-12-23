@@ -604,6 +604,10 @@ msgstr "删除页面"
 msgid "Insert blank page"
 msgstr "插入空白页"
 
+#. campo: duplicar_pagina
+msgid "Duplicate page"
+msgstr "复制页面"
+
 #. campo: apagar_pagina_titulo
 msgid "Delete this page?"
 msgstr "删除此页？"
@@ -854,3 +858,42 @@ msgstr "显示经典菜单栏"
 #. campo: sair
 msgid "Quit"
 msgstr "退出"
+
+msgid "Shape"
+msgstr "形状"
+
+msgid "Delete text box"
+msgstr "删除文本框"
+
+msgid "Insert text box"
+msgstr "插入文本框"
+
+msgid "Insert shape"
+msgstr "插入形状"
+
+msgid "Rectangle"
+msgstr "矩形"
+
+msgid "Ellipse"
+msgstr "椭圆"
+
+msgid "Line"
+msgstr "直线"
+
+msgid "Arrow"
+msgstr "箭头"
+
+msgid "Triangle"
+msgstr "三角形"
+
+msgid "Border color"
+msgstr "边框颜色"
+
+msgid "Fill"
+msgstr "填充"
+
+msgid "Border thickness"
+msgstr "边框粗细"
+
+msgid "Delete shape"
+msgstr "删除形状"

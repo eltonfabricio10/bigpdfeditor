@@ -193,6 +193,22 @@ pub fn largura_bloco(bloco: &Bloco) -> f64 {
     }
 }
 
+/// Largura mínima da seleção de mover/esticar: nunca menor
+/// que o conteúdo — linha única pede o texto inteiro;
+/// parágrafo pede a palavra mais longa (quebrar no meio da
+/// palavra espreme/corta). Recuo da primeira linha soma.
+pub fn largura_minima_bloco(bloco: &Bloco) -> f64 {
+    if !bloco.texto.contains('\n') && bloco.area.altura <= bloco.formato.tamanho * 1.8 {
+        return (largura_texto(&bloco.texto, &bloco.formato) + 2.0).max(20.0);
+    }
+    let maior_palavra = bloco
+        .texto
+        .split_whitespace()
+        .map(|palavra| largura_texto(palavra, &bloco.formato))
+        .fold(0.0_f64, f64::max);
+    (maior_palavra + bloco.formato.recuo_primeira_linha.max(0.0) + 2.0).max(20.0)
+}
+
 pub fn quebrar_paragrafo(texto: &str, largura: f64, formato: &Formatacao) -> Vec<LinhaQuebrada> {
     quebrar_paragrafo_medido(texto, largura, formato, &|t| largura_texto(t, formato))
 }

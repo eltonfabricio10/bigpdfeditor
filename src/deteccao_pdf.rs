@@ -37,6 +37,13 @@ pub struct CaminhoOriginal {
     pub area: Retangulo,
     /// Caixa de cada segmento, expandida um pouco (traço).
     pub faixas: Vec<Retangulo>,
+    /// Ocorrência do grupo no fluxo (cópia omite o original
+    /// quando a linha vira elemento mexido).
+    pub ocorrencia: usize,
+    /// Segmentos (x1, y1, x2, y2) como desenhados.
+    pub segmentos: Vec<(f64, f64, f64, f64)>,
+    pub cor_borda: crate::modelo::Cor,
+    pub espessura: f64,
 }
 
 pub struct Detectados {
@@ -257,10 +264,63 @@ pub fn detectar_completo(
                     )
                 })
                 .collect();
+            // Cor/espessura do traço como o fluxo mandou
+            // (último RG/G/K/SCN e w do grupo); sem mando,
+            // preto fino, o padrão do PDF.
+            let mut cor_borda = crate::modelo::Cor {
+                r: 0.0,
+                g: 0.0,
+                b: 0.0,
+            };
+            let mut espessura = 1.0;
+            for op in &g.ops {
+                let v: Vec<f64> = op
+                    .operands
+                    .iter()
+                    .filter_map(|o| match o {
+                        Object::Integer(n) => Some(*n as f64),
+                        Object::Real(n) => Some(*n),
+                        _ => None,
+                    })
+                    .collect();
+                match (op.operator.as_str(), v.len()) {
+                    ("RG" | "SCN" | "SC", 3) => {
+                        cor_borda = crate::modelo::Cor {
+                            r: v[0],
+                            g: v[1],
+                            b: v[2],
+                        };
+                    }
+                    ("G", 1) => {
+                        cor_borda = crate::modelo::Cor {
+                            r: v[0],
+                            g: v[0],
+                            b: v[0],
+                        }
+                    }
+                    ("K", 4) => {
+                        cor_borda = crate::modelo::Cor {
+                            r: (1.0 - v[0]) * (1.0 - v[3]),
+                            g: (1.0 - v[1]) * (1.0 - v[3]),
+                            b: (1.0 - v[2]) * (1.0 - v[3]),
+                        };
+                    }
+                    ("w", 1) if v[0] > 0.0 => espessura = v[0],
+                    _ => {}
+                }
+            }
             Some(CaminhoOriginal {
                 pagina,
                 area,
                 faixas,
+                ocorrencia: g.ordem,
+                segmentos: g
+                    .segmentos
+                    .iter()
+                    .map(|s| (s.x1, s.y1, s.x2, s.y2))
+                    .collect(),
+                cor_borda,
+                espessura,
             })
         })
         .collect();

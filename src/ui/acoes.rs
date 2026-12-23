@@ -7,6 +7,8 @@ use bigpdfeditor::{assinatura, data};
 use gtk4::prelude::*;
 use std::path::PathBuf;
 
+mod formas;
+pub(super) use formas::*;
 mod paginas_ajustes;
 pub(super) use paginas_ajustes::*;
 mod salvar_config;

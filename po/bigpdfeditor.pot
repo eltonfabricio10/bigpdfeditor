@@ -604,6 +604,10 @@ msgstr ""
 msgid "Insert blank page"
 msgstr ""
 
+#. campo: duplicar_pagina
+msgid "Duplicate page"
+msgstr ""
+
 #. campo: apagar_pagina_titulo
 msgid "Delete this page?"
 msgstr ""
@@ -853,4 +857,43 @@ msgstr ""
 
 #. campo: sair
 msgid "Quit"
+msgstr ""
+
+msgid "Shape"
+msgstr ""
+
+msgid "Delete text box"
+msgstr ""
+
+msgid "Insert text box"
+msgstr ""
+
+msgid "Insert shape"
+msgstr ""
+
+msgid "Rectangle"
+msgstr ""
+
+msgid "Ellipse"
+msgstr ""
+
+msgid "Line"
+msgstr ""
+
+msgid "Arrow"
+msgstr ""
+
+msgid "Triangle"
+msgstr ""
+
+msgid "Border color"
+msgstr ""
+
+msgid "Fill"
+msgstr ""
+
+msgid "Border thickness"
+msgstr ""
+
+msgid "Delete shape"
 msgstr ""

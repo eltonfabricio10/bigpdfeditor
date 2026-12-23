@@ -8,7 +8,8 @@
 //! widgets são reutilizados, nunca recriados por clique.
 
 use super::acoes::{
-    alinhar_na_folha, apagar_imagem, apagar_pagina, escolher_imagem, girar_imagem, girar_pagina,
+    ajustar_forma, alinhar_na_folha, apagar_forma, apagar_imagem, apagar_pagina, duplicar_pagina,
+    escolher_imagem, girar_imagem, girar_pagina, inserir_caixa_texto, inserir_forma,
     inserir_pagina_branco, tamanho_imagem_cm,
 };
 use super::barra::{AcaoBarra, Barra, RECUO_PT};
@@ -56,6 +57,7 @@ pub(super) enum Selecao {
     Bloco(usize),
     Imagem(usize),
     ImagemOriginal(usize), // índice em imagens_originais
+    Forma(usize),
 }
 
 /// Senha do PDF guardada só em memória, zerada ao trocar de
@@ -97,7 +99,7 @@ pub(super) struct App {
     /// Arquivos temporários de fonte embutida (apagados ao fechar).
     pub(super) fontes_temp: Vec<PathBuf>,
     pub(super) manter_proporcao: bool,
-    /// Modo cortar imagem: área do corte em pontos da página.
+    /// Modo recortar imagem: área do corte em pontos da página.
     pub(super) cortando: Option<Retangulo>,
     /// Guia de encaixe ao arrastar: (página, x, y) em pt.
     pub(super) guia: Option<(usize, Option<f64>, Option<f64>)>,
@@ -114,6 +116,10 @@ pub(super) struct App {
     /// Espaço segurado: arrastar rola a folha (pan).
     pub(super) espaco: bool,
     pub(super) zoom: f64,
+    /// Ctrl+roda em andamento: desenho usa a superfície do
+    /// zoom anterior escalada (prévia) e o render exato só
+    /// entra quando a roda para — sem pisca-pisca.
+    pub(super) zoom_previa: bool,
     pub(super) selecao: Selecao,
     /// Bloco em edição de texto (2 cliques). 1 clique só
     /// seleciona pra mover/esticar, sem abrir o editor.
@@ -167,6 +173,7 @@ pub(super) enum TipoArrasto {
     Imagem,
     Bloco(usize),
     Campo(usize),
+    Forma(usize),
     /// Arrastar a folha pra rolar (pan).
     Folha,
     /// Arrastar linha de margem: 0 cima, 1 baixo, 2 esquerda,
@@ -200,6 +207,17 @@ pub(super) struct Arrasto {
     /// Posições iniciais ao mover seleção: (tipo, índice, x, y)
     /// tipo 0 bloco (desloc), 1 campo (desloc), 2 imagem (área).
     pub(super) mover_inicial: Vec<(u8, usize, f64, f64)>,
+}
+
+/// Menu abre no hover (decisão do Elton): geração cancela o
+/// fechamento agendado quando o mouse entra em outro menu,
+/// `ligado` evita empilhar controlador no botão hambúrguer
+/// (persistente, enquanto os menus remontam) e `subs` guarda
+/// os submenus abertos pra fechar os vizinhos ao trocar.
+pub(super) struct MenuHover {
+    pub(super) geracao: Cell<u64>,
+    pub(super) ligado: Cell<bool>,
+    pub(super) subs: RefCell<Vec<gtk4::Popover>>,
 }
 
 pub(super) struct Widgets {
@@ -244,6 +262,7 @@ pub(super) struct Widgets {
     /// (lateral oculta, esquerda, tema) do modelo de menu em
     /// uso: só remonta quando muda.
     pub(super) menu_estado: Cell<Option<(bool, bool, u8, bool)>>,
+    pub(super) menu_hover: MenuHover,
     pub(super) botao_lateral: gtk4::ToggleButton,
     /// Camada absoluta sobre a folha (editores, barra flutuante
     /// e sugestão): posição em coordenadas do documento, sem o
@@ -450,6 +469,19 @@ fn aplicar_barra(app: &Compartilhado, widgets: &Tela, acao: AcaoBarra) {
         AcaoBarra::GirarPagina => return girar_pagina(app, widgets),
         AcaoBarra::ApagarPagina => return apagar_pagina(app, widgets),
         AcaoBarra::InserirPaginaBranco => return inserir_pagina_branco(app, widgets),
+        AcaoBarra::DuplicarPagina => return duplicar_pagina(app, widgets),
+        AcaoBarra::InserirForma(tipo) => return inserir_forma(app, widgets, tipo),
+        AcaoBarra::InserirCaixaTexto => return inserir_caixa_texto(app, widgets),
+        AcaoBarra::ApagarForma => return apagar_forma(app, widgets),
+        AcaoBarra::PreenchimentoForma(cor) => {
+            return ajustar_forma(app, widgets, move |f| f.preenchimento = cor);
+        }
+        AcaoBarra::EspessuraForma(valor) => {
+            return ajustar_forma(app, widgets, move |f| f.espessura = valor.clamp(0.5, 12.0));
+        }
+        AcaoBarra::Cor(cor) if matches!(app.borrow().selecao, Selecao::Forma(_)) => {
+            return ajustar_forma(app, widgets, move |f| f.cor_borda = cor);
+        }
         AcaoBarra::AbaMudou => return atualizar(app, widgets),
         AcaoBarra::CopiarSelecao => return copiar_selecao(app, widgets),
         AcaoBarra::ApagarSelecao => return apagar_selecao(app, widgets),

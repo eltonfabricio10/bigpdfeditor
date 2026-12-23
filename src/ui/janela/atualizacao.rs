@@ -2,9 +2,9 @@
 
 #![allow(unused_imports)]
 use super::super::acoes::{
-    abrir_configuracoes, alinhar_na_folha, apagar_imagem, apagar_pagina, escolher_imagem,
-    escolher_salvar, girar_imagem, girar_pagina, inserir_assinatura, inserir_data,
-    inserir_pagina_branco, tamanho_imagem_cm,
+    abrir_configuracoes, alinhar_na_folha, apagar_forma, apagar_imagem, apagar_pagina,
+    duplicar_pagina, escolher_imagem, escolher_salvar, girar_imagem, girar_pagina,
+    inserir_assinatura, inserir_data, inserir_forma, inserir_pagina_branco, tamanho_imagem_cm,
 };
 use super::super::barra::{AcaoBarra, Barra, ContextoPainel, PainelExtras, RECUO_PT};
 use super::super::clique::{atualizar_arrasto, clicar_folha, comecar_arrasto, proximo_campo};
@@ -76,6 +76,7 @@ pub(in super::super) fn atualizar(app: &Compartilhado, widgets: &Tela) {
             Selecao::Campo(_) => ContextoPainel::Campo,
             Selecao::Bloco(_) => ContextoPainel::Paragrafo,
             Selecao::Imagem(_) | Selecao::ImagemOriginal(_) => ContextoPainel::Imagem,
+            Selecao::Forma(_) => ContextoPainel::Forma,
             Selecao::Nenhuma => ContextoPainel::Nada,
         };
         let dado_guardado = match a.selecao {
@@ -120,13 +121,26 @@ pub(in super::super) fn atualizar(app: &Compartilhado, widgets: &Tela) {
                         None,
                         // Parágrafo mostra a herdada do original;
                         // sem nome aproveitável no PDF, diz isso
-                        // em vez de fingir a equivalente.
-                        bloco.map(|b| {
-                            b.fonte_original
-                                .clone()
-                                .unwrap_or_else(|| textos.fonte_sem_nome.to_string())
+                        // em vez de fingir a equivalente. Caixa
+                        // inserida não tem original: nada a mostrar.
+                        bloco.and_then(|b| {
+                            if b.eh_inserido() {
+                                None
+                            } else {
+                                Some(
+                                    b.fonte_original
+                                        .clone()
+                                        .unwrap_or_else(|| textos.fonte_sem_nome.to_string()),
+                                )
+                            }
                         }),
-                        bloco.map(|b| b.formato_original.familia),
+                        bloco.map(|b| {
+                            if b.eh_inserido() {
+                                b.formato.familia
+                            } else {
+                                b.formato_original.familia
+                            }
+                        }),
                     )
                 }
                 Selecao::Imagem(i) => (
@@ -141,7 +155,7 @@ pub(in super::super) fn atualizar(app: &Compartilhado, widgets: &Tela) {
                     None,
                     None,
                 ),
-                Selecao::Nenhuma => (false, None, None, None),
+                Selecao::Forma(_) | Selecao::Nenhuma => (false, None, None, None),
             };
             let imagem_ajustes = match a.selecao {
                 Selecao::Imagem(i) => a.estado.imagens.get(i).map(|img| {
@@ -191,6 +205,14 @@ pub(in super::super) fn atualizar(app: &Compartilhado, widgets: &Tela) {
                     .as_ref()
                     .map(|sel| !sel.vazia())
                     .unwrap_or(false),
+                forma: match a.selecao {
+                    Selecao::Forma(i) => a
+                        .estado
+                        .formas
+                        .get(i)
+                        .map(|f| (f.espessura, f.preenchimento)),
+                    _ => None,
+                },
                 margens: (
                     a.estado.margens.cima,
                     a.estado.margens.baixo,

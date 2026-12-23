@@ -604,6 +604,10 @@ msgstr "Apagar página"
 msgid "Insert blank page"
 msgstr "Inserir página em branco"
 
+#. campo: duplicar_pagina
+msgid "Duplicate page"
+msgstr "Duplicar página"
+
 #. campo: apagar_pagina_titulo
 msgid "Delete this page?"
 msgstr "Apagar esta página?"
@@ -627,18 +631,18 @@ msgstr "sem nome no documento"
 
 #. campo: cortar_imagem
 msgid "Crop"
-msgstr "Cortar"
+msgstr "Recortar"
 
 msgid "Crop image"
-msgstr "Cortar imagem"
+msgstr "Recortar imagem"
 
 #. campo: confirmar_corte
 msgid "Apply crop"
-msgstr "Confirmar corte"
+msgstr "Confirmar recorte"
 
 #. campo: cancelar_corte
 msgid "Cancel crop"
-msgstr "Cancelar corte"
+msgstr "Cancelar recorte"
 
 #. campo: brilho
 msgid "Brightness"
@@ -854,3 +858,42 @@ msgstr "Mostrar barra de menu clássica"
 #. campo: sair
 msgid "Quit"
 msgstr "Sair"
+
+msgid "Shape"
+msgstr "Forma"
+
+msgid "Delete text box"
+msgstr "Apagar caixa de texto"
+
+msgid "Insert text box"
+msgstr "Inserir caixa de texto"
+
+msgid "Insert shape"
+msgstr "Inserir forma"
+
+msgid "Rectangle"
+msgstr "Retângulo"
+
+msgid "Ellipse"
+msgstr "Elipse"
+
+msgid "Line"
+msgstr "Linha"
+
+msgid "Arrow"
+msgstr "Seta"
+
+msgid "Triangle"
+msgstr "Triângulo"
+
+msgid "Border color"
+msgstr "Cor da borda"
+
+msgid "Fill"
+msgstr "Preenchimento"
+
+msgid "Border thickness"
+msgstr "Espessura da borda"
+
+msgid "Delete shape"
+msgstr "Apagar forma"

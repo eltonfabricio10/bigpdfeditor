@@ -40,6 +40,18 @@ modo. O clique decide pelo que está embaixo dele.
   da letra — só muda se você mudar no painel.
 - **Clicou na imagem — mexe.** Mover, redimensionar, apagar e
   substituir a imagem que já está no PDF, e inserir imagem nova.
+  Dimensionar até a borda da página tem encaixe leve: encosta
+  perto da borda e solta ao continuar arrastando, com a alça
+  seguindo o cursor — sem ímã prendendo.
+- **Forma e linha do documento são elemento.** Inserir forma
+  (retângulo, elipse, linha, seta, triângulo) e caixa de texto
+  nova pelo menu Inserir, pela lateral ou pelo clique direito;
+  a caixa nasce selecionada e digitando, 1 clique move e
+  2 cliques edita. Linha vetorial que já está no PDF
+  (separador, sublinhado, borda de tabela) também clica e vira
+  elemento: mover, redimensionar, mudar cor/espessura e
+  apagar, sem duplicar o original na cópia. Linha de campo
+  continua campo — preencher tem prioridade.
 - **Clicou em área em branco — não acontece nada.** Editor só
   abre onde já tem campo, texto ou imagem.
 - **Preencher e reescrever não se misturam:** campo de
@@ -63,7 +75,7 @@ modo. O clique decide pelo que está embaixo dele.
   aplicar em todos, dados guardados nomeados e limpar campo);
   parágrafo mostra o de reescrever (também espaçamento entre
   linhas, recuo da primeira linha e o nome real da fonte
-  original); imagem mostra girar, tamanho exato em cm, cortar,
+  original); imagem mostra girar, tamanho exato em cm, recortar,
   brilho/contraste/saturação, preto e branco, transparência,
   sombra, propriedades, substituir e apagar; sem seleção, o
   documento (inserir imagem, girar página, inserir página em
@@ -121,7 +133,7 @@ prioridade — preencher é o uso pesado.
   edição não salva pergunta antes:
   trabalho não se perde calado.
 
-Fora de propósito: formas, carimbo, OCR, desenhar formulário e
+Fora de propósito: carimbo, OCR, desenhar formulário e
 marca d'água. É um editor enxuto, com finalidade clara.
 
 ## Idiomas

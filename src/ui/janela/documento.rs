@@ -2,9 +2,9 @@
 
 #![allow(unused_imports)]
 use super::super::acoes::{
-    abrir_configuracoes, alinhar_na_folha, apagar_imagem, apagar_pagina, escolher_imagem,
-    escolher_salvar, girar_imagem, girar_pagina, inserir_assinatura, inserir_data,
-    inserir_pagina_branco, tamanho_imagem_cm,
+    abrir_configuracoes, alinhar_na_folha, apagar_forma, apagar_imagem, apagar_pagina,
+    duplicar_pagina, escolher_imagem, escolher_salvar, girar_imagem, girar_pagina,
+    inserir_assinatura, inserir_data, inserir_forma, inserir_pagina_branco, tamanho_imagem_cm,
 };
 use super::super::barra::{AcaoBarra, Barra, ContextoPainel, PainelExtras, RECUO_PT};
 use super::super::clique::{atualizar_arrasto, clicar_folha, comecar_arrasto, proximo_campo};
@@ -418,6 +418,11 @@ pub(in super::super) fn transformar_deteccao(
         caminho.area = girar(caminho.area);
         for faixa in &mut caminho.faixas {
             *faixa = girar(*faixa);
+        }
+        for segmento in &mut caminho.segmentos {
+            let p1 = girar(Retangulo::new(segmento.0, segmento.1, 0.0, 0.0));
+            let p2 = girar(Retangulo::new(segmento.2, segmento.3, 0.0, 0.0));
+            *segmento = (p1.x, p1.y, p2.x, p2.y);
         }
     }
     for bloco in blocos.iter_mut() {

@@ -96,6 +96,23 @@ impl Barra {
         rotulo_botao(&self.botao_girar_pagina, textos.girar_pagina);
         rotulo_botao(&self.botao_apagar_pagina, textos.apagar_pagina);
         rotulo_botao(&self.botao_inserir_pagina, textos.inserir_pagina_branco);
+        rotulo_botao(&self.botao_duplicar_pagina, textos.duplicar_pagina);
+        for (botao, rotulo) in self.botoes_formas.iter().zip([
+            textos.retangulo,
+            textos.elipse,
+            textos.linha_forma,
+            textos.seta,
+            textos.triangulo,
+        ]) {
+            rotulo_botao(botao, rotulo);
+        }
+        self.rotulo_preenchimento.set_text(textos.preenchimento);
+        self.preenchimento_ligado
+            .set_label(Some(textos.preenchimento));
+        self.cor_preenchimento
+            .set_tooltip_text(Some(textos.preenchimento));
+        self.rotulo_espessura.set_text(textos.espessura_borda);
+        rotulo_botao(&self.botao_apagar_forma, textos.apagar_forma);
         for (botao, rotulo) in self.botoes_selecao.iter().zip([
             textos.copiar,
             textos.apagar_selecionados,
@@ -113,7 +130,8 @@ impl Barra {
             ContextoPainel::Campo => 0,
             ContextoPainel::Paragrafo => 1,
             ContextoPainel::Imagem => 2,
-            ContextoPainel::Nada => 3,
+            ContextoPainel::Forma => 3,
+            ContextoPainel::Nada => 4,
         }
     }
 
@@ -152,12 +170,17 @@ impl Barra {
                     vec![&self.grupo_cor_imagem],
                 ),
                 (textos.grupo_efeitos, "sparkles", vec![&self.grupo_efeitos]),
+                (textos.grupo_corte, "crop", vec![&self.grupo_corte]),
+                // Propriedades por último, depois de Recortar.
                 (
                     textos.propriedades,
                     "info-circle",
                     vec![&self.grupo_propriedades],
                 ),
-                (textos.grupo_corte, "crop", vec![&self.grupo_corte]),
+            ],
+            ContextoPainel::Forma => vec![
+                (textos.forma, "square", vec![&self.grupo_forma]),
+                (textos.cor_borda, "palette", vec![&self.grupo_cor]),
             ],
             ContextoPainel::Nada => vec![
                 (textos.grupo_pagina, "file-text", vec![&self.grupo_pagina]),
@@ -231,22 +254,22 @@ impl Barra {
     /// contexto Imagem, aba Propriedades ativa.
     pub fn mostrar_propriedades(&self, textos: &Textos) {
         let mut lembradas = self.abas_lembradas.get();
-        lembradas[Self::indice_contexto(ContextoPainel::Imagem)] = 3;
-        self.abas_lembradas.set(lembradas);
-        self.contexto_atual.set(Some(ContextoPainel::Imagem));
-        self.montar_abas(textos, ContextoPainel::Imagem);
-        self.trazer_aba(3);
-    }
-
-    /// Entrou no modo corte (botão da aba ou clique
-    /// direito): lateral na aba Cortar, dimensões na cara.
-    pub fn mostrar_corte(&self, textos: &Textos) {
-        let mut lembradas = self.abas_lembradas.get();
         lembradas[Self::indice_contexto(ContextoPainel::Imagem)] = 4;
         self.abas_lembradas.set(lembradas);
         self.contexto_atual.set(Some(ContextoPainel::Imagem));
         self.montar_abas(textos, ContextoPainel::Imagem);
         self.trazer_aba(4);
+    }
+
+    /// Entrou no modo corte (botão da aba ou clique
+    /// direito): lateral na aba Recortar, dimensões na cara.
+    pub fn mostrar_corte(&self, textos: &Textos) {
+        let mut lembradas = self.abas_lembradas.get();
+        lembradas[Self::indice_contexto(ContextoPainel::Imagem)] = 3;
+        self.abas_lembradas.set(lembradas);
+        self.contexto_atual.set(Some(ContextoPainel::Imagem));
+        self.montar_abas(textos, ContextoPainel::Imagem);
+        self.trazer_aba(3);
     }
 
     pub fn layout_ativo(&self) -> bool {
@@ -305,6 +328,7 @@ impl Barra {
             ContextoPainel::Campo => textos.preencher,
             ContextoPainel::Paragrafo => textos.editar_texto,
             ContextoPainel::Imagem => textos.imagem,
+            ContextoPainel::Forma => textos.forma,
             ContextoPainel::Nada => textos.documento,
         });
         let formato_visivel = matches!(contexto, ContextoPainel::Campo | ContextoPainel::Paragrafo);
@@ -507,7 +531,7 @@ impl Barra {
                 ));
             }
             self.propriedades.set_text(&linhas.join("\n"));
-            // Aba Cortar: dimensões novas ao vivo enquanto
+            // Aba Recortar: dimensões novas ao vivo enquanto
             // arrasta a borda (cm da folha + px proporcionais);
             // fora do corte, as dimensões atuais da imagem.
             let area_corte = extras.corte_area.or(extras.imagem_area);
@@ -537,6 +561,25 @@ impl Barra {
                     ));
                 }
                 self.dimensoes_corte.set_text(&texto);
+            }
+        }
+        self.rotulo_cor
+            .set_text(if contexto == ContextoPainel::Forma {
+                textos.cor_borda
+            } else {
+                textos.cor_padrao_rotulo
+            });
+        if let Some((espessura, preenchimento)) = extras.forma {
+            self.espessura_forma.set_value(espessura);
+            self.preenchimento_ligado
+                .set_active(preenchimento.is_some());
+            if let Some(cor) = preenchimento {
+                self.cor_preenchimento.set_rgba(&gtk4::gdk::RGBA::new(
+                    cor.r as f32,
+                    cor.g as f32,
+                    cor.b as f32,
+                    1.0,
+                ));
             }
         }
         for botao in &self.botoes_selecao {

@@ -2,7 +2,7 @@
 //! (padrão, original reutilizada ou do sistema embutida).
 
 use crate::fonte::{self, Codificador, FontePronta};
-use crate::modelo::{Alinhamento, Estado, Formatacao, Retangulo};
+use crate::modelo::{Alinhamento, Estado, Forma, Formatacao, Retangulo, TipoForma};
 use lopdf::content::Operation;
 use lopdf::{Dictionary, Document, Object, ObjectId, StringFormat};
 use std::collections::BTreeMap;
@@ -103,6 +103,127 @@ impl Tela {
         self.op("m", vec![real(x1), real(self.y_pdf(y1))]);
         self.op("l", vec![real(x2), real(self.y_pdf(y2))]);
         self.op("S", vec![]);
+        self.op("Q", vec![]);
+    }
+    /// Forma do usuário na cópia: mesmo desenho da tela.
+    pub(crate) fn forma(&mut self, forma: &Forma) {
+        let a = forma.area;
+        let borda = forma.cor_borda;
+        self.op("q", vec![]);
+        self.op("RG", vec![real(borda.r), real(borda.g), real(borda.b)]);
+        if let Some(cor) = forma.preenchimento {
+            self.op("rg", vec![real(cor.r), real(cor.g), real(cor.b)]);
+        }
+        self.op("w", vec![real(forma.espessura.max(0.1))]);
+        let fechar = forma.preenchimento.is_some()
+            && !matches!(forma.tipo, TipoForma::Linha | TipoForma::Seta);
+        // Linha/desenho do documento: segmentos dele mapeados
+        // pra área atual, igual à tela.
+        let segmentos = forma.segmentos_atuais();
+        if !segmentos.is_empty() {
+            for (x1, y1, x2, y2) in segmentos {
+                self.op("m", vec![real(x1), real(self.y_pdf(y1))]);
+                self.op("l", vec![real(x2), real(self.y_pdf(y2))]);
+            }
+            self.op(if fechar { "B" } else { "S" }, vec![]);
+            self.op("Q", vec![]);
+            return;
+        }
+        match forma.tipo {
+            TipoForma::Retangulo => {
+                self.op(
+                    "re",
+                    vec![
+                        real(a.x),
+                        real(self.y_pdf(a.baixo())),
+                        real(a.largura),
+                        real(a.altura),
+                    ],
+                );
+            }
+            TipoForma::Elipse => {
+                let (cx, cy) = (a.x + a.largura / 2.0, a.y + a.altura / 2.0);
+                let (rx, ry) = (a.largura / 2.0, a.altura / 2.0);
+                let k = 0.552_284_8;
+                let ponto = |tela: &mut Tela, op: &str, pts: &[(f64, f64)]| {
+                    let mut ops = Vec::new();
+                    for (x, y) in pts {
+                        ops.push(real(*x));
+                        ops.push(real(tela.y_pdf(*y)));
+                    }
+                    tela.op(op, ops);
+                };
+                ponto(self, "m", &[(cx + rx, cy)]);
+                ponto(
+                    self,
+                    "c",
+                    &[
+                        (cx + rx, cy + ry * k),
+                        (cx + rx * k, cy + ry),
+                        (cx, cy + ry),
+                    ],
+                );
+                ponto(
+                    self,
+                    "c",
+                    &[
+                        (cx - rx * k, cy + ry),
+                        (cx - rx, cy + ry * k),
+                        (cx - rx, cy),
+                    ],
+                );
+                ponto(
+                    self,
+                    "c",
+                    &[
+                        (cx - rx, cy - ry * k),
+                        (cx - rx * k, cy - ry),
+                        (cx, cy - ry),
+                    ],
+                );
+                ponto(
+                    self,
+                    "c",
+                    &[
+                        (cx + rx * k, cy - ry),
+                        (cx + rx, cy - ry * k),
+                        (cx + rx, cy),
+                    ],
+                );
+                self.op("h", vec![]);
+            }
+            TipoForma::Triangulo => {
+                let topo = (a.x + a.largura / 2.0, a.y);
+                self.op("m", vec![real(topo.0), real(self.y_pdf(topo.1))]);
+                self.op("l", vec![real(a.direita()), real(self.y_pdf(a.baixo()))]);
+                self.op("l", vec![real(a.x), real(self.y_pdf(a.baixo()))]);
+                self.op("h", vec![]);
+            }
+            TipoForma::Linha | TipoForma::Seta => {
+                let y = a.y + a.altura / 2.0;
+                self.op("m", vec![real(a.x), real(self.y_pdf(y))]);
+                self.op("l", vec![real(a.direita()), real(self.y_pdf(y))]);
+                if forma.tipo == TipoForma::Seta {
+                    let ponta = (a.altura * 0.45).clamp(6.0, 28.0);
+                    self.op(
+                        "m",
+                        vec![
+                            real(a.direita() - ponta),
+                            real(self.y_pdf(y - ponta * 0.55)),
+                        ],
+                    );
+                    self.op("l", vec![real(a.direita()), real(self.y_pdf(y))]);
+                    self.op(
+                        "l",
+                        vec![
+                            real(a.direita() - ponta),
+                            real(self.y_pdf(y + ponta * 0.55)),
+                        ],
+                    );
+                }
+            }
+        }
+        self.op(if fechar { "B" } else { "S" }, vec![]);
         self.op("Q", vec![]);
     }
     /// Uma linha de texto; `y_topo` é o topo da linha.

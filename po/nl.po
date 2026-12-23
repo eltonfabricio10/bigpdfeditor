@@ -604,6 +604,10 @@ msgstr "Pagina verwijderen"
 msgid "Insert blank page"
 msgstr "Lege pagina invoegen"
 
+#. campo: duplicar_pagina
+msgid "Duplicate page"
+msgstr "Pagina dupliceren"
+
 #. campo: apagar_pagina_titulo
 msgid "Delete this page?"
 msgstr "Deze pagina verwijderen?"
@@ -854,3 +858,42 @@ msgstr "Klassieke menubalk tonen"
 #. campo: sair
 msgid "Quit"
 msgstr "Afsluiten"
+
+msgid "Shape"
+msgstr "Vorm"
+
+msgid "Delete text box"
+msgstr "Tekstvak verwijderen"
+
+msgid "Insert text box"
+msgstr "Tekstvak invoegen"
+
+msgid "Insert shape"
+msgstr "Vorm invoegen"
+
+msgid "Rectangle"
+msgstr "Rechthoek"
+
+msgid "Ellipse"
+msgstr "Ellips"
+
+msgid "Line"
+msgstr "Lijn"
+
+msgid "Arrow"
+msgstr "Pijl"
+
+msgid "Triangle"
+msgstr "Driehoek"
+
+msgid "Border color"
+msgstr "Randkleur"
+
+msgid "Fill"
+msgstr "Vulling"
+
+msgid "Border thickness"
+msgstr "Randdikte"
+
+msgid "Delete shape"
+msgstr "Vorm verwijderen"

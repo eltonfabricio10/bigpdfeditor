@@ -604,6 +604,10 @@ msgstr "מחיקת עמוד"
 msgid "Insert blank page"
 msgstr "הוספת עמוד ריק"
 
+#. campo: duplicar_pagina
+msgid "Duplicate page"
+msgstr "שכפול עמוד"
+
 #. campo: apagar_pagina_titulo
 msgid "Delete this page?"
 msgstr "למחוק את העמוד הזה?"
@@ -854,3 +858,42 @@ msgstr "הצגת סרגל תפריטים קלאסי"
 #. campo: sair
 msgid "Quit"
 msgstr "יציאה"
+
+msgid "Shape"
+msgstr "צורה"
+
+msgid "Delete text box"
+msgstr "מחיקת תיבת הטקסט"
+
+msgid "Insert text box"
+msgstr "הוספת תיבת טקסט"
+
+msgid "Insert shape"
+msgstr "הוספת צורה"
+
+msgid "Rectangle"
+msgstr "מלבן"
+
+msgid "Ellipse"
+msgstr "אליפסה"
+
+msgid "Line"
+msgstr "קו"
+
+msgid "Arrow"
+msgstr "חץ"
+
+msgid "Triangle"
+msgstr "משולש"
+
+msgid "Border color"
+msgstr "צבע גבול"
+
+msgid "Fill"
+msgstr "מילוי"
+
+msgid "Border thickness"
+msgstr "עובי גבול"
+
+msgid "Delete shape"
+msgstr "מחיקת צורה"

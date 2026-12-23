@@ -47,10 +47,15 @@ const ICONES: &[(&str, &str)] = &[
     icone!("plus"),
     icone!("rotate"),
     icone!("rotate-clockwise"),
-    icone!("file-plus"),
     icone!("trash"),
     icone!("eraser"),
     icone!("layout-sidebar"),
+    icone!("layout-sidebar-right"),
+    icone!("eye"),
+    icone!("eye-off"),
+    icone!("sun-moon"),
+    icone!("sun"),
+    icone!("moon"),
     icone!("crop"),
     icone!("ruler"),
     icone!("sparkles"),
@@ -58,6 +63,29 @@ const ICONES: &[(&str, &str)] = &[
     icone!("user"),
     icone!("arrows-move"),
     icone!("layout"),
+    icone!("folder"),
+    icone!("file-x"),
+    icone!("logout"),
+    icone!("copy"),
+    icone!("file-minus"),
+    icone!("frame"),
+    icone!("search"),
+    icone!("restore"),
+    icone!("help-circle"),
+    icone!("clipboard"),
+    icone!("layout-align-center"),
+    icone!("layout-align-middle"),
+    icone!("layout-align-left"),
+    icone!("layout-align-right"),
+    icone!("drag-drop"),
+    icone!("files"),
+    icone!("copy-plus"),
+    icone!("square"),
+    icone!("circle"),
+    icone!("line"),
+    icone!("arrow-narrow-right"),
+    icone!("triangle"),
+    icone!("cursor-text"),
 ];
 
 thread_local! {
@@ -106,6 +134,9 @@ pub fn imagem(nome: &str, tamanho: i32) -> gtk4::Image {
     let pixbuf = pixbuf_icone(nome);
     let imagem = gtk4::Image::from_pixbuf(Some(&pixbuf));
     imagem.set_pixel_size(tamanho);
+    // Ícone nunca é alvo: clique no meio dele tem que
+    // chegar no botão (aba só com ícone não trocava).
+    imagem.set_can_target(false);
     // Nome guardado pra trocar a cor quando o tema muda com o app aberto.
     imagem.set_widget_name(&format!("icone:{nome}:{tamanho}"));
     imagem

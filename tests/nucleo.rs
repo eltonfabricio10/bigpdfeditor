@@ -258,3 +258,49 @@ fn editar_empurra_e_estoura_pra_pagina_nova() {
         "parágrafo seguinte sumiu: {tudo}"
     );
 }
+
+#[test]
+fn largura_minima_bloco_nao_espreme_texto() {
+    let formato = formato();
+    let bloco = |texto: &str, altura: f64| Bloco {
+        pagina: 0,
+        area: Retangulo::new(56.0, 100.0, 400.0, altura),
+        texto_original: texto.into(),
+        texto: texto.into(),
+        formato: formato.clone(),
+        formato_original: formato.clone(),
+        fonte_original: None,
+        fonte_recurso: None,
+        trechos: Vec::new(),
+        trechos_originais: Vec::new(),
+        deslocamento: (0.0, 0.0),
+        largura_extra: 0.0,
+    };
+    // Linha única: mínimo é o texto inteiro.
+    let unica = bloco("Imagem de teste", formato.tamanho);
+    assert!(
+        reflow::largura_minima_bloco(&unica) >= reflow::largura_texto("Imagem de teste", &formato),
+        "linha única espremida"
+    );
+    // Parágrafo: mínimo é a palavra mais longa, sem quebrar palavra.
+    let paragrafo = bloco(
+        "um texto com Hidráulica no meio e palavras curtas",
+        formato.tamanho * 3.0,
+    );
+    let minimo = reflow::largura_minima_bloco(&paragrafo);
+    assert!(
+        minimo >= reflow::largura_texto("Hidráulica", &formato),
+        "palavra mais longa espremida: {minimo}"
+    );
+    assert!(
+        minimo < 400.0,
+        "mínimo não pode travar o estreitar: {minimo}"
+    );
+    // Quebrando no mínimo, nenhuma palavra parte.
+    for linha in reflow::quebrar(&paragrafo.texto, minimo, &formato) {
+        assert!(
+            reflow::largura_texto(&linha, &formato) <= minimo + 0.5,
+            "linha vazou no mínimo: {linha}"
+        );
+    }
+}

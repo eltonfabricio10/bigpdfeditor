@@ -57,7 +57,12 @@ pub(in super::super) fn desenhar_pagina(
     let (largura, altura) = a.tamanhos.get(pagina).copied().unwrap_or((595.0, 842.0));
     let zoom = a.zoom;
     let chave = (pagina, (zoom * 100.0) as i32);
-    if !a.cache.contains_key(&chave) {
+    // Ctrl+roda: com superfície de outro zoom no cache, a
+    // prévia escalada segura o quadro e o render exato só
+    // entra quando a roda para (zoom_previa desliga).
+    let previa_cache =
+        a.zoom_previa && !a.cache.contains_key(&chave) && a.cache.keys().any(|&(p, _)| p == pagina);
+    if !a.cache.contains_key(&chave) && !previa_cache {
         let superficie = {
             let pagina_doc = a.estado.paginas.get(pagina).copied();
             match pagina_doc {
@@ -239,6 +244,34 @@ pub(in super::super) fn desenhar_pagina(
             altura,
             zoom,
         );
+    } else if previa_cache {
+        // Superfície do zoom mais perto, escalada pro zoom
+        // atual: folha inteira no lugar certo, sem quadro
+        // cinza nem salto enquanto a roda gira.
+        let perto = a
+            .cache
+            .keys()
+            .filter(|&&(p, _)| p == pagina)
+            .min_by_key(|&&(_, z)| (z - chave.1).abs())
+            .copied();
+        if let Some(chave_perto) = perto
+            && let Some(superficie) = a.cache.get(&chave_perto)
+        {
+            let zoom_perto = chave_perto.1 as f64 / 100.0;
+            contexto.save().ok();
+            contexto.scale(zoom / zoom_perto, zoom / zoom_perto);
+            pintar_fundo(
+                contexto,
+                superficie,
+                None,
+                &[],
+                &ocultar,
+                largura,
+                altura,
+                zoom_perto,
+            );
+            contexto.restore().ok();
+        }
     }
 
     // Daqui pra baixo, coordenadas em pontos do PDF, recortadas
@@ -262,6 +295,10 @@ pub(in super::super) fn desenhar_pagina(
             }
             let desloc = deslocamentos.get(&i).copied().unwrap_or(0.0);
             let selecionado = a.selecao == Selecao::Bloco(i) && a.editando_bloco;
+            if bloco.eh_inserido() {
+                // Caixa de texto nova: nada embaixo pra cobrir.
+                continue;
+            }
             if !bloco.foi_editado() && !selecionado {
                 continue;
             }
@@ -544,12 +581,18 @@ pub(in super::super) fn desenhar_pagina(
                 continue;
             }
             contexto.set_source_rgb(Cor::AZUL_CANETA.r, Cor::AZUL_CANETA.g, Cor::AZUL_CANETA.b);
-            let folga = (ar.largura.min(ar.altura) * 0.05).clamp(0.3, 1.0);
-            contexto.set_line_width((ar.largura.min(ar.altura) * 0.2).clamp(1.4, 3.0));
-            contexto.move_to(ar.x + folga, ar.y + folga);
-            contexto.line_to(ar.direita() - folga, ar.baixo() - folga);
-            contexto.move_to(ar.x + folga, ar.baixo() - folga);
-            contexto.line_to(ar.direita() - folga, ar.y + folga);
+            // Recuo inclui metade do traço: sem isso a ponta
+            // do X passa da borda do vão e monta no colchete.
+            let espessura = (ar.largura.min(ar.altura) * 0.2).clamp(1.4, 3.0);
+            // Recuo por eixo: na largura prende o traço dentro
+            // do vão; na altura fica curto pro X seguir grande.
+            let folga_x = espessura / 2.0 + 0.2;
+            let folga_y = 0.5;
+            contexto.set_line_width(espessura);
+            contexto.move_to(ar.x + folga_x, ar.y + folga_y);
+            contexto.line_to(ar.direita() - folga_x, ar.baixo() - folga_y);
+            contexto.move_to(ar.x + folga_x, ar.baixo() - folga_y);
+            contexto.line_to(ar.direita() - folga_x, ar.y + folga_y);
             let _ = contexto.stroke();
         }
     }
@@ -704,6 +747,66 @@ pub(in super::super) fn desenhar_pagina(
                 let _ = contexto.stroke();
                 desenhar_alcas(contexto, corte, a.zoom);
             }
+        }
+    }
+
+    // Linha do documento mexida/apagada: cobre só as faixas
+    // dos segmentos originais no fundo (cobrir a caixa
+    // inteira apagaria o texto dentro de uma moldura).
+    for forma in a
+        .estado
+        .formas
+        .iter()
+        .filter(|f| f.pagina == pagina && f.original_mexida())
+    {
+        if let Some(original) = &forma.original {
+            contexto.set_source_rgb(fundo.0, fundo.1, fundo.2);
+            for &(x1, y1, x2, y2) in &original.segmentos {
+                let faixa = Retangulo::new(
+                    x1.min(x2) - 2.0,
+                    y1.min(y2) - 2.0,
+                    (x2 - x1).abs() + 4.0,
+                    (y2 - y1).abs() + 4.0,
+                )
+                .deslocado(0.0, desloc_em(y1.min(y2)));
+                contexto.rectangle(faixa.x, faixa.y, faixa.largura, faixa.altura);
+                let _ = contexto.fill();
+            }
+        }
+    }
+
+    // Formas do usuário, por cima do conteúdo.
+    let formas_pagina: Vec<(usize, Forma)> = a
+        .estado
+        .formas
+        .iter()
+        .enumerate()
+        .filter(|(_, f)| f.pagina == pagina && !f.apagada)
+        .map(|(i, f)| {
+            let mut forma = f.clone();
+            forma.area = forma.area.deslocado(0.0, desloc_em(forma.area.y));
+            (i, forma)
+        })
+        .collect();
+    for (i, forma) in &formas_pagina {
+        // Linha do documento ainda no lugar: o fundo já a
+        // mostra; desenhar por cima duplicaria o traço.
+        if forma.original.is_none() || forma.original_mexida() {
+            desenhar_forma(contexto, forma);
+        }
+        if a.selecao == Selecao::Forma(*i) {
+            contexto.set_source_rgba(0.25, 0.45, 0.9, 0.95);
+            contexto.set_line_width(1.6 / zoom.max(0.1));
+            contexto.set_dash(&[5.0 / zoom.max(0.1), 4.0 / zoom.max(0.1)], 0.0);
+            contexto.rectangle(
+                forma.area.x,
+                forma.area.y,
+                forma.area.largura,
+                forma.area.altura,
+            );
+            let _ = contexto.stroke();
+            contexto.set_dash(&[], 0.0);
+            desenhar_alcas(contexto, forma.area, zoom);
         }
     }
 
@@ -883,6 +986,46 @@ pub(in super::super) fn desenhar_pagina(
         }
     }
     contexto.restore().ok();
+
+    // Moldura e alças da seleção por cima do recorte da
+    // folha: dimensionar até/passar da borda, a alça segue o
+    // cursor no fundo cinza — recortada, ela sumia na borda e
+    // parecia ímã prendendo o cursor.
+    let area_selecao = match a.selecao {
+        Selecao::Imagem(i) if a.cortando.is_none() => a
+            .estado
+            .imagens
+            .get(i)
+            .filter(|img| img.pagina == pagina && !img.apagada)
+            .map(|img| img.area.deslocado(0.0, desloc_em(img.area.y))),
+        Selecao::ImagemOriginal(i) => a
+            .imagens_originais
+            .get(i)
+            .filter(|o| o.pagina == pagina)
+            .map(|o| o.area.deslocado(0.0, desloc_em(o.area.y))),
+        Selecao::Forma(i) => a
+            .estado
+            .formas
+            .get(i)
+            .filter(|f| f.pagina == pagina && !f.apagada)
+            .map(|f| f.area.deslocado(0.0, desloc_em(f.area.y))),
+        _ => None,
+    };
+    if let Some(area) = area_selecao {
+        contexto.save().ok();
+        contexto.translate(MARGEM_FOLHA, MARGEM_FOLHA);
+        contexto.scale(zoom, zoom);
+        contexto.set_source_rgba(0.25, 0.45, 0.9, 0.95);
+        contexto.set_line_width(1.6 / zoom.max(0.1));
+        if matches!(a.selecao, Selecao::Forma(_)) {
+            contexto.set_dash(&[5.0 / zoom.max(0.1), 4.0 / zoom.max(0.1)], 0.0);
+        }
+        contexto.rectangle(area.x, area.y, area.largura, area.altura);
+        let _ = contexto.stroke();
+        contexto.set_dash(&[], 0.0);
+        desenhar_alcas(contexto, area, zoom);
+        contexto.restore().ok();
+    }
 }
 
 /// `base` menos `furo`: até 4 pedaços (cima, baixo, esquerda,
@@ -906,6 +1049,73 @@ fn subtrair_retangulo(base: Retangulo, furo: Retangulo) -> Vec<Retangulo> {
     empurrar(base.x, y0, x0 - base.x, y1 - y0);
     empurrar(x1, y0, base.direita() - x1, y1 - y0);
     pedacos
+}
+
+/// Forma na tela: mesmo desenho que sai na cópia.
+pub(in super::super) fn desenhar_forma(contexto: &cairo::Context, forma: &Forma) {
+    let a = forma.area;
+    contexto.save().ok();
+    // Linha/desenho do documento: os segmentos dele, mapeados
+    // pra área atual — tabela continua tabela.
+    let segmentos = forma.segmentos_atuais();
+    if !segmentos.is_empty() {
+        for (x1, y1, x2, y2) in segmentos {
+            contexto.move_to(x1, y1);
+            contexto.line_to(x2, y2);
+        }
+        if let Some(cor) = forma.preenchimento {
+            contexto.set_source_rgb(cor.r, cor.g, cor.b);
+            let _ = contexto.fill_preserve();
+        }
+        let borda = forma.cor_borda;
+        contexto.set_source_rgb(borda.r, borda.g, borda.b);
+        contexto.set_line_width(forma.espessura.max(0.1));
+        contexto.set_line_join(cairo::LineJoin::Round);
+        contexto.set_line_cap(cairo::LineCap::Round);
+        let _ = contexto.stroke();
+        contexto.restore().ok();
+        return;
+    }
+    match forma.tipo {
+        TipoForma::Retangulo => contexto.rectangle(a.x, a.y, a.largura, a.altura),
+        TipoForma::Elipse => {
+            contexto.translate(a.x + a.largura / 2.0, a.y + a.altura / 2.0);
+            contexto.scale(a.largura / 2.0, a.altura / 2.0);
+            contexto.arc(0.0, 0.0, 1.0, 0.0, std::f64::consts::TAU);
+            contexto.restore().ok();
+            contexto.save().ok();
+        }
+        TipoForma::Triangulo => {
+            contexto.move_to(a.x + a.largura / 2.0, a.y);
+            contexto.line_to(a.direita(), a.baixo());
+            contexto.line_to(a.x, a.baixo());
+            contexto.close_path();
+        }
+        TipoForma::Linha | TipoForma::Seta => {
+            let y = a.y + a.altura / 2.0;
+            contexto.move_to(a.x, y);
+            contexto.line_to(a.direita(), y);
+            if forma.tipo == TipoForma::Seta {
+                let ponta = (a.altura * 0.45).clamp(6.0, 28.0);
+                contexto.move_to(a.direita() - ponta, y - ponta * 0.55);
+                contexto.line_to(a.direita(), y);
+                contexto.line_to(a.direita() - ponta, y + ponta * 0.55);
+            }
+        }
+    }
+    if let Some(cor) = forma.preenchimento
+        && !matches!(forma.tipo, TipoForma::Linha | TipoForma::Seta)
+    {
+        contexto.set_source_rgb(cor.r, cor.g, cor.b);
+        let _ = contexto.fill_preserve();
+    }
+    let borda = forma.cor_borda;
+    contexto.set_source_rgb(borda.r, borda.g, borda.b);
+    contexto.set_line_width(forma.espessura.max(0.1));
+    contexto.set_line_join(cairo::LineJoin::Round);
+    contexto.set_line_cap(cairo::LineCap::Round);
+    let _ = contexto.stroke();
+    contexto.restore().ok();
 }
 
 #[cfg(test)]

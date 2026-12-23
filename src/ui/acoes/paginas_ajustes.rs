@@ -39,6 +39,9 @@ pub(in super::super) fn deslocar_indices(
             ajustar(&mut original.pagina);
         }
     }
+    for forma in &mut a.estado.formas {
+        ajustar(&mut forma.pagina);
+    }
     for original in &mut a.imagens_originais {
         ajustar(&mut original.pagina);
     }
@@ -92,6 +95,9 @@ pub(in super::super) fn girar_pagina(app: &Compartilhado, widgets: &Tela) {
         }
         imagem.rotacao = ((imagem.rotacao + 90) % 360 + 360) % 360;
     }
+    for forma in a.estado.formas.iter_mut().filter(|f| f.pagina == pagina) {
+        forma.area = girar(forma.area);
+    }
     for original in a
         .imagens_originais
         .iter_mut()
@@ -138,6 +144,62 @@ pub(in super::super) fn inserir_pagina_branco(app: &Compartilhado, widgets: &Tel
     a.pagina = pagina + 1;
     a.cache.clear();
     a.cache_ordem.clear();
+    drop(a);
+    atualizar(app, widgets);
+    super::super::janela::ir_para_pagina(app, widgets, (pagina + 1) as i64);
+    status_documento(app, widgets);
+}
+
+pub(in super::super) fn duplicar_pagina(app: &Compartilhado, widgets: &Tela) {
+    if !permissao_modificar(app, widgets) {
+        return;
+    }
+    flush_editor(app, widgets);
+    let mut a = app.borrow_mut();
+    let pagina = a.pagina;
+    if pagina >= a.total_paginas() {
+        return;
+    }
+    a.registrar();
+    a.garantir_paginas();
+    // Originais/caminhos detectados da página acompanham a
+    // cópia (clique na imagem original da duplicada acerta ela).
+    let mut originais: Vec<_> = a
+        .imagens_originais
+        .iter()
+        .filter(|o| o.pagina == pagina)
+        .cloned()
+        .collect();
+    for original in &mut originais {
+        original.pagina = pagina + 1;
+    }
+    let mut caminhos: Vec<_> = a
+        .caminhos
+        .iter()
+        .filter(|c| c.pagina == pagina)
+        .cloned()
+        .collect();
+    for caminho in &mut caminhos {
+        caminho.pagina = pagina + 1;
+    }
+    let detectada = a.paginas_detectadas.contains(&pagina);
+    deslocar_indices(&mut a, pagina, 1);
+    if !a.estado.duplicar_pagina(pagina) {
+        return;
+    }
+    a.imagens_originais.extend(originais);
+    a.caminhos.extend(caminhos);
+    if detectada {
+        // Edições já vieram clonadas: redetectar duplicaria item.
+        a.paginas_detectadas.insert(pagina + 1);
+    }
+    a.pagina = pagina + 1;
+    a.selecao = Selecao::Nenhuma;
+    a.sincronizar_paginas();
+    a.pagina = pagina + 1;
+    a.cache.clear();
+    a.cache_ordem.clear();
+    a.superficies_imagem.clear();
     drop(a);
     atualizar(app, widgets);
     super::super::janela::ir_para_pagina(app, widgets, (pagina + 1) as i64);
@@ -202,6 +264,7 @@ pub(in super::super) fn apagar_pagina_agora(app: &Compartilhado, widgets: &Tela,
     a.estado.caixinhas.retain(|c| c.pagina != pagina);
     a.estado.blocos.retain(|b| b.pagina != pagina);
     a.estado.imagens.retain(|i| i.pagina != pagina);
+    a.estado.formas.retain(|f| f.pagina != pagina);
     a.imagens_originais.retain(|o| o.pagina != pagina);
     a.caminhos.retain(|c| c.pagina != pagina);
     a.paginas_detectadas.remove(&pagina);
@@ -327,7 +390,7 @@ pub(in super::super) fn iniciar_corte(app: &Compartilhado, widgets: &Tela) {
     // não corta nada escondido.
     a.cortando = Some(area);
     drop(a);
-    // Aba Cortar na frente: dimensões e botões na cara.
+    // Aba Recortar na frente: dimensões e botões na cara.
     let textos = app.borrow().textos();
     widgets.barra.mostrar_corte(textos);
     atualizar(app, widgets);

@@ -2,9 +2,10 @@
 
 #![allow(unused_imports)]
 use super::super::acoes::{
-    abrir_configuracoes, alinhar_na_folha, apagar_imagem, apagar_pagina, escolher_imagem,
-    escolher_salvar, girar_imagem, girar_pagina, inserir_assinatura, inserir_data,
-    inserir_pagina_branco, tamanho_imagem_cm,
+    abrir_configuracoes, alinhar_na_folha, apagar_caixa_texto, apagar_forma, apagar_imagem,
+    apagar_pagina, duplicar_pagina, escolher_imagem, escolher_salvar, girar_imagem, girar_pagina,
+    inserir_assinatura, inserir_caixa_texto, inserir_data, inserir_forma, inserir_pagina_branco,
+    tamanho_imagem_cm,
 };
 use super::super::barra::{AcaoBarra, Barra, ContextoPainel, PainelExtras, RECUO_PT};
 use super::super::clique::{atualizar_arrasto, clicar_folha, comecar_arrasto, proximo_campo};
@@ -269,7 +270,7 @@ pub(in super::super) fn mostrar_menu_clique(app: &Compartilhado, widgets: &Tela,
     } else {
         super::super::clique::selecionar_alvo(app, widgets, x - ox, y - oy)
     };
-    let (textos, pode_preencher, pode_modificar, texto_alvo, bloco_editado) = {
+    let (textos, pode_preencher, pode_modificar, texto_alvo, bloco_editado, bloco_inserido) = {
         let a = app.borrow();
         if a.documento.is_none() {
             return;
@@ -298,12 +299,22 @@ pub(in super::super) fn mostrar_menu_clique(app: &Compartilhado, widgets: &Tela,
                 .unwrap_or(false),
             _ => false,
         };
+        let bloco_inserido = match selecao {
+            Selecao::Bloco(i) => a
+                .estado
+                .blocos
+                .get(i)
+                .map(|b| b.eh_inserido())
+                .unwrap_or(false),
+            _ => false,
+        };
         (
             a.textos(),
             a.pode_preencher(),
             a.pode_modificar(),
             texto_alvo,
             bloco_editado,
+            bloco_inserido,
         )
     };
     let mut itens: Vec<ItemMenu> = Vec::new();
@@ -401,7 +412,14 @@ pub(in super::super) fn mostrar_menu_clique(app: &Compartilhado, widgets: &Tela,
                     move |app, widgets| aplicar_barra(app, widgets, AcaoBarra::AlinharFolha(tipo)),
                 ));
             }
-            if bloco_editado {
+            if bloco_inserido {
+                itens.push(item(
+                    textos.apagar_caixa_texto,
+                    Some("Delete"),
+                    pode_modificar,
+                    apagar_caixa_texto,
+                ));
+            } else if bloco_editado {
                 itens.push(item(
                     textos.apagar_texto_editado,
                     None,
@@ -476,8 +494,22 @@ pub(in super::super) fn mostrar_menu_clique(app: &Compartilhado, widgets: &Tela,
                 atualizar(app, widgets);
             }));
         }
+        Selecao::Forma(_) => {
+            itens.push(item(
+                textos.apagar_forma,
+                Some("Delete"),
+                pode_modificar,
+                apagar_forma,
+            ));
+        }
         Selecao::Nenhuma if dentro_selecao => {}
         Selecao::Nenhuma => {
+            itens.push(item(
+                textos.inserir_caixa_texto,
+                None,
+                pode_modificar,
+                inserir_caixa_texto,
+            ));
             itens.push(item(
                 textos.inserir_imagem,
                 None,
@@ -491,11 +523,31 @@ pub(in super::super) fn mostrar_menu_clique(app: &Compartilhado, widgets: &Tela,
                 inserir_pagina_branco,
             ));
             itens.push(item(
+                textos.duplicar_pagina,
+                None,
+                pode_modificar,
+                duplicar_pagina,
+            ));
+            itens.push(item(
                 textos.girar_pagina,
                 None,
                 pode_modificar,
                 girar_pagina,
             ));
+            for (rotulo, tipo) in [
+                (textos.retangulo, bigpdfeditor::modelo::TipoForma::Retangulo),
+                (textos.elipse, bigpdfeditor::modelo::TipoForma::Elipse),
+                (textos.linha_forma, bigpdfeditor::modelo::TipoForma::Linha),
+                (textos.seta, bigpdfeditor::modelo::TipoForma::Seta),
+                (textos.triangulo, bigpdfeditor::modelo::TipoForma::Triangulo),
+            ] {
+                itens.push(item(
+                    &format!("{}: {rotulo}", textos.inserir_forma),
+                    None,
+                    pode_modificar,
+                    move |app, widgets| inserir_forma(app, widgets, tipo),
+                ));
+            }
             itens.push(item(
                 textos.colar,
                 Some("Ctrl+V"),
@@ -519,7 +571,7 @@ pub(in super::super) fn mostrar_menu_clique(app: &Compartilhado, widgets: &Tela,
         let linha = gtk4::Box::new(gtk4::Orientation::Horizontal, 10);
         // Ícone Tabler em cada item, igual ao menu principal.
         let icone = if rotulo == textos.copiar || rotulo == textos.copiar_texto {
-            "forms"
+            "copy"
         } else if rotulo == textos.apagar_selecionados
             || rotulo == textos.apagar_imagem
             || rotulo == textos.apagar_texto_editado
@@ -531,25 +583,50 @@ pub(in super::super) fn mostrar_menu_clique(app: &Compartilhado, widgets: &Tela,
             "calendar"
         } else if rotulo == textos.assinatura {
             "signature"
+        } else if rotulo == textos.inserir_caixa_texto {
+            "cursor-text"
         } else if rotulo == textos.inserir_imagem || rotulo == textos.substituir_imagem {
             "photo"
+        } else if rotulo == textos.apagar_caixa_texto || rotulo == textos.apagar_forma {
+            "trash"
+        } else if rotulo.contains(textos.retangulo) {
+            "square"
+        } else if rotulo.contains(textos.elipse) {
+            "circle"
+        } else if rotulo.contains(textos.seta) {
+            "arrow-narrow-right"
+        } else if rotulo.contains(textos.triangulo) {
+            "triangle"
+        } else if rotulo.contains(textos.linha_forma) {
+            "line"
+        } else if rotulo == textos.duplicar_pagina {
+            "copy-plus"
         } else if rotulo == textos.inserir_pagina_branco {
-            "file-plus"
+            "files"
         } else if rotulo == textos.girar_pagina || rotulo == textos.girar_direita {
             "rotate-clockwise"
         } else if rotulo == textos.cortar_imagem {
-            "forms"
+            "crop"
         } else if rotulo == textos.propriedades {
-            "settings"
+            "info-circle"
         } else if rotulo == textos.colar {
-            "file-text"
-        } else if rotulo == textos.centro_horizontal
-            || rotulo == textos.centro_vertical
-            || rotulo == textos.margem_esquerda
-            || rotulo == textos.margem_direita
-        {
-            "align-center"
+            "clipboard"
+        } else if rotulo == textos.centro_horizontal {
+            "layout-align-center"
+        } else if rotulo == textos.centro_vertical {
+            "layout-align-middle"
+        } else if rotulo == textos.margem_esquerda {
+            "layout-align-left"
+        } else if rotulo == textos.margem_direita {
+            "layout-align-right"
+        } else if rotulo == textos.mover_selecionados {
+            "arrows-move"
+        } else if rotulo == textos.mover_arrastar {
+            "drag-drop"
+        } else if rotulo == textos.preencher {
+            "forms"
         } else {
+            // Editar texto.
             "pencil"
         };
         linha.append(&icones::imagem(icone, 16));
@@ -617,6 +694,14 @@ pub(in super::super) fn apagar_atual(app: &Compartilhado, widgets: &Tela) {
         .unwrap_or(false)
     {
         apagar_selecao(app, widgets);
+    } else if matches!(app.borrow().selecao, Selecao::Forma(_)) {
+        apagar_forma(app, widgets);
+    } else if {
+        let a = app.borrow();
+        matches!(a.selecao, Selecao::Bloco(i)
+            if a.estado.blocos.get(i).map(|b| b.eh_inserido()) == Some(true))
+    } {
+        apagar_caixa_texto(app, widgets);
     } else {
         apagar_imagem(app, widgets);
     }

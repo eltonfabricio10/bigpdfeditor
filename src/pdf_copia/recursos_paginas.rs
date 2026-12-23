@@ -233,14 +233,65 @@ pub(super) fn substituir_conteudo(
     Ok(())
 }
 
+/// Clona o objeto da página pra duplicada: dicionário próprio
+/// (Contents/Resources compartilhados por referência servem —
+/// desenhar na cópia troca o Contents dela, não o da original).
+/// Anotações referenciadas são clonadas com /P apontando pra
+/// cópia; StructParents sai (índice da árvore de estrutura não
+/// pode repetir).
+pub(super) fn clonar_pagina(doc: &mut Document, pagina_id: ObjectId) -> ObjectId {
+    let objeto = doc
+        .get_object(pagina_id)
+        .cloned()
+        .unwrap_or(Object::Dictionary(Dictionary::new()));
+    let novo_id = doc.add_object(objeto);
+    let anotacoes = {
+        let Ok(pagina) = doc.get_object(novo_id).and_then(|o| o.as_dict()) else {
+            return novo_id;
+        };
+        pagina
+            .get(b"Annots")
+            .ok()
+            .map(|a| conteudo::resolver(doc, a).clone())
+    };
+    if let Some(Object::Array(itens)) = anotacoes {
+        let mut novas: Vec<Object> = Vec::new();
+        for item in itens {
+            match item {
+                Object::Reference(id) => {
+                    let mut copia = doc.get_object(id).cloned().unwrap_or(Object::Null);
+                    if let Ok(dict) = copia.as_dict_mut() {
+                        dict.set("P", Object::Reference(novo_id));
+                    }
+                    novas.push(Object::Reference(doc.add_object(copia)));
+                }
+                Object::Dictionary(mut dict) => {
+                    dict.set("P", Object::Reference(novo_id));
+                    novas.push(Object::Dictionary(dict));
+                }
+                outro => novas.push(outro),
+            }
+        }
+        if let Ok(pagina) = doc.get_object_mut(novo_id).and_then(|o| o.as_dict_mut()) {
+            pagina.set("Annots", Object::Array(novas));
+        }
+    }
+    if let Ok(pagina) = doc.get_object_mut(novo_id).and_then(|o| o.as_dict_mut()) {
+        pagina.remove(b"StructParents");
+    }
+    novo_id
+}
+
 /// Monta a lista final de páginas: ordem do estado (girar =
 /// /Rotate somado, apagar = fora da lista, em branco = página
 /// nova do mesmo tamanho), com as páginas de estouro logo depois
 /// da página que estourou. Árvore achatada consistente.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn montar_paginas(
     doc: &mut Document,
     paginas: &BTreeMap<u32, ObjectId>,
     finais: &[PaginaDoc],
+    ids_finais: &[Option<ObjectId>],
     extras: Vec<PaginaExtra>,
     brancas: Vec<PaginaBranca>,
     fontes: &Fontes,
@@ -306,7 +357,13 @@ pub(super) fn montar_paginas(
     for (indice, pagina_doc) in finais.iter().enumerate() {
         match pagina_doc.origem {
             Some(origem) => {
-                let pagina_id = paginas[&((origem + 1) as u32)];
+                // Duplicada tem objeto clonado próprio (ids_finais);
+                // sem ele, cai no objeto da origem.
+                let pagina_id = ids_finais
+                    .get(indice)
+                    .copied()
+                    .flatten()
+                    .unwrap_or_else(|| paginas[&((origem + 1) as u32)]);
                 // Giro extra soma no /Rotate que a página já tinha.
                 if pagina_doc.rotacao != 0 {
                     let caixa = conteudo::caixa_pagina(doc, pagina_id);

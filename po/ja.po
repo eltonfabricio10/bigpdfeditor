@@ -604,6 +604,10 @@ msgstr "ページを削除"
 msgid "Insert blank page"
 msgstr "空白ページを挿入"
 
+#. campo: duplicar_pagina
+msgid "Duplicate page"
+msgstr "ページを複製"
+
 #. campo: apagar_pagina_titulo
 msgid "Delete this page?"
 msgstr "このページを削除しますか？"
@@ -854,3 +858,42 @@ msgstr "クラシックメニューバーを表示"
 #. campo: sair
 msgid "Quit"
 msgstr "終了"
+
+msgid "Shape"
+msgstr "図形"
+
+msgid "Delete text box"
+msgstr "テキストボックスを削除"
+
+msgid "Insert text box"
+msgstr "テキストボックスを挿入"
+
+msgid "Insert shape"
+msgstr "図形を挿入"
+
+msgid "Rectangle"
+msgstr "長方形"
+
+msgid "Ellipse"
+msgstr "楕円"
+
+msgid "Line"
+msgstr "直線"
+
+msgid "Arrow"
+msgstr "矢印"
+
+msgid "Triangle"
+msgstr "三角形"
+
+msgid "Border color"
+msgstr "枠線の色"
+
+msgid "Fill"
+msgstr "塗りつぶし"
+
+msgid "Border thickness"
+msgstr "枠線の太さ"
+
+msgid "Delete shape"
+msgstr "図形を削除"

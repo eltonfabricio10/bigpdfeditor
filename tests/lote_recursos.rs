@@ -392,6 +392,69 @@ fn paginas_girar_apagar_inserir_na_copia() {
 }
 
 #[test]
+fn duplicar_pagina_na_copia_com_edits_proprios() {
+    let pasta = pasta("duplicar");
+    let original = pasta.join("muitas.pdf");
+    pdf_teste::criar_muitas_paginas(&original, 3).unwrap();
+
+    // Estado como a UI deixa: duplicou a página 1 (origem 0 de
+    // novo logo depois), campo clonado e depois mudado só na
+    // cópia; página 3 original deslocada.
+    let campo = |pagina: usize, texto: &str| Campo {
+        pagina,
+        rotulo: "Nome".into(),
+        area: Retangulo::new(150.0, 110.0, 200.0, 18.0),
+        texto: texto.into(),
+        texto_original: String::new(),
+        formato: Formatacao::default(),
+        deslocamento: (0.0, 0.0),
+    };
+    let mut estado = Estado {
+        campos: vec![campo(0, "Original"), campo(2, "Terceira")],
+        paginas: vec![
+            PaginaDoc::original(0, 595.0, 842.0),
+            PaginaDoc::original(1, 595.0, 842.0),
+            PaginaDoc::original(2, 595.0, 842.0),
+        ],
+        ..Estado::default()
+    };
+    // Desloca quem vem depois (como a UI) e duplica.
+    estado.campos[1].pagina = 3;
+    assert!(estado.duplicar_pagina(0));
+    assert_eq!(estado.paginas.len(), 4);
+    assert_eq!(estado.paginas[1].origem, Some(0));
+    // Campo clonado pra duplicada; muda só ele.
+    let clonado = estado
+        .campos
+        .iter_mut()
+        .find(|c| c.pagina == 1)
+        .expect("campo clonado");
+    assert_eq!(clonado.texto, "Original");
+    clonado.texto = "Duplicada".into();
+
+    let destino = pasta.join("duplicada.pdf");
+    pdf_copia::salvar_copia(&original, &destino, &estado).unwrap();
+    let doc = Document::load(&destino).unwrap();
+    let paginas = doc.get_pages();
+    assert_eq!(paginas.len(), 4, "duplicar soma uma página");
+    // Objetos distintos: edição de uma não vaza pra outra.
+    assert_ne!(paginas[&1], paginas[&2], "duplicada reusou o objeto");
+    let c1 = conteudo_pagina(&doc, 1);
+    let c2 = conteudo_pagina(&doc, 2);
+    let c3 = conteudo_pagina(&doc, 3);
+    let c4 = conteudo_pagina(&doc, 4);
+    assert!(c1.contains("Nome"), "original perdeu conteúdo: {c1}");
+    assert!(c2.contains("Nome"), "duplicada sem conteúdo: {c2}");
+    assert_ne!(c1, c2, "edits das duas se misturaram");
+    // Página 3 da cópia é a original 2; a 4, a original 3.
+    assert_ne!(c3, c1);
+    assert_ne!(c4, c3);
+    // Original intocado.
+    let doc_original = Document::load(&original).unwrap();
+    assert_eq!(doc_original.get_pages().len(), 3);
+}
+
+#[test]
 fn fonte_tela_prioridade_do_pdf() {
     // Embutida vence família exata do sistema; equivalente por último.
     assert_eq!(
@@ -771,10 +834,11 @@ fn caixinha_parenteses_x_no_vao() {
         // (fecha termina por volta de x=56+11).
         assert!(area.x > 57.0, "{texto}: x={}", area.x);
         assert!(area.direita() < 72.0, "{texto}: direita={}", area.direita());
-        // X bem visível (Elton: estava minúsculo): altura
-        // quase a da letra (12pt), largura generosa no vão.
+        // X bem visível (Elton: estava minúsculo) mas dentro
+        // do vão (depois estourou nos colchetes): altura quase
+        // a da letra (12pt), largura presa ao vão.
         assert!(
-            area.largura >= 5.5 && area.altura >= 10.0,
+            area.largura >= 5.0 && area.altura >= 10.0,
             "{texto}: {area:?}"
         );
         // Centrado na altura da letra, não no pé da linha.
@@ -795,7 +859,8 @@ fn caixinha_parenteses_x_no_vao() {
     pdf_copia::salvar_copia(&original, &copia, &estado).unwrap();
     let doc = Document::load(&copia).unwrap();
     let conteudo = conteudo_pagina(&doc, 1);
-    assert!(conteudo.contains("60.3"), "X fora do vão: {conteudo}");
+    // Recuo inclui metade do traço: ponta do X dentro da área.
+    assert!(conteudo.contains("60.9"), "X fora do vão: {conteudo}");
 }
 
 #[test]
@@ -919,4 +984,122 @@ fn fonte_e_tamanho_padrao_nao_sobrevivem_na_configuracao() {
         config.para_texto()
     ));
     assert_eq!(relida.formato_padrao.nome_fonte, None);
+}
+
+#[test]
+fn formas_na_copia_e_duplicar() {
+    let pasta = pasta("formas");
+    let original = pasta.join("ficha.pdf");
+    pdf_teste::criar_ficha(&original).unwrap();
+    let mut estado = Estado::default();
+    for (tipo, y) in [
+        (TipoForma::Retangulo, 100.0),
+        (TipoForma::Elipse, 220.0),
+        (TipoForma::Triangulo, 340.0),
+        (TipoForma::Linha, 460.0),
+        (TipoForma::Seta, 520.0),
+    ] {
+        let mut forma = Forma::nova(0, tipo, (200.0, y));
+        forma.preenchimento = Some(Cor {
+            r: 1.0,
+            g: 0.8,
+            b: 0.0,
+        });
+        estado.formas.push(forma);
+    }
+    let copia = pasta.join("copia.pdf");
+    pdf_copia::salvar_copia(&original, &copia, &estado).unwrap();
+    let doc = Document::load(&copia).unwrap();
+    let conteudo = conteudo_pagina(&doc, 1);
+    assert!(conteudo.contains(" re"), "retângulo: {conteudo}");
+    assert!(conteudo.contains(" c"), "elipse bezier");
+    assert!(conteudo.contains(" B"), "preenchimento+borda");
+    assert!(conteudo.contains("0.8"), "cor preenchimento");
+    // Duplicar página clona as formas pra cópia.
+    estado.paginas = vec![PaginaDoc::original(0, 595.0, 842.0)];
+    assert!(estado.duplicar_pagina(0));
+    assert_eq!(estado.formas.iter().filter(|f| f.pagina == 1).count(), 5);
+    let copia2 = pasta.join("copia2.pdf");
+    pdf_copia::salvar_copia(&original, &copia2, &estado).unwrap();
+    let doc2 = Document::load(&copia2).unwrap();
+    assert_eq!(doc2.get_pages().len(), 2);
+    assert!(conteudo_pagina(&doc2, 2).contains(" re"));
+}
+
+#[test]
+fn linha_do_documento_e_caixa_texto_na_copia() {
+    let pasta = pasta("linha-caixa");
+    let original = pasta.join("ficha.pdf");
+    pdf_teste::criar_ficha(&original).unwrap();
+
+    // Linha da assinatura (y=563) detectada como caminho.
+    let detectados =
+        bigpdfeditor::deteccao_pdf::detectar(&original, 0, &[], 595.0, Formatacao::default());
+    let caminho = detectados
+        .caminhos
+        .iter()
+        .find(|c| (c.area.y - 563.0).abs() < 2.0)
+        .expect("linha da assinatura detectada");
+    let mut area = caminho.area;
+    area.y -= 4.0;
+    area.altura = 8.0;
+    let mut forma = Forma::do_documento(
+        0,
+        area,
+        caminho.cor_borda,
+        caminho.espessura,
+        OriginalForma {
+            ocorrencia: caminho.ocorrencia,
+            area,
+            cor_borda: caminho.cor_borda,
+            espessura: caminho.espessura,
+            segmentos: caminho.segmentos.clone(),
+        },
+    );
+    assert!(!forma.original_mexida(), "só selecionar não mexe");
+    // Move 60pt pra baixo e pinta de vermelho.
+    forma.area.y += 60.0;
+    forma.cor_borda = Cor {
+        r: 1.0,
+        g: 0.0,
+        b: 0.0,
+    };
+    assert!(forma.original_mexida());
+
+    let mut estado = Estado::default();
+    estado.formas.push(forma);
+    // Caixa de texto nova por cima da declaração.
+    let mut caixa = Bloco::caixa_texto(0, (300.0, 430.0), Formatacao::default());
+    caixa.texto = "Caixa nova".into();
+    assert!(caixa.eh_inserido());
+    estado.blocos.push(caixa);
+
+    let copia = pasta.join("copia.pdf");
+    pdf_copia::salvar_copia(&original, &copia, &estado).unwrap();
+    let doc = Document::load(&copia).unwrap();
+    let conteudo = conteudo_pagina(&doc, 1);
+    // Linha no lugar novo (y 623 -> 219 no PDF), sem a velha
+    // (563 -> 279) duplicada, e com a cor nova.
+    assert!(conteudo.contains("219"), "linha movida: {conteudo}");
+    assert!(
+        !conteudo.contains("279"),
+        "linha original duplicada: {conteudo}"
+    );
+    assert!(conteudo.contains("1.0 0.0 0.0 RG"), "cor nova: {conteudo}");
+    // Texto embaixo da caixa continua; caixa saiu na cópia.
+    assert!(conteudo.contains("Declaro"), "texto sob a caixa sumiu");
+    assert!(
+        conteudo.contains("4361697861206E6F7661"),
+        "caixa de texto na cópia: {conteudo}"
+    );
+
+    // Apagar a linha: some da cópia, resto fica.
+    estado.formas[0].apagada = true;
+    let copia2 = pasta.join("copia2.pdf");
+    pdf_copia::salvar_copia(&original, &copia2, &estado).unwrap();
+    let doc2 = Document::load(&copia2).unwrap();
+    let conteudo2 = conteudo_pagina(&doc2, 1);
+    assert!(!conteudo2.contains("219"), "linha apagada voltou");
+    assert!(!conteudo2.contains("279"), "linha original voltou");
+    assert!(conteudo2.contains("Assinatura"), "resto da página sumiu");
 }

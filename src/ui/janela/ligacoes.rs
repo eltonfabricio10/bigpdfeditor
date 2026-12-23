@@ -2,9 +2,10 @@
 
 #![allow(unused_imports)]
 use super::super::acoes::{
-    abrir_configuracoes, alinhar_na_folha, apagar_imagem, apagar_pagina, escolher_imagem,
-    escolher_salvar, girar_imagem, girar_pagina, inserir_assinatura, inserir_data,
-    inserir_pagina_branco, tamanho_imagem_cm,
+    abrir_configuracoes, alinhar_na_folha, apagar_forma, apagar_imagem, apagar_pagina,
+    duplicar_pagina, escolher_imagem, escolher_salvar, girar_imagem, girar_pagina,
+    inserir_assinatura, inserir_caixa_texto, inserir_data, inserir_forma, inserir_pagina_branco,
+    tamanho_imagem_cm,
 };
 use super::super::barra::{AcaoBarra, Barra, ContextoPainel, PainelExtras, RECUO_PT};
 use super::super::clique::{atualizar_arrasto, clicar_folha, comecar_arrasto, proximo_campo};
@@ -17,6 +18,7 @@ use super::{icones, motor};
 use bigpdfeditor::config::Config;
 use bigpdfeditor::historico::Historico;
 use bigpdfeditor::idioma::{Idioma, Textos, preencher};
+use bigpdfeditor::modelo::TipoForma;
 use bigpdfeditor::modelo::*;
 use bigpdfeditor::{deteccao, deteccao_pdf, reflow};
 use gtk4::cairo;
@@ -35,7 +37,7 @@ pub(in super::super) fn ligar(app: &Compartilhado, widgets: &Tela, botoes: Botoe
     // em `atualizar`, via `widgets.acoes_menu`.
     {
         let grupo = gtk4::gio::SimpleActionGroup::new();
-        let acoes: [(&str, AcaoJanela); 21] = [
+        let acoes: [(&str, AcaoJanela); 28] = [
             ("abrir", escolher_abrir),
             ("configuracoes", abrir_configuracoes),
             ("sobre", mostrar_sobre),
@@ -48,19 +50,36 @@ pub(in super::super) fn ligar(app: &Compartilhado, widgets: &Tela, botoes: Botoe
             ("refazer", refazer),
             ("copiar", copiar_atual),
             ("apagar-selecao", apagar_atual),
+            ("inserir-caixa-texto", inserir_caixa_texto),
             ("inserir-imagem", escolher_imagem),
             ("pagina-branco", inserir_pagina_branco),
             ("data", inserir_data),
             ("assinatura", inserir_assinatura),
             ("girar-pagina", girar_pagina),
+            ("duplicar-pagina", duplicar_pagina),
             ("apagar-pagina", apagar_pagina),
             ("margens", mostrar_margens),
-            ("zoom-mais", |app, widgets| mudar_zoom(app, widgets, 1.25)),
-            ("zoom-menos", |app, widgets| mudar_zoom(app, widgets, 0.8)),
+            ("zoom-mais", |app, widgets| mudar_zoom(app, widgets, 0.05)),
+            ("zoom-menos", |app, widgets| mudar_zoom(app, widgets, -0.05)),
             ("zoom-100", |app, widgets| {
                 definir_zoom(app, widgets, 1.0);
             }),
             ("salvar", escolher_salvar),
+            ("forma-retangulo", |app, widgets| {
+                inserir_forma(app, widgets, TipoForma::Retangulo)
+            }),
+            ("forma-elipse", |app, widgets| {
+                inserir_forma(app, widgets, TipoForma::Elipse)
+            }),
+            ("forma-linha", |app, widgets| {
+                inserir_forma(app, widgets, TipoForma::Linha)
+            }),
+            ("forma-seta", |app, widgets| {
+                inserir_forma(app, widgets, TipoForma::Seta)
+            }),
+            ("forma-triangulo", |app, widgets| {
+                inserir_forma(app, widgets, TipoForma::Triangulo)
+            }),
         ];
         for (nome, funcao) in acoes {
             let acao = match nome {
@@ -325,6 +344,10 @@ pub(in super::super) fn ligar(app: &Compartilhado, widgets: &Tela, botoes: Botoe
         roda.set_propagation_phase(gtk4::PropagationPhase::Capture);
         let app = app.clone();
         let widgets2 = widgets.clone();
+        // Geração do gesto de zoom: render exato só quando a
+        // roda para (debounce), prévia escalada enquanto gira.
+        let gesto_zoom = Rc::new(Cell::new(0u64));
+        let resto_roda = Rc::new(Cell::new(0.0f64));
         roda.connect_scroll(move |controle, _dx, dy| {
             let estado = controle.current_event_state();
             if !estado.contains(gtk4::gdk::ModifierType::CONTROL_MASK) {
@@ -353,10 +376,30 @@ pub(in super::super) fn ligar(app: &Compartilhado, widgets: &Tela, botoes: Botoe
             if app.borrow().documento.is_none() {
                 return gtk4::glib::Propagation::Proceed;
             }
+            // Um clique da roda = 5 pontos; roda suave
+            // acumula o resto até completar um clique.
+            let acumulado = resto_roda.get() + dy;
+            let passos = acumulado.trunc();
+            resto_roda.set(acumulado - passos);
+            if passos == 0.0 {
+                return gtk4::glib::Propagation::Stop;
+            }
             let zoom_antigo = app.borrow().zoom;
-            let fator = (-dy * 0.12).exp().clamp(0.5, 2.0);
+            app.borrow_mut().zoom_previa = true;
             // Ancorado no cursor: ponto sob ele fica sob ele.
-            definir_zoom_no_ponto(&app, &widgets2, zoom_antigo * fator, (cx, cy));
+            definir_zoom_no_ponto(&app, &widgets2, zoom_antigo - passos * 0.05, (cx, cy));
+            let geracao = gesto_zoom.get().wrapping_add(1);
+            gesto_zoom.set(geracao);
+            let gesto2 = gesto_zoom.clone();
+            let app2 = app.clone();
+            let widgets3 = widgets2.clone();
+            gtk4::glib::timeout_add_local_once(std::time::Duration::from_millis(160), move || {
+                if gesto2.get() == geracao {
+                    app2.borrow_mut().zoom_previa = false;
+                    widgets3.area.queue_draw();
+                    pre_renderizar_vizinhas(&app2, &widgets3);
+                }
+            });
             gtk4::glib::Propagation::Stop
         });
         widgets.sobreposicao.add_controller(roda);
@@ -521,10 +564,10 @@ pub(in super::super) fn ligar(app: &Compartilhado, widgets: &Tela, botoes: Botoe
         let widgets2 = widgets.clone();
         botao.connect_clicked(move |_| mudar_pagina(&app, &widgets2, delta));
     }
-    for (botao, fator) in [(&botoes.zoom_menos, 0.8f64), (&botoes.zoom_mais, 1.25f64)] {
+    for (botao, passo) in [(&botoes.zoom_menos, -0.05f64), (&botoes.zoom_mais, 0.05f64)] {
         let app = app.clone();
         let widgets2 = widgets.clone();
-        botao.connect_clicked(move |_| mudar_zoom(&app, &widgets2, fator));
+        botao.connect_clicked(move |_| mudar_zoom(&app, &widgets2, passo));
     }
     // Atalhos.
     {
@@ -549,9 +592,9 @@ pub(in super::super) fn ligar(app: &Compartilhado, widgets: &Tela, botoes: Botoe
                     gtk4::gdk::Key::q => widgets2.janela.close(),
                     gtk4::gdk::Key::s => escolher_salvar(&app, &widgets2),
                     gtk4::gdk::Key::plus | gtk4::gdk::Key::equal => {
-                        mudar_zoom(&app, &widgets2, 1.25)
+                        mudar_zoom(&app, &widgets2, 0.05)
                     }
-                    gtk4::gdk::Key::minus => mudar_zoom(&app, &widgets2, 0.8),
+                    gtk4::gdk::Key::minus => mudar_zoom(&app, &widgets2, -0.05),
                     gtk4::gdk::Key::_0 => {
                         definir_zoom(&app, &widgets2, 1.0);
                     }

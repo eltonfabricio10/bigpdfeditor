@@ -4,7 +4,7 @@
 use super::super::icones;
 use super::*;
 use bigpdfeditor::idioma::{Textos, preencher};
-use bigpdfeditor::modelo::{Alinhamento, Cor, Familia, Formatacao, Retangulo};
+use bigpdfeditor::modelo::{Alinhamento, Cor, Familia, Formatacao, Retangulo, TipoForma};
 use gtk4::prelude::*;
 use std::rc::Rc;
 
@@ -326,17 +326,56 @@ impl Barra {
 
         // --- Documento: página e layout ---
         let grupo_pagina = grupo();
+        let botao_inserir_caixa_texto = botao_nomeado("cursor-text", textos.inserir_caixa_texto);
         let botao_inserir_imagem = botao_nomeado("photo", textos.inserir_imagem);
         let botao_girar_pagina = botao_nomeado("rotate-clockwise", textos.girar_pagina);
-        let botao_inserir_pagina = botao_nomeado("file-plus", textos.inserir_pagina_branco);
-        let botao_apagar_pagina = botao_nomeado("trash", textos.apagar_pagina);
+        let botao_inserir_pagina = botao_nomeado("files", textos.inserir_pagina_branco);
+        let botao_apagar_pagina = botao_nomeado("file-minus", textos.apagar_pagina);
+        let botao_duplicar_pagina = botao_nomeado("copy-plus", textos.duplicar_pagina);
+        grupo_pagina.append(&botao_inserir_caixa_texto);
         grupo_pagina.append(&botao_inserir_imagem);
         grupo_pagina.append(&botao_girar_pagina);
         grupo_pagina.append(&botao_inserir_pagina);
+        grupo_pagina.append(&botao_duplicar_pagina);
         grupo_pagina.append(&botao_apagar_pagina);
+        let rotulo_formas = etiqueta(textos.inserir_forma);
+        grupo_pagina.append(&rotulo_formas);
+        let mut botoes_formas = Vec::new();
+        for (icone, rotulo) in [
+            ("square", textos.retangulo),
+            ("circle", textos.elipse),
+            ("line", textos.linha_forma),
+            ("arrow-narrow-right", textos.seta),
+            ("triangle", textos.triangulo),
+        ] {
+            let botao = botao_nomeado(icone, rotulo);
+            grupo_pagina.append(&botao);
+            botoes_formas.push(botao);
+        }
+        // --- Forma selecionada: preenchimento, espessura, apagar
+        // (cor da borda usa o grupo Cor, aba própria) ---
+        let grupo_forma = grupo();
+        let rotulo_preenchimento = etiqueta(textos.preenchimento);
+        grupo_forma.append(&rotulo_preenchimento);
+        let linha_preenchimento = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
+        let preenchimento_ligado = gtk4::CheckButton::with_label(textos.preenchimento);
+        linha_preenchimento.append(&preenchimento_ligado);
+        let cor_preenchimento = gtk4::ColorDialogButton::new(Some(gtk4::ColorDialog::new()));
+        cor_preenchimento.set_tooltip_text(Some(textos.preenchimento));
+        linha_preenchimento.append(&cor_preenchimento);
+        grupo_forma.append(&linha_preenchimento);
+        let rotulo_espessura = etiqueta(textos.espessura_borda);
+        grupo_forma.append(&rotulo_espessura);
+        let espessura_forma = gtk4::SpinButton::with_range(0.5, 12.0, 0.5);
+        espessura_forma.set_digits(1);
+        espessura_forma.set_value(2.0);
+        sem_esticar(&espessura_forma);
+        grupo_forma.append(&espessura_forma);
+        let botao_apagar_forma = botao_nomeado("trash", textos.apagar_forma);
+        grupo_forma.append(&botao_apagar_forma);
         let mut botoes_selecao = Vec::new();
         for (icone, rotulo) in [
-            ("file-text", textos.copiar),
+            ("copy", textos.copiar),
             ("trash", textos.apagar_selecionados),
             ("x", textos.limpar_selecao),
         ] {
@@ -411,9 +450,10 @@ impl Barra {
             grupo_pagina,
             grupo_layout,
             grupo_posicao,
+            grupo_forma,
             conteudos_aba,
             contexto_atual: std::cell::Cell::new(None),
-            abas_lembradas: std::cell::Cell::new([0; 4]),
+            abas_lembradas: std::cell::Cell::new([0; 5]),
             rotulo_alinhar_folha,
             botoes_alinhar,
             rotulo_layout,
@@ -445,6 +485,7 @@ impl Barra {
             espacamento,
             recuo,
             botao_inserir_imagem,
+            botao_inserir_caixa_texto,
             botao_substituir,
             botao_apagar,
             botao_girar_esq,
@@ -471,7 +512,15 @@ impl Barra {
             botao_girar_pagina,
             botao_apagar_pagina,
             botao_inserir_pagina,
+            botao_duplicar_pagina,
             botoes_selecao,
+            botoes_formas,
+            rotulo_preenchimento,
+            preenchimento_ligado,
+            cor_preenchimento,
+            rotulo_espessura,
+            espessura_forma,
+            botao_apagar_forma,
             atualizando: std::cell::Cell::new(false),
         });
 
@@ -678,6 +727,10 @@ impl Barra {
             (barra.botao_dado.clone(), AcaoBarra::DadoGuardado),
             (barra.botao_limpar.clone(), AcaoBarra::LimparCampo),
             (barra.botao_inserir_imagem.clone(), AcaoBarra::InserirImagem),
+            (
+                barra.botao_inserir_caixa_texto.clone(),
+                AcaoBarra::InserirCaixaTexto,
+            ),
             (barra.botao_substituir.clone(), AcaoBarra::SubstituirImagem),
             (barra.botao_apagar.clone(), AcaoBarra::ApagarImagem),
             (barra.botao_girar_esq.clone(), AcaoBarra::GirarImagem(-90)),
@@ -697,6 +750,10 @@ impl Barra {
             (
                 barra.botao_inserir_pagina.clone(),
                 AcaoBarra::InserirPaginaBranco,
+            ),
+            (
+                barra.botao_duplicar_pagina.clone(),
+                AcaoBarra::DuplicarPagina,
             ),
         ] {
             let agir = ao_agir.clone();
@@ -721,6 +778,60 @@ impl Barra {
                 if !barra2.atualizando.get() {
                     agir(AcaoBarra::MargemCm(i as u8, valor));
                 }
+            });
+        }
+        for (botao, tipo) in barra.botoes_formas.iter().cloned().zip([
+            TipoForma::Retangulo,
+            TipoForma::Elipse,
+            TipoForma::Linha,
+            TipoForma::Seta,
+            TipoForma::Triangulo,
+        ]) {
+            let agir = ao_agir.clone();
+            botao.connect_clicked(move |_| agir(AcaoBarra::InserirForma(tipo)));
+        }
+        {
+            let agir = ao_agir.clone();
+            barra
+                .botao_apagar_forma
+                .connect_clicked(move |_| agir(AcaoBarra::ApagarForma));
+            let barra2 = barra.clone();
+            let agir = ao_agir.clone();
+            barra.espessura_forma.connect_value_changed(move |spin| {
+                if !barra2.atualizando.get() {
+                    agir(AcaoBarra::EspessuraForma(spin.value()));
+                }
+            });
+            let barra2 = barra.clone();
+            let agir = ao_agir.clone();
+            barra.preenchimento_ligado.connect_toggled(move |check| {
+                if barra2.atualizando.get() {
+                    return;
+                }
+                let cor = if check.is_active() {
+                    let rgba = barra2.cor_preenchimento.rgba();
+                    Some(Cor {
+                        r: rgba.red() as f64,
+                        g: rgba.green() as f64,
+                        b: rgba.blue() as f64,
+                    })
+                } else {
+                    None
+                };
+                agir(AcaoBarra::PreenchimentoForma(cor));
+            });
+            let barra2 = barra.clone();
+            let agir = ao_agir.clone();
+            barra.cor_preenchimento.connect_rgba_notify(move |botao| {
+                if barra2.atualizando.get() || !barra2.preenchimento_ligado.is_active() {
+                    return;
+                }
+                let rgba = botao.rgba();
+                agir(AcaoBarra::PreenchimentoForma(Some(Cor {
+                    r: rgba.red() as f64,
+                    g: rgba.green() as f64,
+                    b: rgba.blue() as f64,
+                })));
             });
         }
         for (i, botao) in barra.botoes_dados.iter().enumerate() {

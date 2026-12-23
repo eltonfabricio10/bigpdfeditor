@@ -604,6 +604,10 @@ msgstr "حذف الصفحة"
 msgid "Insert blank page"
 msgstr "إدراج صفحة فارغة"
 
+#. campo: duplicar_pagina
+msgid "Duplicate page"
+msgstr "تكرار الصفحة"
+
 #. campo: apagar_pagina_titulo
 msgid "Delete this page?"
 msgstr "حذف هذه الصفحة؟"
@@ -854,3 +858,42 @@ msgstr "إظهار شريط القوائم الكلاسيكي"
 #. campo: sair
 msgid "Quit"
 msgstr "خروج"
+
+msgid "Shape"
+msgstr "شكل"
+
+msgid "Delete text box"
+msgstr "حذف مربع النص"
+
+msgid "Insert text box"
+msgstr "إدراج مربع نص"
+
+msgid "Insert shape"
+msgstr "إدراج شكل"
+
+msgid "Rectangle"
+msgstr "مستطيل"
+
+msgid "Ellipse"
+msgstr "قطع ناقص"
+
+msgid "Line"
+msgstr "خط"
+
+msgid "Arrow"
+msgstr "سهم"
+
+msgid "Triangle"
+msgstr "مثلث"
+
+msgid "Border color"
+msgstr "لون الحدود"
+
+msgid "Fill"
+msgstr "تعبئة"
+
+msgid "Border thickness"
+msgstr "سماكة الحدود"
+
+msgid "Delete shape"
+msgstr "حذف الشكل"

@@ -604,6 +604,10 @@ msgstr "Seite löschen"
 msgid "Insert blank page"
 msgstr "Leere Seite einfügen"
 
+#. campo: duplicar_pagina
+msgid "Duplicate page"
+msgstr "Seite duplizieren"
+
 #. campo: apagar_pagina_titulo
 msgid "Delete this page?"
 msgstr "Diese Seite löschen?"
@@ -854,3 +858,42 @@ msgstr "Klassische Menüleiste anzeigen"
 #. campo: sair
 msgid "Quit"
 msgstr "Beenden"
+
+msgid "Shape"
+msgstr "Form"
+
+msgid "Delete text box"
+msgstr "Textfeld löschen"
+
+msgid "Insert text box"
+msgstr "Textfeld einfügen"
+
+msgid "Insert shape"
+msgstr "Form einfügen"
+
+msgid "Rectangle"
+msgstr "Rechteck"
+
+msgid "Ellipse"
+msgstr "Ellipse"
+
+msgid "Line"
+msgstr "Linie"
+
+msgid "Arrow"
+msgstr "Pfeil"
+
+msgid "Triangle"
+msgstr "Dreieck"
+
+msgid "Border color"
+msgstr "Randfarbe"
+
+msgid "Fill"
+msgstr "Füllung"
+
+msgid "Border thickness"
+msgstr "Randstärke"
+
+msgid "Delete shape"
+msgstr "Form löschen"

@@ -604,6 +604,10 @@ msgstr "Удалить страницу"
 msgid "Insert blank page"
 msgstr "Вставить пустую страницу"
 
+#. campo: duplicar_pagina
+msgid "Duplicate page"
+msgstr "Дублировать страницу"
+
 #. campo: apagar_pagina_titulo
 msgid "Delete this page?"
 msgstr "Удалить эту страницу?"
@@ -854,3 +858,42 @@ msgstr "Показывать классическую строку меню"
 #. campo: sair
 msgid "Quit"
 msgstr "Выйти"
+
+msgid "Shape"
+msgstr "Фигура"
+
+msgid "Delete text box"
+msgstr "Удалить текстовое поле"
+
+msgid "Insert text box"
+msgstr "Вставить текстовое поле"
+
+msgid "Insert shape"
+msgstr "Вставить фигуру"
+
+msgid "Rectangle"
+msgstr "Прямоугольник"
+
+msgid "Ellipse"
+msgstr "Эллипс"
+
+msgid "Line"
+msgstr "Линия"
+
+msgid "Arrow"
+msgstr "Стрелка"
+
+msgid "Triangle"
+msgstr "Треугольник"
+
+msgid "Border color"
+msgstr "Цвет границы"
+
+msgid "Fill"
+msgstr "Заливка"
+
+msgid "Border thickness"
+msgstr "Толщина границы"
+
+msgid "Delete shape"
+msgstr "Удалить фигуру"

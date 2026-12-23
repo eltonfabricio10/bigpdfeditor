@@ -40,6 +40,14 @@ impl Retangulo {
     pub fn deslocado(&self, dx: f64, dy: f64) -> Self {
         Self::new(self.x + dx, self.y + dy, self.largura, self.altura)
     }
+    pub fn expandido(&self, folga: f64) -> Self {
+        Self::new(
+            self.x - folga,
+            self.y - folga,
+            self.largura + folga * 2.0,
+            self.altura + folga * 2.0,
+        )
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -265,6 +273,39 @@ impl Bloco {
         (self.area.largura + self.largura_extra).max(20.0)
     }
 
+    /// Caixa de texto inserida pelo usuário: não havia texto
+    /// original, então não cobre fundo nem empurra o resto
+    /// da página — é elemento por cima, como forma/imagem.
+    pub fn eh_inserido(&self) -> bool {
+        self.texto_original.is_empty()
+    }
+
+    /// Caixa de texto nova no centro indicado, pronta pra
+    /// digitar (fonte do programa, cor padrão das configs).
+    pub fn caixa_texto(pagina: usize, centro: (f64, f64), formato: Formatacao) -> Self {
+        let largura = 220.0;
+        let altura = formato.altura_linha();
+        Self {
+            pagina,
+            area: Retangulo::new(
+                (centro.0 - largura / 2.0).max(0.0),
+                (centro.1 - altura / 2.0).max(0.0),
+                largura,
+                altura,
+            ),
+            texto_original: String::new(),
+            texto: String::new(),
+            formato_original: formato.clone(),
+            formato,
+            fonte_original: None,
+            fonte_recurso: None,
+            trechos: Vec::new(),
+            trechos_originais: Vec::new(),
+            deslocamento: (0.0, 0.0),
+            largura_extra: 0.0,
+        }
+    }
+
     pub fn foi_editado(&self) -> bool {
         self.texto != self.texto_original
             || self.formato != self.formato_original
@@ -359,6 +400,168 @@ impl Imagem {
     /// em pixels da folha: tick de slider não paga a cheia.
     pub fn pixels_previa(&self, max_largura: u32, max_altura: u32) -> (u32, u32, Vec<u8>) {
         crate::imagem_ajustes::aplicar_previa(self, max_largura, max_altura)
+    }
+}
+
+/// Forma desenhada pelo usuário: elemento do documento como
+/// imagem/texto — move, redimensiona pelas alças, apaga,
+/// desfaz e sai na cópia. Conjunto enxuto, sem virar suíte.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TipoForma {
+    Retangulo,
+    Elipse,
+    Linha,
+    Seta,
+    Triangulo,
+}
+
+/// Linha/desenho vetorial que já estava no PDF e virou
+/// elemento: guarda de onde veio (ocorrência do grupo no
+/// fluxo, pra cópia omitir o original sem duplicar) e os
+/// segmentos como estavam, pra redesenhar igual ao mover/
+/// redimensionar (tabela continua tabela, não vira linha só).
+#[derive(Clone, Debug, PartialEq)]
+pub struct OriginalForma {
+    pub ocorrencia: usize,
+    pub area: Retangulo,
+    pub cor_borda: Cor,
+    pub espessura: f64,
+    /// Segmentos (x1, y1, x2, y2) em coordenadas da página
+    /// como vieram do documento.
+    pub segmentos: Vec<(f64, f64, f64, f64)>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Forma {
+    pub pagina: usize,
+    pub tipo: TipoForma,
+    pub area: Retangulo,
+    pub cor_borda: Cor,
+    pub espessura: f64,
+    /// `None` = sem preenchimento (só borda).
+    pub preenchimento: Option<Cor>,
+    /// Veio do documento (linha vetorial clicada): a cópia
+    /// omite o desenho original e desenha esta no lugar.
+    pub original: Option<OriginalForma>,
+    /// Forma do documento apagada: fica como lápide pra
+    /// cópia saber que o original sai (desfazer ressuscita).
+    pub apagada: bool,
+}
+
+impl Forma {
+    pub fn nova(pagina: usize, tipo: TipoForma, centro: (f64, f64)) -> Self {
+        let (largura, altura) = match tipo {
+            TipoForma::Linha | TipoForma::Seta => (140.0, 40.0),
+            TipoForma::Elipse => (120.0, 90.0),
+            _ => (120.0, 90.0),
+        };
+        Self {
+            pagina,
+            tipo,
+            area: Retangulo::new(
+                (centro.0 - largura / 2.0).max(0.0),
+                (centro.1 - altura / 2.0).max(0.0),
+                largura,
+                altura,
+            ),
+            cor_borda: Cor::AZUL_CANETA,
+            espessura: 2.0,
+            preenchimento: None,
+            original: None,
+            apagada: false,
+        }
+    }
+
+    /// Forma nascida de linha/desenho do documento, já com
+    /// cor e espessura do original.
+    pub fn do_documento(
+        pagina: usize,
+        area: Retangulo,
+        cor_borda: Cor,
+        espessura: f64,
+        original: OriginalForma,
+    ) -> Self {
+        Self {
+            pagina,
+            tipo: TipoForma::Linha,
+            area,
+            cor_borda,
+            espessura: espessura.max(0.1),
+            preenchimento: None,
+            original: Some(original),
+            apagada: false,
+        }
+    }
+
+    /// Mexeu de verdade no desenho do documento? Só clicar
+    /// pra selecionar não conta: sem mexer, tela e cópia
+    /// deixam o original quieto (nada de reconstruir à toa).
+    pub fn original_mexida(&self) -> bool {
+        let Some(original) = &self.original else {
+            return false;
+        };
+        if self.apagada {
+            return true;
+        }
+        (self.area.x - original.area.x).abs() > 0.5
+            || (self.area.y - original.area.y).abs() > 0.5
+            || (self.area.largura - original.area.largura).abs() > 0.5
+            || (self.area.altura - original.area.altura).abs() > 0.5
+            || self.cor_borda != original.cor_borda
+            || (self.espessura - original.espessura).abs() > 0.01
+            || self.preenchimento.is_some()
+    }
+
+    /// Segmentos do original mapeados pra área atual (mover
+    /// translada, redimensionar escala; eixo fino de linha
+    /// reta acompanha o centro da área).
+    pub fn segmentos_atuais(&self) -> Vec<(f64, f64, f64, f64)> {
+        let Some(original) = &self.original else {
+            return Vec::new();
+        };
+        let mapear = |v: f64, origem: f64, tamanho_origem: f64, destino: f64, tamanho: f64| {
+            if tamanho_origem.abs() < 0.01 {
+                destino + tamanho / 2.0
+            } else {
+                destino + (v - origem) * tamanho / tamanho_origem
+            }
+        };
+        original
+            .segmentos
+            .iter()
+            .map(|&(x1, y1, x2, y2)| {
+                (
+                    mapear(
+                        x1,
+                        original.area.x,
+                        original.area.largura,
+                        self.area.x,
+                        self.area.largura,
+                    ),
+                    mapear(
+                        y1,
+                        original.area.y,
+                        original.area.altura,
+                        self.area.y,
+                        self.area.altura,
+                    ),
+                    mapear(
+                        x2,
+                        original.area.x,
+                        original.area.largura,
+                        self.area.x,
+                        self.area.largura,
+                    ),
+                    mapear(
+                        y2,
+                        original.area.y,
+                        original.area.altura,
+                        self.area.y,
+                        self.area.altura,
+                    ),
+                )
+            })
+            .collect()
     }
 }
 
@@ -460,6 +663,7 @@ pub struct Estado {
     pub caixinhas: Vec<Caixinha>,
     pub blocos: Vec<Bloco>,
     pub imagens: Vec<Imagem>,
+    pub formas: Vec<Forma>,
     /// Páginas na ordem final. Vazio = ordem original, sem giro,
     /// sem inserção nem remoção (o caso comum, sem custo).
     pub paginas: Vec<PaginaDoc>,
@@ -469,6 +673,73 @@ pub struct Estado {
 impl Estado {
     /// A ordem final difere da original? (página girada, inserida
     /// ou apagada — conta como modificação do documento).
+    /// Duplica a página `pagina` logo depois dela: mesma origem
+    /// (ou em branco), mesmo giro, e as edições/preenchimentos
+    /// dela copiados pra cópia. Quem chama já deslocou os
+    /// índices das páginas seguintes (UI) — aqui só entra a
+    /// página nova e os itens clonados. `paginas` precisa estar
+    /// garantida (não vazia).
+    pub fn duplicar_pagina(&mut self, pagina: usize) -> bool {
+        let Some(doc) = self.paginas.get(pagina).copied() else {
+            return false;
+        };
+        self.paginas.insert(pagina + 1, doc);
+        let mut campos: Vec<Campo> = self
+            .campos
+            .iter()
+            .filter(|c| c.pagina == pagina)
+            .cloned()
+            .collect();
+        for campo in &mut campos {
+            campo.pagina = pagina + 1;
+        }
+        self.campos.extend(campos);
+        let mut caixinhas: Vec<Caixinha> = self
+            .caixinhas
+            .iter()
+            .filter(|c| c.pagina == pagina)
+            .cloned()
+            .collect();
+        for caixinha in &mut caixinhas {
+            caixinha.pagina = pagina + 1;
+        }
+        self.caixinhas.extend(caixinhas);
+        let mut blocos: Vec<Bloco> = self
+            .blocos
+            .iter()
+            .filter(|b| b.pagina == pagina)
+            .cloned()
+            .collect();
+        for bloco in &mut blocos {
+            bloco.pagina = pagina + 1;
+        }
+        self.blocos.extend(blocos);
+        let mut imagens: Vec<Imagem> = self
+            .imagens
+            .iter()
+            .filter(|i| i.pagina == pagina)
+            .cloned()
+            .collect();
+        for imagem in &mut imagens {
+            imagem.pagina = pagina + 1;
+            if let Some(original) = &mut imagem.original {
+                original.pagina = pagina + 1;
+            }
+        }
+        self.imagens.extend(imagens);
+        let mut formas: Vec<Forma> = self
+            .formas
+            .iter()
+            .filter(|f| f.pagina == pagina)
+            .cloned()
+            .collect();
+        for forma in &mut formas {
+            forma.pagina = pagina + 1;
+        }
+        self.formas.extend(formas);
+        true
+    }
+
     pub fn paginas_alteradas(&self, total_original: usize) -> bool {
         if self.paginas.is_empty() {
             return false;

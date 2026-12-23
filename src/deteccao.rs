@@ -449,7 +449,12 @@ fn area_caixinha_texto(
     // Largura presa ao vão interno (espaço + respiro dos
     // parênteses/colchetes): mais larga que isso o X monta
     // em cima da marca. Altura quase a da letra.
-    let largura = (x1 - x0 + linha.tamanho * 0.2).clamp(linha.tamanho * 0.42, linha.tamanho * 0.72);
+    // Teto é o vão + respiro curto: passar disso monta o X
+    // em cima dos colchetes/parênteses (foto do Elton).
+    let teto = x1 - x0 + linha.tamanho * 0.1;
+    let largura = (x1 - x0 + linha.tamanho * 0.2)
+        .clamp(linha.tamanho * 0.42, linha.tamanho * 0.72)
+        .min(teto.max(linha.tamanho * 0.3));
     let altura = linha.tamanho * 0.84;
     // Centrado na altura da letra, não na caixa da linha:
     // centrar na caixa jogava o X pro canto inferior do vão

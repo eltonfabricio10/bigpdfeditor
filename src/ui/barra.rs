@@ -5,7 +5,7 @@
 //! cima); aqui tamanho de fonte é "Tamanho" com −/+.
 
 use super::icones;
-use bigpdfeditor::modelo::{Alinhamento, Cor, Familia, Retangulo};
+use bigpdfeditor::modelo::{Alinhamento, Cor, Familia, Retangulo, TipoForma};
 use gtk4::prelude::*;
 
 mod construcao;
@@ -52,6 +52,12 @@ pub enum AcaoBarra {
     GirarPagina,
     ApagarPagina,
     InserirPaginaBranco,
+    DuplicarPagina,
+    InserirForma(TipoForma),
+    InserirCaixaTexto,
+    PreenchimentoForma(Option<Cor>),
+    EspessuraForma(f64),
+    ApagarForma,
     /// Aba de grupo trocou: folha pode precisar mostrar/esconder
     /// as linhas de margem (grupo Layout).
     AbaMudou,
@@ -66,6 +72,7 @@ pub enum ContextoPainel {
     Campo,
     Paragrafo,
     Imagem,
+    Forma,
     Nada,
 }
 
@@ -94,7 +101,7 @@ pub struct PainelExtras {
     pub campo_tem_texto: bool,
     pub imagem_area: Option<Retangulo>,
     /// Área do corte em andamento (novas dimensões ao vivo
-    /// na aba Cortar); `None` fora do modo corte.
+    /// na aba Recortar); `None` fora do modo corte.
     pub corte_area: Option<Retangulo>,
     /// (brilho, contraste, saturação, preto/branco,
     /// transparência, sombra, px largura, px altura, rotação,
@@ -105,6 +112,8 @@ pub struct PainelExtras {
     /// Margens do layout (pt): cima, baixo, esquerda, direita.
     pub margens: (f64, f64, f64, f64),
     pub selecao_area: bool,
+    /// (espessura, preenchimento) da forma selecionada.
+    pub forma: Option<(f64, Option<Cor>)>,
 }
 
 /// Fontes reais do sistema: (nome, monoespaçada).
@@ -129,9 +138,10 @@ pub struct Barra {
     grupo_pagina: gtk4::Box,
     grupo_layout: gtk4::Box,
     grupo_posicao: gtk4::Box,
+    grupo_forma: gtk4::Box,
     conteudos_aba: Vec<gtk4::Box>,
     contexto_atual: std::cell::Cell<Option<ContextoPainel>>,
-    abas_lembradas: std::cell::Cell<[usize; 4]>,
+    abas_lembradas: std::cell::Cell<[usize; 5]>,
     rotulo_alinhar_folha: gtk4::Label,
     botoes_alinhar: Vec<gtk4::Button>,
     rotulo_layout: gtk4::Label,
@@ -166,6 +176,7 @@ pub struct Barra {
     espacamento: gtk4::DropDown,
     recuo: gtk4::CheckButton,
     botao_inserir_imagem: gtk4::Button,
+    botao_inserir_caixa_texto: gtk4::Button,
     botao_substituir: gtk4::Button,
     botao_apagar: gtk4::Button,
     botao_girar_esq: gtk4::Button,
@@ -192,7 +203,15 @@ pub struct Barra {
     botao_girar_pagina: gtk4::Button,
     botao_apagar_pagina: gtk4::Button,
     botao_inserir_pagina: gtk4::Button,
+    botao_duplicar_pagina: gtk4::Button,
     botoes_selecao: Vec<gtk4::Button>,
+    botoes_formas: Vec<gtk4::Button>,
+    rotulo_preenchimento: gtk4::Label,
+    preenchimento_ligado: gtk4::CheckButton,
+    cor_preenchimento: gtk4::ColorDialogButton,
+    rotulo_espessura: gtk4::Label,
+    espessura_forma: gtk4::SpinButton,
+    botao_apagar_forma: gtk4::Button,
     atualizando: std::cell::Cell<bool>,
 }
 

@@ -112,15 +112,23 @@ pub(in super::super) fn atualizar_arrasto(
         super::super::janela::TipoArrasto::Bloco(i) if redimensionando => {
             // Alça lateral: só a largura muda (fonte igual),
             // texto requebra e a altura acompanha pelo delta.
+            // Alça para no mínimo do conteúdo: estreitar além
+            // da palavra/linha mais longa espreme o texto.
+            let minimo = a
+                .estado
+                .blocos
+                .get(i)
+                .map(reflow::largura_minima_bloco)
+                .unwrap_or(20.0);
             if let Some(bloco) = a.estado.blocos.get_mut(i) {
                 if alca.0 > 0 {
-                    let teto = (largura_pag - inicial.x).max(20.0);
-                    let largura = (inicial.largura + dx).clamp(20.0, teto);
+                    let teto = (largura_pag - inicial.x).max(minimo);
+                    let largura = (inicial.largura + dx).clamp(minimo, teto);
                     bloco.largura_extra = largura - bloco.area.largura;
                 } else {
                     // Esquerda: borda direita parada.
                     let direita = inicial.direita();
-                    let novo_x = (inicial.x + dx).clamp(0.0, direita - 20.0);
+                    let novo_x = (inicial.x + dx).clamp(0.0, (direita - minimo).max(0.0));
                     let largura = direita - novo_x;
                     bloco.largura_extra = largura - bloco.area.largura;
                     bloco.deslocamento.0 = desloc_inicial.1 + (novo_x - inicial.x);
@@ -179,9 +187,29 @@ pub(in super::super) fn atualizar_arrasto(
                     dy,
                     a.manter_proporcao && a.cortando.is_none(),
                 );
-                // Borda da página para só a borda arrastada;
-                // lado oposto (e eixo que não é da alça) parado.
-                super::prender_na_pagina(nova, inicial, alca, (largura_pag, altura_pag))
+                // Encaixe leve na borda da página: encosta
+                // perto, solta ao continuar — alça segue o
+                // cursor, sem ímã. Recorte não encaixa (ele
+                // vive dentro da imagem, preso logo abaixo).
+                if a.cortando.is_some() {
+                    a.guia = None;
+                    nova
+                } else {
+                    let tolerancia = 5.0 / a.zoom.max(0.25);
+                    let (nova, guia_x, guia_y) = super::encaixar_borda_pagina(
+                        nova,
+                        inicial,
+                        alca,
+                        (largura_pag, altura_pag),
+                        tolerancia,
+                    );
+                    a.guia = if guia_x.is_some() || guia_y.is_some() {
+                        Some((pagina_inicial, guia_x, guia_y))
+                    } else {
+                        None
+                    };
+                    nova
+                }
             } else {
                 // Mover: pode atravessar pra página seguinte/
                 // anterior na rolagem contínua.
@@ -259,7 +287,7 @@ pub(in super::super) fn atualizar_arrasto(
                 }
                 a.cortando = Some(nova);
                 drop(a);
-                // Dimensões novas ao vivo na aba Cortar.
+                // Dimensões novas ao vivo na aba Recortar.
                 atualizar(app, widgets);
                 return;
             }
@@ -314,6 +342,49 @@ pub(in super::super) fn atualizar_arrasto(
                 }
                 _ => {}
             }
+            drop(a);
+            widgets.area.queue_draw();
+        }
+        super::super::janela::TipoArrasto::Forma(i) => {
+            let nova = if redimensionando {
+                let nova = super::redimensionar_area(inicial, alca, dx, dy, false);
+                // Mesmo encaixe leve da imagem: encosta na
+                // borda da página, solta ao continuar.
+                let tolerancia = 5.0 / a.zoom.max(0.25);
+                let (nova, guia_x, guia_y) = super::encaixar_borda_pagina(
+                    nova,
+                    inicial,
+                    alca,
+                    (largura_pag, altura_pag),
+                    tolerancia,
+                );
+                a.guia = if guia_x.is_some() || guia_y.is_some() {
+                    Some((pagina_inicial, guia_x, guia_y))
+                } else {
+                    None
+                };
+                nova
+            } else {
+                let mut nova = Retangulo::new(
+                    (inicial.x + dx).clamp(0.0, (largura_pag - inicial.largura).max(0.0)),
+                    (inicial.y + dy).clamp(0.0, (altura_pag - inicial.altura).max(0.0)),
+                    inicial.largura,
+                    inicial.altura,
+                );
+                let (x, y) = encaixar(&mut a, pagina_inicial, nova);
+                nova.x = x;
+                nova.y = y;
+                nova
+            };
+            if redimensionando {
+                widgets
+                    .area
+                    .set_cursor_from_name(super::cursor_alca(alca.0 as i32, alca.1 as i32));
+            }
+            if let Some(forma) = a.estado.formas.get_mut(i) {
+                forma.area = nova;
+            }
+            a.pagina = pagina_inicial;
             drop(a);
             widgets.area.queue_draw();
         }
@@ -544,40 +615,71 @@ mod testes_clique {
     #[test]
     pub(in super::super) fn branco_nao_abre_nada() {
         // Clique em área em branco: nenhum alvo, nenhum editor.
-        assert_eq!(alvo_clique(None, None, None, None, None), AlvoClique::Nada);
+        assert_eq!(
+            alvo_clique(None, None, None, None, None, None, None),
+            AlvoClique::Nada
+        );
     }
 
     #[test]
     pub(in super::super) fn preencher_e_reescrever_nao_misturam() {
         // Só campo: preencher. Só parágrafo: reescrever.
         assert_eq!(
-            alvo_clique(None, None, Some(2), None, None),
+            alvo_clique(None, None, None, Some(2), None, None, None),
             AlvoClique::Campo(2)
         );
         assert_eq!(
-            alvo_clique(None, None, None, None, Some(3)),
+            alvo_clique(None, None, None, None, None, Some(3), None),
             AlvoClique::Paragrafo(3)
         );
         // Sobreposição de verdade no desenho: campo ganha (uso
         // pesado), e abre um só — nunca os dois.
         assert_eq!(
-            alvo_clique(None, None, Some(2), None, Some(3)),
+            alvo_clique(None, None, None, Some(2), None, Some(3), None),
             AlvoClique::Campo(2)
         );
         // Caixinha ganha do campo/parágrafo embaixo dela.
         assert_eq!(
-            alvo_clique(None, Some(1), Some(2), None, Some(3)),
+            alvo_clique(None, None, Some(1), Some(2), None, Some(3), None),
             AlvoClique::Caixinha(1)
         );
         // Imagem em cima de tudo: só imagem, texto/campo embaixo
         // não rouba (regra do Elton).
         assert_eq!(
-            alvo_clique(Some(0), Some(1), Some(2), Some(4), Some(3)),
+            alvo_clique(
+                Some(0),
+                Some(5),
+                Some(1),
+                Some(2),
+                Some(4),
+                Some(3),
+                Some(7)
+            ),
             AlvoClique::ImagemColocada(0)
         );
         assert_eq!(
-            alvo_clique(None, Some(1), Some(2), Some(4), Some(3)),
+            alvo_clique(None, Some(5), Some(1), Some(2), Some(4), Some(3), Some(7)),
             AlvoClique::ImagemOriginal(4)
+        );
+        // Forma por cima do texto/campo: só a forma.
+        assert_eq!(
+            alvo_clique(None, Some(5), Some(1), Some(2), None, Some(3), Some(7)),
+            AlvoClique::Forma(5)
+        );
+        // Linha do documento: campo e texto ganham dela
+        // (linha de preencher continua campo); sozinha, ela
+        // vira elemento.
+        assert_eq!(
+            alvo_clique(None, None, None, Some(2), None, None, Some(7)),
+            AlvoClique::Campo(2)
+        );
+        assert_eq!(
+            alvo_clique(None, None, None, None, None, Some(3), Some(7)),
+            AlvoClique::Paragrafo(3)
+        );
+        assert_eq!(
+            alvo_clique(None, None, None, None, None, None, Some(7)),
+            AlvoClique::Caminho(7)
         );
     }
 
@@ -655,21 +757,81 @@ mod testes_clique {
         // eixo dele, canto nos dois.
         let n = super::super::redimensionar_area(ini, (0, -1), 99.0, -20.0, false);
         assert_eq!((n.x, n.largura), (100.0, 200.0));
-        // Borda da página: só a borda arrastada para, o lado
-        // oposto não anda junto.
+        // Borda da página é encaixe leve, não ímã: longe
+        // dela a alça segue o cursor pra fora da página, o
+        // lado oposto parado.
         let n = super::super::redimensionar_area(ini, (0, -1), 0.0, -500.0, true);
-        let n = super::super::prender_na_pagina(n, ini, (0, -1), (595.0, 842.0));
-        assert_eq!((n.x, n.y, n.largura, n.baixo()), (100.0, 0.0, 200.0, 200.0));
+        let (n, _, guia_y) =
+            super::super::encaixar_borda_pagina(n, ini, (0, -1), (595.0, 842.0), 5.0);
+        assert_eq!(
+            (n.x, n.y, n.largura, n.baixo()),
+            (100.0, -400.0, 200.0, 200.0)
+        );
+        assert_eq!(guia_y, None);
         let n = super::super::redimensionar_area(ini, (1, 0), 500.0, 0.0, true);
-        let n = super::super::prender_na_pagina(n, ini, (1, 0), (595.0, 842.0));
+        let (n, guia_x, _) =
+            super::super::encaixar_borda_pagina(n, ini, (1, 0), (595.0, 842.0), 5.0);
         assert_eq!(
             (n.x, n.y, n.direita(), n.altura),
-            (100.0, 100.0, 595.0, 100.0)
+            (100.0, 100.0, 800.0, 100.0)
         );
+        assert_eq!(guia_x, None);
         // Cursor de seta dupla na direção de cada alça.
         assert_eq!(super::super::cursor_alca(1, 1), Some("nwse-resize"));
         assert_eq!(super::super::cursor_alca(1, -1), Some("nesw-resize"));
         assert_eq!(super::super::cursor_alca(-1, 0), Some("ew-resize"));
         assert_eq!(super::super::cursor_alca(0, 1), Some("ns-resize"));
+    }
+
+    #[test]
+    pub(in super::super) fn encaixe_na_borda_e_leve_e_solta() {
+        use bigpdfeditor::modelo::Retangulo;
+        // Imagem a 95pt da borda direita da página (595):
+        // direita inicial em 500.
+        let ini = Retangulo::new(300.0, 100.0, 200.0, 100.0);
+        let pagina = (595.0, 842.0);
+        let arrastar = |dx: f64| {
+            let n = super::super::redimensionar_area(ini, (1, 0), dx, 0.0, false);
+            super::super::encaixar_borda_pagina(n, ini, (1, 0), pagina, 5.0)
+        };
+        // Longe da borda: segue o cursor exato, sem guia.
+        let (n, guia, _) = arrastar(50.0);
+        assert_eq!((n.direita(), guia), (550.0, None));
+        // Chegou perto (3pt): encosta na borda e guia acende.
+        let (n, guia, _) = arrastar(92.0);
+        assert_eq!((n.direita(), guia), (595.0, Some(595.0)));
+        // Continuou arrastando: solta e acompanha o cursor
+        // pra fora da página — nada de ímã prendendo.
+        let (n, guia, _) = arrastar(130.0);
+        assert_eq!((n.direita(), guia), (630.0, None));
+        // Voltando, responde na hora (sem zona morta): cada
+        // dx dá a borda exata do cursor.
+        let (n, _, _) = arrastar(110.0);
+        assert_eq!(n.direita(), 610.0);
+        let (n, guia, _) = arrastar(95.0);
+        assert_eq!((n.direita(), guia), (595.0, Some(595.0)));
+        let (n, _, _) = arrastar(80.0);
+        assert_eq!(n.direita(), 580.0);
+        // Lado esquerdo/top: encosta no 0 perto, solta longe,
+        // lado oposto parado.
+        let ini = Retangulo::new(60.0, 50.0, 200.0, 100.0);
+        let n = super::super::redimensionar_area(ini, (-1, -1), -57.0, -47.0, false);
+        let (n, guia_x, guia_y) =
+            super::super::encaixar_borda_pagina(n, ini, (-1, -1), pagina, 5.0);
+        assert_eq!((n.x, n.y, n.direita(), n.baixo()), (0.0, 0.0, 260.0, 150.0));
+        assert_eq!((guia_x, guia_y), (Some(0.0), Some(0.0)));
+        let n = super::super::redimensionar_area(ini, (-1, -1), -90.0, -80.0, false);
+        let (n, guia_x, guia_y) =
+            super::super::encaixar_borda_pagina(n, ini, (-1, -1), pagina, 5.0);
+        assert_eq!(
+            (n.x, n.y, n.direita(), n.baixo()),
+            (-30.0, -30.0, 260.0, 150.0)
+        );
+        assert_eq!((guia_x, guia_y), (None, None));
+        // Alça de lado não encaixa no eixo que não é dela.
+        let ini = Retangulo::new(300.0, 742.0, 200.0, 97.0);
+        let n = super::super::redimensionar_area(ini, (1, 0), 92.0, 0.0, false);
+        let (n, _, guia_y) = super::super::encaixar_borda_pagina(n, ini, (1, 0), pagina, 5.0);
+        assert_eq!((n.baixo(), guia_y), (839.0, None));
     }
 }

@@ -505,3 +505,21 @@ fn caixinha_de_texto_ja_marcada() {
     assert!(!caixinhas[1].marcada && caixinhas[1].rotulo == "Recuso");
     assert!(caixinhas[2].marcada && caixinhas[2].rotulo == "Confirmado");
 }
+
+#[test]
+fn caixinha_colchete_x_dentro_do_vao() {
+    // "[ ] Hidráulica": área do X presa ao vão, sem montar
+    // nos colchetes (foto do Elton com X estourando).
+    let linhas = vec![linha("[ ] Hidráulica", 56.0, 100.0, 85.0)];
+    let (_, caixinhas) = deteccao::campos_e_caixinhas(0, &linhas, 595.0, Formatacao::default());
+    assert_eq!(caixinhas.len(), 1, "{caixinhas:?}");
+    let area = caixinhas[0].area;
+    // Vão de um espaço em 11pt é estreito: X não passa de
+    // ~0,45em de largura nem sai da faixa do colchete.
+    assert!(area.largura <= 5.5, "X largo demais pro vão: {area:?}");
+    assert!(area.x >= 56.0, "X montou no colchete esquerdo: {area:?}");
+    assert!(
+        area.direita() <= 56.0 + 14.0,
+        "X montou no colchete direito: {area:?}"
+    );
+}

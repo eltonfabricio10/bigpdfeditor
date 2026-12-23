@@ -2,9 +2,9 @@
 
 #![allow(unused_imports)]
 use super::super::acoes::{
-    abrir_configuracoes, alinhar_na_folha, apagar_imagem, apagar_pagina, escolher_imagem,
-    escolher_salvar, girar_imagem, girar_pagina, inserir_assinatura, inserir_data,
-    inserir_pagina_branco, tamanho_imagem_cm,
+    abrir_configuracoes, alinhar_na_folha, apagar_forma, apagar_imagem, apagar_pagina,
+    duplicar_pagina, escolher_imagem, escolher_salvar, girar_imagem, girar_pagina,
+    inserir_assinatura, inserir_data, inserir_forma, inserir_pagina_branco, tamanho_imagem_cm,
 };
 use super::super::barra::{AcaoBarra, Barra, ContextoPainel, PainelExtras, RECUO_PT};
 use super::super::clique::{atualizar_arrasto, clicar_folha, comecar_arrasto, proximo_campo};
@@ -310,9 +310,11 @@ pub(in super::super) fn reagendar_rolagem(app: &Compartilhado, widgets: &Tela) {
     });
 }
 
-pub(in super::super) fn mudar_zoom(app: &Compartilhado, widgets: &Tela, fator: f64) {
+/// Zoom anda de 5 em 5 pontos percentuais (100, 105, 110…)
+/// nos botões, atalhos e Ctrl+roda — sem pulo estranho.
+pub(in super::super) fn mudar_zoom(app: &Compartilhado, widgets: &Tela, passo: f64) {
     let atual = app.borrow().zoom;
-    definir_zoom(app, widgets, atual * fator);
+    definir_zoom(app, widgets, atual + passo);
 }
 
 /// Zoom pelos botões/lupas/atalhos: ancora no centro da
@@ -356,31 +358,41 @@ pub(in super::super) fn definir_zoom_no_ponto(
     let (largura, altura) = a.tamanho_pagina();
     // Teto pelo tamanho da página: renderizar não pode explodir.
     let teto = (6000.0 / largura.max(altura).max(1.0)).min(4.0);
+    // Grade de 5%: qualquer caminho cai em múltiplo de 5.
+    let zoom = (zoom * 20.0).round() / 20.0;
     a.zoom = zoom.clamp(0.3, teto.max(0.3));
     let aplicado = a.zoom;
     drop(a);
     atualizar(app, widgets);
     if let Some((pagina, ponto_x, ponto_y, largura_max)) = ancora_doc {
         let (origem_x, origem_y) = app.borrow().origem_pagina(pagina);
-        // Reancora depois da alocação nova (upper da rolagem
-        // só vale então), sem roubar o foco.
-        let widgets = widgets.clone();
-        gtk4::glib::idle_add_local_once(move || {
-            let hadj = widgets.rolagem.hadjustment();
-            let vadj = widgets.rolagem.vadjustment();
-            let conteudo_x = largura_max * aplicado + MARGEM_FOLHA * 2.0;
-            let centro_x = ((hadj.page_size() - conteudo_x) / 2.0).max(0.0);
-            hadj.set_value((centro_x + origem_x + ponto_x * aplicado - ancora.0).clamp(
-                hadj.lower(),
-                (hadj.upper() - hadj.page_size()).max(hadj.lower()),
-            ));
-            vadj.set_value((origem_y + ponto_y * aplicado - ancora.1).clamp(
-                vadj.lower(),
-                (vadj.upper() - vadj.page_size()).max(vadj.lower()),
-            ));
-        });
+        // Reancora JÁ, no mesmo turno: antes era no idle e o
+        // quadro intermediário saía com a rolagem velha — a
+        // folha pulava e voltava a cada clique da roda
+        // (pisca-pisca). Upper novo é o tamanho do conteúdo
+        // no zoom aplicado; a alocação confirma depois.
+        let (conteudo_x, conteudo_y) = app.borrow().tamanho_conteudo();
+        let hadj = widgets.rolagem.hadjustment();
+        let vadj = widgets.rolagem.vadjustment();
+        hadj.set_upper(conteudo_x.max(hadj.page_size()));
+        vadj.set_upper(conteudo_y.max(vadj.page_size()));
+        let centro_x = ((hadj.page_size() - conteudo_x) / 2.0).max(0.0);
+        let _ = largura_max;
+        hadj.set_value((centro_x + origem_x + ponto_x * aplicado - ancora.0).clamp(
+            hadj.lower(),
+            (hadj.upper() - hadj.page_size()).max(hadj.lower()),
+        ));
+        vadj.set_value((origem_y + ponto_y * aplicado - ancora.1).clamp(
+            vadj.lower(),
+            (vadj.upper() - vadj.page_size()).max(vadj.lower()),
+        ));
     }
-    pre_renderizar_vizinhas(app, widgets);
+    // Na roda, pré-renderizar vizinhas a cada clique só
+    // queimava CPU em zooms intermediários; quem chama no
+    // fim do gesto é o debounce da roda.
+    if !app.borrow().zoom_previa {
+        pre_renderizar_vizinhas(app, widgets);
+    }
     aplicado
 }
 

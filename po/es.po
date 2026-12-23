@@ -604,6 +604,10 @@ msgstr "Eliminar página"
 msgid "Insert blank page"
 msgstr "Insertar página en blanco"
 
+#. campo: duplicar_pagina
+msgid "Duplicate page"
+msgstr "Duplicar página"
+
 #. campo: apagar_pagina_titulo
 msgid "Delete this page?"
 msgstr "¿Eliminar esta página?"
@@ -854,3 +858,42 @@ msgstr "Mostrar barra de menús clásica"
 #. campo: sair
 msgid "Quit"
 msgstr "Salir"
+
+msgid "Shape"
+msgstr "Forma"
+
+msgid "Delete text box"
+msgstr "Eliminar cuadro de texto"
+
+msgid "Insert text box"
+msgstr "Insertar cuadro de texto"
+
+msgid "Insert shape"
+msgstr "Insertar forma"
+
+msgid "Rectangle"
+msgstr "Rectángulo"
+
+msgid "Ellipse"
+msgstr "Elipse"
+
+msgid "Line"
+msgstr "Línea"
+
+msgid "Arrow"
+msgstr "Flecha"
+
+msgid "Triangle"
+msgstr "Triángulo"
+
+msgid "Border color"
+msgstr "Color del borde"
+
+msgid "Fill"
+msgstr "Relleno"
+
+msgid "Border thickness"
+msgstr "Grosor del borde"
+
+msgid "Delete shape"
+msgstr "Eliminar forma"

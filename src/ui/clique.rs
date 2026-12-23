@@ -30,10 +30,14 @@ fn para_pdf(a: &App, x_tela: f64, y_tela: f64) -> (usize, f64, f64) {
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum AlvoClique {
     ImagemColocada(usize),
+    Forma(usize),
     Caixinha(usize),
     Campo(usize),
     ImagemOriginal(usize),
     Paragrafo(usize),
+    /// Linha/desenho vetorial do documento (índice em
+    /// `caminhos`): vira elemento ao selecionar.
+    Caminho(usize),
     Nada,
 }
 
@@ -45,24 +49,104 @@ enum AlvoClique {
 /// o uso pesado; branco é `Nada`, nunca um campo novo.
 fn alvo_clique(
     imagem_colocada: Option<usize>,
+    forma: Option<usize>,
     caixinha: Option<usize>,
     campo: Option<usize>,
     imagem_original: Option<usize>,
     paragrafo: Option<usize>,
+    caminho: Option<usize>,
 ) -> AlvoClique {
     if let Some(i) = imagem_colocada {
         AlvoClique::ImagemColocada(i)
     } else if let Some(i) = imagem_original {
         AlvoClique::ImagemOriginal(i)
+    } else if let Some(i) = forma {
+        AlvoClique::Forma(i)
     } else if let Some(i) = caixinha {
         AlvoClique::Caixinha(i)
     } else if let Some(i) = campo {
         AlvoClique::Campo(i)
     } else if let Some(i) = paragrafo {
         AlvoClique::Paragrafo(i)
+    } else if let Some(i) = caminho {
+        // Linha do documento por último: campo (linha de
+        // preencher continua campo), caixinha e texto têm
+        // prioridade; separador/sublinhado/borda de tabela
+        // fora deles viram elemento.
+        AlvoClique::Caminho(i)
     } else {
         AlvoClique::Nada
     }
+}
+
+/// Linha/desenho vetorial do documento sob o ponto (faixa
+/// de algum segmento, com folga de clique). Já convertido
+/// em forma não entra: quem responde é a forma.
+pub(super) fn caminho_no_ponto(a: &App, pagina: usize, x: f64, y: f64) -> Option<usize> {
+    let folga = 3.0 / a.zoom.max(0.25);
+    a.caminhos
+        .iter()
+        .enumerate()
+        .rev()
+        .find(|(_, caminho)| {
+            caminho.pagina == pagina
+                && !a.estado.formas.iter().any(|f| {
+                    f.pagina == pagina
+                        && f.original
+                            .as_ref()
+                            .map(|o| o.ocorrencia == caminho.ocorrencia)
+                            .unwrap_or(false)
+                })
+                && caminho.faixas.iter().any(|faixa| {
+                    faixa
+                        .deslocado(0.0, deslocamento_em(a, pagina, faixa.y))
+                        .expandido(folga)
+                        .contem(x, y)
+                })
+        })
+        .map(|(i, _)| i)
+}
+
+/// Converte a linha clicada em forma-elemento (ou devolve a
+/// já convertida) e seleciona. Só selecionar não registra
+/// nem marca alterado: mexer/apagar/cor é que conta.
+pub(super) fn selecionar_caminho(a: &mut App, indice: usize) -> Option<usize> {
+    let caminho = a.caminhos.get(indice)?.clone();
+    if let Some(i) = a.estado.formas.iter().position(|f| {
+        f.pagina == caminho.pagina
+            && f.original
+                .as_ref()
+                .map(|o| o.ocorrencia == caminho.ocorrencia)
+                .unwrap_or(false)
+    }) {
+        return Some(i);
+    }
+    // Área com respiro mínimo pra alça pegar mesmo em linha
+    // fina (altura/largura zero): o segmento mapeia pro
+    // centro do eixo fino, o traço fica onde estava.
+    let mut area = caminho.area;
+    if area.altura < 8.0 {
+        area.y -= (8.0 - area.altura) / 2.0;
+        area.altura = 8.0;
+    }
+    if area.largura < 8.0 {
+        area.x -= (8.0 - area.largura) / 2.0;
+        area.largura = 8.0;
+    }
+    a.estado.formas.push(Forma::do_documento(
+        caminho.pagina,
+        area,
+        caminho.cor_borda,
+        caminho.espessura,
+        OriginalForma {
+            ocorrencia: caminho.ocorrencia,
+            area,
+            cor_borda: caminho.cor_borda,
+            espessura: caminho.espessura,
+            segmentos: caminho.segmentos.clone(),
+        },
+    ));
+    Some(a.estado.formas.len() - 1)
 }
 
 /// A imagem original já virou imagem colocada (mover, cortar,
@@ -94,7 +178,7 @@ pub(super) fn original_ja_mexida(a: &App, original: &ImagemOriginal) -> bool {
 /// rótulo ("Nome:") e o começo da linha também abre
 /// preencher — clicar na frente dos dois-pontos é o gesto
 /// natural de quem preenche.
-fn campo_contem(campo: &Campo, desloc: f64, x: f64, y: f64) -> bool {
+pub(super) fn campo_contem(campo: &Campo, desloc: f64, x: f64, y: f64) -> bool {
     let area = campo.area.deslocado(0.0, desloc);
     let folga = Retangulo::new(area.x - 48.0, area.y, area.largura + 48.0, area.altura);
     folga.contem(x, y) || campo.area_texto().deslocado(0.0, desloc).contem(x, y)
@@ -127,6 +211,10 @@ fn sobre_alca_selecionada(a: &App, pagina: usize, x: f64, y: f64) -> bool {
             Some(o) => (o.area, o.pagina),
             None => return false,
         },
+        Selecao::Forma(i) => match a.estado.formas.get(i) {
+            Some(f) => (f.area, f.pagina),
+            None => return false,
+        },
         _ => return false,
     };
     if pagina_imagem != pagina {
@@ -134,6 +222,131 @@ fn sobre_alca_selecionada(a: &App, pagina: usize, x: f64, y: f64) -> bool {
     }
     let na_tela = area.deslocado(0.0, deslocamento_em(a, pagina, area.y));
     sobre_alca(na_tela, 12.0 / a.zoom.max(0.1), x, y)
+}
+
+/// Direção da alça sob o ponto. Eixo fino (linha deitada/
+/// em pé) não redimensiona: a área tem poucos pt e o meio
+/// dela fica perto das duas bordas — arrastar o meio tem
+/// que mover, não esticar.
+pub(super) fn direcao_alca(area: Retangulo, x: f64, y: f64, alcance: f64) -> (i8, i8) {
+    let dir_x = if area.largura < 16.0 {
+        0
+    } else if (x - area.x).abs() < alcance {
+        -1
+    } else if (x - area.direita()).abs() < alcance {
+        1
+    } else {
+        0
+    };
+    let dir_y = if area.altura < 16.0 {
+        0
+    } else if (y - area.y).abs() < alcance {
+        -1
+    } else if (y - area.baixo()).abs() < alcance {
+        1
+    } else {
+        0
+    };
+    (dir_x, dir_y)
+}
+
+fn forma_no_ponto(a: &App, pagina: usize, x: f64, y: f64) -> Option<usize> {
+    a.estado
+        .formas
+        .iter()
+        .enumerate()
+        .rev()
+        .find(|(_, f)| {
+            if f.pagina != pagina || f.apagada {
+                return false;
+            }
+            let area = f.area.deslocado(0.0, deslocamento_em(a, pagina, f.area.y));
+            let folga = if matches!(f.tipo, TipoForma::Linha | TipoForma::Seta) {
+                8.0
+            } else {
+                2.0
+            };
+            Retangulo::new(
+                area.x - folga,
+                area.y - folga,
+                area.largura + folga * 2.0,
+                area.altura + folga * 2.0,
+            )
+            .contem(x, y)
+        })
+        .map(|(i, _)| i)
+}
+
+/// Bloco sob o ponto: caixa de texto inserida está por cima
+/// do texto do documento, então ganha dele no clique e no
+/// arrasto; entre blocos do documento vale a ordem deles.
+fn bloco_no_ponto(a: &App, pagina: usize, x: f64, y: f64) -> Option<usize> {
+    let deslocamentos = deslocamentos_blocos(a);
+    let contem = |(i, bloco): &(usize, &Bloco)| {
+        if bloco.pagina != pagina {
+            return false;
+        }
+        let desloc = deslocamentos.get(i).copied().unwrap_or(0.0);
+        let altura = if bloco.foi_editado() {
+            reflow::altura(&bloco.texto, bloco.largura_atual(), &bloco.formato)
+        } else {
+            bloco.area.altura
+        };
+        Retangulo::new(
+            bloco.area.x + bloco.deslocamento.0 - 2.0,
+            bloco.area.y + bloco.deslocamento.1 + desloc - 2.0,
+            bloco.largura_atual() + 4.0,
+            altura + 4.0,
+        )
+        .contem(x, y)
+    };
+    a.estado
+        .blocos
+        .iter()
+        .enumerate()
+        .rev()
+        .find(|par| par.1.eh_inserido() && contem(par))
+        .or_else(|| a.estado.blocos.iter().enumerate().find(|par| contem(par)))
+        .map(|(i, _)| i)
+}
+
+/// Caixa de texto inserida e vazia não vira fantasma: ao
+/// clicar fora dela, ela sai (o desfazer volta pro antes de
+/// inserir). Clicar dentro ou na alça mantém, pra digitar ou
+/// posicionar antes de digitar. `texto_editor` é o texto
+/// ainda no editor (debounce), quando editando.
+fn remover_caixa_vazia_fora(
+    a: &mut App,
+    pagina: usize,
+    x: f64,
+    y: f64,
+    texto_editor: Option<&str>,
+) {
+    let Selecao::Bloco(i) = a.selecao else { return };
+    let Some(bloco) = a.estado.blocos.get(i) else {
+        return;
+    };
+    if !bloco.eh_inserido() {
+        return;
+    }
+    let texto = texto_editor.unwrap_or(&bloco.texto);
+    if !texto.trim().is_empty() {
+        return;
+    }
+    let dentro = bloco.pagina == pagina
+        && Retangulo::new(
+            bloco.area.x + bloco.deslocamento.0 - 2.0,
+            bloco.area.y + bloco.deslocamento.1 - 2.0,
+            bloco.largura_atual() + 4.0,
+            bloco.area.altura + 4.0,
+        )
+        .contem(x, y);
+    if dentro {
+        return;
+    }
+    a.estado.blocos.remove(i);
+    a.selecao = Selecao::Nenhuma;
+    a.editando_bloco = false;
 }
 
 /// Botão direito: seleciona o alvo sem abrir editor, sem
@@ -157,6 +370,8 @@ pub(super) fn selecionar_alvo(
         atualizar(app, widgets);
         return selecao;
     }
+    // Quem chama fez flush: texto da caixa está no modelo.
+    remover_caixa_vazia_fora(&mut a, pagina, x, y, None);
     let imagem = a
         .estado
         .imagens
@@ -193,36 +408,19 @@ pub(super) fn selecionar_alvo(
                     .contem(x, y)
         })
         .map(|(i, _)| i);
-    let deslocamentos = deslocamentos_blocos(&a);
-    let paragrafo = a
-        .estado
-        .blocos
-        .iter()
-        .enumerate()
-        .find(|(i, bloco)| {
-            if bloco.pagina != pagina {
-                return false;
-            }
-            let desloc = deslocamentos.get(i).copied().unwrap_or(0.0);
-            let altura = if bloco.foi_editado() {
-                reflow::altura(&bloco.texto, bloco.largura_atual(), &bloco.formato)
-            } else {
-                bloco.area.altura
-            };
-            Retangulo::new(
-                bloco.area.x + bloco.deslocamento.0 - 2.0,
-                bloco.area.y + bloco.deslocamento.1 + desloc - 2.0,
-                bloco.largura_atual() + 4.0,
-                altura + 4.0,
-            )
-            .contem(x, y)
-        })
-        .map(|(i, _)| i);
-    let selecao = match alvo_clique(imagem, None, campo, original, paragrafo) {
+    let paragrafo = bloco_no_ponto(&a, pagina, x, y);
+    let forma = forma_no_ponto(&a, pagina, x, y);
+    let caminho = caminho_no_ponto(&a, pagina, x, y);
+    let selecao = match alvo_clique(imagem, forma, None, campo, original, paragrafo, caminho) {
         AlvoClique::ImagemColocada(i) => Selecao::Imagem(i),
+        AlvoClique::Forma(i) => Selecao::Forma(i),
         AlvoClique::Campo(i) => Selecao::Campo(i),
         AlvoClique::ImagemOriginal(i) => Selecao::ImagemOriginal(i),
         AlvoClique::Paragrafo(i) => Selecao::Bloco(i),
+        AlvoClique::Caminho(i) => match selecionar_caminho(&mut a, i) {
+            Some(i) => Selecao::Forma(i),
+            None => Selecao::Nenhuma,
+        },
         _ => Selecao::Nenhuma,
     };
     a.selecao = selecao;
@@ -251,6 +449,15 @@ pub(super) fn clicar_folha(
     if !app.borrow().paginas_detectadas.contains(&pagina_clique) {
         super::janela::detectar_pagina_em(app, Some(widgets), pagina_clique, true);
     }
+    // Texto ainda no editor (debounce de 120 ms): caixa
+    // recém-digitada não pode parecer vazia ao clicar fora.
+    let texto_editor = if app.borrow().editando_bloco {
+        let buffer = widgets.texto.buffer();
+        let (inicio, fim) = buffer.bounds();
+        Some(buffer.text(&inicio, &fim, false).to_string())
+    } else {
+        None
+    };
     let mut a = app.borrow_mut();
     if a.documento.is_none() {
         return;
@@ -296,6 +503,7 @@ pub(super) fn clicar_folha(
             return;
         }
     }
+    remover_caixa_vazia_fora(&mut a, pagina, x, y, texto_editor.as_deref());
     a.retrato_pendente = false;
     let (pode_preencher, pode_modificar) = a
         .documento
@@ -376,36 +584,31 @@ pub(super) fn clicar_folha(
                     .contem(x, y)
         })
         .map(|(i, _)| i);
-    let deslocamentos = deslocamentos_blocos(&a);
-    let paragrafo = a
-        .estado
-        .blocos
-        .iter()
-        .enumerate()
-        .find(|(i, bloco)| {
-            if bloco.pagina != pagina {
-                return false;
-            }
-            let desloc = deslocamentos.get(i).copied().unwrap_or(0.0);
-            let altura = if bloco.foi_editado() {
-                reflow::altura(&bloco.texto, bloco.largura_atual(), &bloco.formato)
-            } else {
-                bloco.area.altura
-            };
-            Retangulo::new(
-                bloco.area.x + bloco.deslocamento.0 - 2.0,
-                bloco.area.y + bloco.deslocamento.1 + desloc - 2.0,
-                bloco.largura_atual() + 4.0,
-                altura + 4.0,
-            )
-            .contem(x, y)
-        })
-        .map(|(i, _)| i);
+    let paragrafo = bloco_no_ponto(&a, pagina, x, y);
 
-    match alvo_clique(imagem_colocada, caixinha, campo, imagem_original, paragrafo) {
+    let forma = forma_no_ponto(&a, pagina, x, y);
+    let caminho = caminho_no_ponto(&a, pagina, x, y);
+    match alvo_clique(
+        imagem_colocada,
+        forma,
+        caixinha,
+        campo,
+        imagem_original,
+        paragrafo,
+        caminho,
+    ) {
         AlvoClique::ImagemColocada(i) => {
             a.editando_bloco = false;
             a.selecao = Selecao::Imagem(i);
+            drop(a);
+            atualizar(app, widgets);
+        }
+        AlvoClique::Forma(i) => {
+            if !pode_modificar {
+                sem_permissao!();
+            }
+            a.editando_bloco = false;
+            a.selecao = Selecao::Forma(i);
             drop(a);
             atualizar(app, widgets);
         }
@@ -457,6 +660,20 @@ pub(super) fn clicar_folha(
             if editando {
                 focar_selecao(app, widgets);
             }
+        }
+        AlvoClique::Caminho(i) => {
+            // Linha do documento vira elemento selecionado,
+            // como forma: mover/redimensionar/apagar/cor.
+            if !pode_modificar {
+                sem_permissao!();
+            }
+            a.editando_bloco = false;
+            a.selecao = match selecionar_caminho(&mut a, i) {
+                Some(i) => Selecao::Forma(i),
+                None => Selecao::Nenhuma,
+            };
+            drop(a);
+            atualizar(app, widgets);
         }
         AlvoClique::Nada => {
             // Área em branco (folha, margem ou respiro entre
@@ -526,51 +743,54 @@ pub(super) fn redimensionar_area(
     Retangulo::new(x, y, largura, altura)
 }
 
-/// Prende a área redimensionada na página sem deslocar o
-/// lado oposto à alça: quem para na borda é só a borda
-/// arrastada (o clamp antigo empurrava o retângulo inteiro
-/// e o lado parado andava junto). Pura e testável.
-pub(super) fn prender_na_pagina(
+/// Encaixe leve da borda arrastada na borda da página, sem
+/// ímã: perto da borda (dentro da tolerância, poucos px de
+/// tela) a borda encosta nela e a guia acende; passou da
+/// tolerância, solta e a alça volta a seguir o cursor —
+/// inclusive pra fora da página, sem zona morta ao voltar
+/// (o clamp antigo prendia a borda na página enquanto o
+/// cursor andava sozinho, e desfazer o caminho não mexia
+/// nada até o cursor reentrar: "parece um ímã, o cursor
+/// não respeita", Elton). Lado oposto nunca anda. Devolve
+/// a área e as guias (x, y) do encaixe. Pura e testável.
+pub(super) fn encaixar_borda_pagina(
     nova: Retangulo,
     inicial: Retangulo,
     alca: (i8, i8),
     pagina: (f64, f64),
-) -> Retangulo {
+    tolerancia: f64,
+) -> (Retangulo, Option<f64>, Option<f64>) {
     let (mut x, mut y) = (nova.x, nova.y);
     let (mut largura, mut altura) = (nova.largura, nova.altura);
+    let mut guia_x = None;
     match alca.0 {
-        -1 => {
-            // Direita parada; esquerda para no 0.
-            x = x.max(0.0);
-            largura = (inicial.direita() - x).max(16.0);
+        -1 if x.abs() <= tolerancia => {
+            // Direita parada; esquerda encosta no 0.
+            largura = (inicial.direita()).max(16.0);
             x = inicial.direita() - largura;
+            guia_x = Some(0.0);
         }
-        1 => {
-            x = inicial.x;
-            largura = largura.min((pagina.0 - x).max(16.0));
+        1 if (nova.direita() - pagina.0).abs() <= tolerancia => {
+            largura = (pagina.0 - x).max(16.0);
+            guia_x = Some(pagina.0);
         }
-        _ => {
-            x = inicial.x;
-            largura = inicial.largura;
-        }
+        _ => {}
     }
+    let mut guia_y = None;
     match alca.1 {
-        -1 => {
-            // Baixo parado; topo para no 0.
-            y = y.max(0.0);
-            altura = (inicial.baixo() - y).max(8.0);
+        -1 if y.abs() <= tolerancia => {
+            // Baixo parado; topo encosta no 0.
+            altura = (inicial.baixo()).max(8.0);
             y = inicial.baixo() - altura;
+            guia_y = Some(0.0);
         }
-        1 => {
-            y = inicial.y;
-            altura = altura.min((pagina.1 - y).max(8.0));
+        1 if (nova.baixo() - pagina.1).abs() <= tolerancia => {
+            altura = (pagina.1 - y).max(8.0);
+            guia_y = Some(pagina.1);
         }
-        _ => {
-            y = inicial.y;
-            altura = inicial.altura;
-        }
+        _ => {}
     }
-    Retangulo::new(x, y, largura, altura)
+    (Retangulo::new(x, y, largura, altura), guia_x, guia_y)
 }
 
 pub(super) fn cursor_alca(dir_x: i32, dir_y: i32) -> Option<&'static str> {
@@ -667,31 +887,7 @@ pub(super) fn atualizar_hover(app: &Compartilhado, widgets: &Tela, x_tela: f64, 
             c.pagina == pagina && campo_contem(c, deslocamento_em(&a, pagina, c.area.y), x, y)
         })
         .map(|(i, _)| (0u8, i));
-    let deslocamentos = deslocamentos_blocos(&a);
-    let paragrafo = a
-        .estado
-        .blocos
-        .iter()
-        .enumerate()
-        .find(|(i, bloco)| {
-            if bloco.pagina != pagina {
-                return false;
-            }
-            let desloc = deslocamentos.get(i).copied().unwrap_or(0.0);
-            let altura = if bloco.foi_editado() {
-                reflow::altura(&bloco.texto, bloco.largura_atual(), &bloco.formato)
-            } else {
-                bloco.area.altura
-            };
-            Retangulo::new(
-                bloco.area.x + bloco.deslocamento.0 - 2.0,
-                bloco.area.y + bloco.deslocamento.1 + desloc - 2.0,
-                bloco.largura_atual() + 4.0,
-                altura + 4.0,
-            )
-            .contem(x, y)
-        })
-        .map(|(i, _)| (2u8, i));
+    let paragrafo = bloco_no_ponto(&a, pagina, x, y).map(|i| (2u8, i));
     let novo = caixinha.or(campo).or(paragrafo);
     // Fora da alça/imagem (e da linha de margem): cursor normal.
     // Sem isto a seta dupla ficava grudada ao sair da imagem.

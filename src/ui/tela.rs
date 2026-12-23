@@ -45,7 +45,9 @@ const MARGEM_BAIXO: f64 = 36.0;
 /// não empurra nada); apagar o texto inteiro puxa tudo pela
 /// altura original do bloco.
 pub(super) fn delta_bloco(bloco: &Bloco) -> f64 {
-    if !bloco.foi_editado() {
+    if bloco.eh_inserido() || !bloco.foi_editado() {
+        // Caixa de texto inserida é elemento por cima: não
+        // empurra o conteúdo da página.
         return 0.0;
     }
     if bloco.texto.trim().is_empty() {

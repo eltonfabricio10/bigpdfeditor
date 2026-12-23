@@ -2,9 +2,9 @@
 
 #![allow(unused_imports)]
 use super::super::acoes::{
-    abrir_configuracoes, alinhar_na_folha, apagar_imagem, apagar_pagina, escolher_imagem,
-    escolher_salvar, girar_imagem, girar_pagina, inserir_assinatura, inserir_data,
-    inserir_pagina_branco, tamanho_imagem_cm,
+    abrir_configuracoes, alinhar_na_folha, apagar_forma, apagar_imagem, apagar_pagina,
+    duplicar_pagina, escolher_imagem, escolher_salvar, girar_imagem, girar_pagina,
+    inserir_assinatura, inserir_data, inserir_forma, inserir_pagina_branco, tamanho_imagem_cm,
 };
 use super::super::barra::{AcaoBarra, Barra, ContextoPainel, PainelExtras, RECUO_PT};
 use super::super::clique::{atualizar_arrasto, clicar_folha, comecar_arrasto, proximo_campo};
@@ -621,6 +621,7 @@ pub(in super::super) fn focar_selecao(app: &Compartilhado, widgets: &Tela) {
 /// (não o modelo Gio) porque o PopoverMenu do GTK não
 /// desenha ícone — e cada item tem ícone Tabler alinhado,
 /// hover visível e atalho à direita.
+#[derive(Clone)]
 struct ItemMenuPrincipal {
     rotulo: String,
     icone: &'static str,
@@ -651,7 +652,7 @@ fn grupos_menu(
     vec![
         (
             textos.menu_arquivo.to_string(),
-            "folder-open",
+            "folder",
             vec![
                 item_menu(textos.abrir_pdf, "folder-open", "abrir", Some("Ctrl+O")),
                 item_menu(
@@ -660,8 +661,8 @@ fn grupos_menu(
                     "salvar",
                     Some("Ctrl+S"),
                 ),
-                item_menu(textos.fechar_documento, "x", "fechar", None),
-                item_menu(textos.sair, "x", "sair", Some("Ctrl+Q")),
+                item_menu(textos.fechar_documento, "file-x", "fechar", None),
+                item_menu(textos.sair, "logout", "sair", Some("Ctrl+Q")),
             ],
         ),
         (
@@ -675,7 +676,7 @@ fn grupos_menu(
                     "refazer",
                     Some("Ctrl+Shift+Z"),
                 ),
-                item_menu(textos.copiar, "forms", "copiar", Some("Ctrl+C")),
+                item_menu(textos.copiar, "copy", "copiar", Some("Ctrl+C")),
                 item_menu(
                     textos.apagar_selecionados,
                     "trash",
@@ -690,13 +691,27 @@ fn grupos_menu(
             textos.menu_inserir.to_string(),
             "plus",
             vec![
-                item_menu(textos.inserir_imagem, "photo", "inserir-imagem", None),
                 item_menu(
-                    textos.inserir_pagina_branco,
-                    "file-plus",
-                    "pagina-branco",
+                    textos.inserir_caixa_texto,
+                    "cursor-text",
+                    "inserir-caixa-texto",
                     None,
                 ),
+                item_menu(textos.inserir_imagem, "photo", "inserir-imagem", None),
+                ItemMenuPrincipal {
+                    rotulo: textos.inserir_forma.to_string(),
+                    icone: "square",
+                    atalho: None,
+                    acao: "",
+                    subitens: vec![
+                        item_menu(textos.retangulo, "square", "forma-retangulo", None),
+                        item_menu(textos.elipse, "circle", "forma-elipse", None),
+                        item_menu(textos.linha_forma, "line", "forma-linha", None),
+                        item_menu(textos.seta, "arrow-narrow-right", "forma-seta", None),
+                        item_menu(textos.triangulo, "triangle", "forma-triangulo", None),
+                    ],
+                },
+                item_menu(textos.inserir_pagina_branco, "files", "pagina-branco", None),
                 item_menu(textos.data_de_hoje, "calendar", "data", None),
                 item_menu(textos.assinatura, "signature", "assinatura", None),
             ],
@@ -711,17 +726,18 @@ fn grupos_menu(
                     "girar-pagina",
                     None,
                 ),
-                item_menu(textos.apagar_pagina, "trash", "apagar-pagina", None),
-                item_menu(textos.margens, "forms", "margens", None),
+                item_menu(textos.duplicar_pagina, "copy-plus", "duplicar-pagina", None),
+                item_menu(textos.apagar_pagina, "file-minus", "apagar-pagina", None),
+                item_menu(textos.margens, "frame", "margens", None),
             ],
         ),
         (
             textos.menu_exibir.to_string(),
-            "layout-sidebar",
+            "layout",
             vec![
                 ItemMenuPrincipal {
                     rotulo: textos.zoom.to_string(),
-                    icone: "zoom-in",
+                    icone: "search",
                     atalho: None,
                     acao: "",
                     subitens: vec![
@@ -732,7 +748,7 @@ fn grupos_menu(
                             "zoom-menos",
                             Some("Ctrl+-"),
                         ),
-                        item_menu("100%", "zoom-in", "zoom-100", Some("Ctrl+0")),
+                        item_menu("100%", "restore", "zoom-100", Some("Ctrl+0")),
                     ],
                 },
                 item_menu(
@@ -743,7 +759,7 @@ fn grupos_menu(
                 ),
                 item_menu(
                     textos.lateral_direita,
-                    "layout-sidebar",
+                    "layout-sidebar-right",
                     "lateral-lado::direita",
                     None,
                 ),
@@ -753,7 +769,7 @@ fn grupos_menu(
                     } else {
                         textos.ocultar_lateral
                     },
-                    "layout-sidebar",
+                    if lateral_oculta { "eye" } else { "eye-off" },
                     "lateral",
                     Some("F9"),
                 ),
@@ -765,22 +781,186 @@ fn grupos_menu(
                     subitens: vec![
                         item_menu(
                             textos.idioma_automatico,
-                            "palette",
+                            "sun-moon",
                             "tema::automatico",
                             None,
                         ),
-                        item_menu(textos.tema_claro, "palette", "tema::claro", None),
-                        item_menu(textos.tema_escuro, "palette", "tema::escuro", None),
+                        item_menu(textos.tema_claro, "sun", "tema::claro", None),
+                        item_menu(textos.tema_escuro, "moon", "tema::escuro", None),
                     ],
                 },
             ],
         ),
         (
             textos.menu_sobre.to_string(),
-            "file-text",
-            vec![item_menu(textos.sobre, "file-text", "sobre", None)],
+            "help-circle",
+            vec![item_menu(textos.sobre, "info-circle", "sobre", None)],
         ),
     ]
+}
+
+/// Menu abre só no hover (decisão do Elton): passar o mouse
+/// abre, passar pro vizinho troca, sair de tudo fecha depois
+/// de um respiro (sem piscar no vão botão→menu). Clique e
+/// teclado continuam valendo pelo MenuButton de sempre.
+fn hover_entrar(widgets: &Tela) {
+    let g = widgets.menu_hover.geracao.get().wrapping_add(1);
+    widgets.menu_hover.geracao.set(g);
+}
+
+fn fechar_subs(widgets: &Tela, exceto: Option<&gtk4::Popover>) {
+    // Tira da lista antes de fechar: popdown dispara callback
+    // que volta aqui — segurar o borrow era panic ao clicar
+    // item de submenu (forma/zoom/tema).
+    let subs: Vec<gtk4::Popover> = widgets.menu_hover.subs.borrow_mut().drain(..).collect();
+    for sub in subs {
+        if Some(&sub) == exceto {
+            widgets.menu_hover.subs.borrow_mut().push(sub);
+        } else if sub.is_visible() {
+            sub.popdown();
+        }
+    }
+}
+
+fn fechar_topo(widgets: &Tela, exceto: Option<&gtk4::Popover>) {
+    if let Some(popover) = widgets.menu.popover()
+        && Some(&popover) != exceto
+        && popover.is_visible()
+    {
+        popover.popdown();
+    }
+    let mut filho = widgets.barra_classica.first_child();
+    while let Some(f) = filho {
+        if let Some(botao) = f.downcast_ref::<gtk4::MenuButton>()
+            && let Some(popover) = botao.popover()
+            && Some(&popover) != exceto
+            && popover.is_visible()
+        {
+            popover.popdown();
+        }
+        filho = f.next_sibling();
+    }
+}
+
+fn hover_sair(widgets: &Tela) {
+    hover_entrar(widgets);
+    let geracao = widgets.menu_hover.geracao.get();
+    let widgets2 = widgets.clone();
+    gtk4::glib::timeout_add_local_once(std::time::Duration::from_millis(350), move || {
+        if widgets2.menu_hover.geracao.get() == geracao {
+            fechar_topo(&widgets2, None);
+            fechar_subs(&widgets2, None);
+        }
+    });
+}
+
+fn abrir_topo(widgets: &Tela, popover: &gtk4::Popover) {
+    hover_entrar(widgets);
+    fechar_topo(widgets, Some(popover));
+    fechar_subs(widgets, None);
+    if !popover.is_visible() {
+        popover.popup();
+    }
+}
+
+fn ligar_hover_popover(widgets: &Tela, popover: &gtk4::Popover) {
+    let movimento = gtk4::EventControllerMotion::new();
+    let widgets2 = widgets.clone();
+    movimento.connect_enter(move |_, _, _| hover_entrar(&widgets2));
+    let widgets2 = widgets.clone();
+    movimento.connect_leave(move |_| hover_sair(&widgets2));
+    popover.add_controller(movimento);
+}
+
+fn ligar_hover_botao_topo(widgets: &Tela, botao: &gtk4::MenuButton, popover: &gtk4::Popover) {
+    let movimento = gtk4::EventControllerMotion::new();
+    let widgets2 = widgets.clone();
+    let popover2 = popover.clone();
+    movimento.connect_enter(move |_, _, _| abrir_topo(&widgets2, &popover2));
+    let widgets2 = widgets.clone();
+    movimento.connect_leave(move |_| hover_sair(&widgets2));
+    botao.add_controller(movimento);
+}
+
+/// Hambúrguer é botão persistente (menu remonta): controlador
+/// uma vez só, abrindo o popover que estiver nele na hora.
+fn ligar_hover_hamburguer(widgets: &Tela) {
+    if widgets.menu_hover.ligado.get() {
+        return;
+    }
+    widgets.menu_hover.ligado.set(true);
+    let movimento = gtk4::EventControllerMotion::new();
+    let widgets2 = widgets.clone();
+    movimento.connect_enter(move |_, _, _| {
+        if let Some(popover) = widgets2.menu.popover() {
+            abrir_topo(&widgets2, &popover);
+        }
+    });
+    let widgets2 = widgets.clone();
+    movimento.connect_leave(move |_| hover_sair(&widgets2));
+    widgets.menu.add_controller(movimento);
+}
+
+/// Submenu (grupo do hambúrguer, Zoom, Tema): abre no hover
+/// do item, reaproveita o mesmo popover, fecha os vizinhos.
+fn abrir_submenu(
+    app: &Compartilhado,
+    widgets: &Tela,
+    botao: &gtk4::Button,
+    itens: &[ItemMenuPrincipal],
+    celula: &Rc<RefCell<Option<gtk4::Popover>>>,
+) {
+    hover_entrar(widgets);
+    let sub = celula
+        .borrow_mut()
+        .get_or_insert_with(|| popover_itens(app, widgets, itens.to_vec()))
+        .clone();
+    if sub.parent().is_none() {
+        sub.set_parent(botao);
+        sub.set_position(gtk4::PositionType::Right);
+        sub.connect_closed(|p| p.unparent());
+        ligar_hover_popover(widgets, &sub);
+    }
+    if !widgets.menu_hover.subs.borrow().contains(&sub) {
+        widgets.menu_hover.subs.borrow_mut().push(sub.clone());
+    }
+    fechar_subs(widgets, Some(&sub));
+    if !sub.is_visible() {
+        sub.popup();
+    }
+}
+
+/// Sobre não tem submenu (decisão do Elton): clique abre a
+/// janela direto; hover também, depois de um respiro de
+/// intenção — só passar por cima a caminho de outro menu
+/// não abre janela na cara.
+fn ligar_sobre(widgets: &Tela, botao: &gtk4::Button, classica: bool) {
+    let ativar = |widgets: &Tela| {
+        fechar_topo(widgets, None);
+        fechar_subs(widgets, None);
+        let _ = gtk4::prelude::WidgetExt::activate_action(&widgets.janela, "win.sobre", None);
+    };
+    let widgets2 = widgets.clone();
+    botao.connect_clicked(move |_| ativar(&widgets2));
+    let movimento = gtk4::EventControllerMotion::new();
+    let widgets2 = widgets.clone();
+    movimento.connect_enter(move |_, _, _| {
+        hover_entrar(&widgets2);
+        if classica {
+            fechar_topo(&widgets2, None);
+        }
+        fechar_subs(&widgets2, None);
+        let geracao = widgets2.menu_hover.geracao.get();
+        let widgets3 = widgets2.clone();
+        gtk4::glib::timeout_add_local_once(std::time::Duration::from_millis(400), move || {
+            if widgets3.menu_hover.geracao.get() == geracao {
+                ativar(&widgets3);
+            }
+        });
+    });
+    let widgets2 = widgets.clone();
+    movimento.connect_leave(move |_| hover_entrar(&widgets2));
+    botao.add_controller(movimento);
 }
 
 /// Popover com os itens de um grupo: ícone Tabler, nome,
@@ -842,30 +1022,35 @@ fn popover_itens(
         botao.set_child(Some(&linha));
         botao.add_css_class("flat");
         botao.set_sensitive(habilitado);
+        // Hover no item: com submenu abre o submenu, sem
+        // submenu fecha o submenu vizinho que estiver aberto.
+        let celula_sub: Rc<RefCell<Option<gtk4::Popover>>> = Rc::new(RefCell::new(None));
+        {
+            let movimento = gtk4::EventControllerMotion::new();
+            let app2 = app.clone();
+            let widgets2 = widgets.clone();
+            let botao2 = botao.clone();
+            let subitens = item.subitens.clone();
+            let celula2 = celula_sub.clone();
+            movimento.connect_enter(move |_, _, _| {
+                if subitens.is_empty() {
+                    hover_entrar(&widgets2);
+                    fechar_subs(&widgets2, None);
+                } else {
+                    abrir_submenu(&app2, &widgets2, &botao2, &subitens, &celula2);
+                }
+            });
+            botao.add_controller(movimento);
+        }
         let app2 = app.clone();
         let widgets2 = widgets.clone();
         let popover2 = popover.clone();
         botao.connect_clicked(move |botao| {
             if !item.subitens.is_empty() {
-                let sub = popover_itens(&app2, &widgets2, {
-                    // Reconstrói os subitens (o clique consome um).
-                    item.subitens
-                        .iter()
-                        .map(|s| ItemMenuPrincipal {
-                            rotulo: s.rotulo.clone(),
-                            icone: s.icone,
-                            atalho: s.atalho,
-                            acao: s.acao,
-                            subitens: Vec::new(),
-                        })
-                        .collect()
-                });
-                sub.set_parent(botao);
-                sub.set_position(gtk4::PositionType::Right);
-                sub.connect_closed(|p| p.unparent());
-                sub.popup();
+                abrir_submenu(&app2, &widgets2, botao, &item.subitens, &celula_sub);
                 return;
             }
+            fechar_subs(&widgets2, None);
             popover2.popdown();
             let (nome, alvo) = match item.acao.split_once("::") {
                 Some((nome, alvo)) => (nome, Some(alvo.to_variant())),
@@ -909,7 +1094,13 @@ pub(in super::super) fn montar_menus(app: &Compartilhado, widgets: &Tela) {
                 }
                 algum
             })
-            .unwrap_or(false);
+            .unwrap_or(false)
+        || widgets
+            .menu_hover
+            .subs
+            .borrow()
+            .iter()
+            .any(|sub| sub.is_visible());
     if aberto {
         return;
     }
@@ -932,76 +1123,67 @@ pub(in super::super) fn montar_menus(app: &Compartilhado, widgets: &Tela) {
         nome.set_xalign(0.0);
         nome.set_hexpand(true);
         linha.append(&nome);
-        linha.append(&icones::imagem("chevron-right", 14));
+        let direto_sobre = itens.len() == 1 && itens[0].acao == "sobre";
+        if !direto_sobre {
+            linha.append(&icones::imagem("chevron-right", 14));
+        }
         let botao = gtk4::Button::new();
         botao.set_child(Some(&linha));
         botao.add_css_class("flat");
+        if direto_sobre {
+            ligar_sobre(widgets, &botao, false);
+            caixa.append(&botao);
+            continue;
+        }
+        let itens = itens.clone();
+        let celula_sub: Rc<RefCell<Option<gtk4::Popover>>> = Rc::new(RefCell::new(None));
+        {
+            // Grupo abre pro lado no hover, igual ao clique.
+            let movimento = gtk4::EventControllerMotion::new();
+            let app2 = app.clone();
+            let widgets2 = widgets.clone();
+            let botao2 = botao.clone();
+            let itens2 = itens.clone();
+            let celula2 = celula_sub.clone();
+            movimento.connect_enter(move |_, _, _| {
+                abrir_submenu(&app2, &widgets2, &botao2, &itens2, &celula2);
+            });
+            botao.add_controller(movimento);
+        }
         let app2 = app.clone();
         let widgets2 = widgets.clone();
-        let itens = itens
-            .iter()
-            .map(|s| ItemMenuPrincipal {
-                rotulo: s.rotulo.clone(),
-                icone: s.icone,
-                atalho: s.atalho,
-                acao: s.acao,
-                subitens: s
-                    .subitens
-                    .iter()
-                    .map(|t| ItemMenuPrincipal {
-                        rotulo: t.rotulo.clone(),
-                        icone: t.icone,
-                        atalho: t.atalho,
-                        acao: t.acao,
-                        subitens: Vec::new(),
-                    })
-                    .collect(),
-            })
-            .collect::<Vec<_>>();
         botao.connect_clicked(move |botao| {
-            let sub = popover_itens(&app2, &widgets2, {
-                itens
-                    .iter()
-                    .map(|s| ItemMenuPrincipal {
-                        rotulo: s.rotulo.clone(),
-                        icone: s.icone,
-                        atalho: s.atalho,
-                        acao: s.acao,
-                        subitens: s
-                            .subitens
-                            .iter()
-                            .map(|t| ItemMenuPrincipal {
-                                rotulo: t.rotulo.clone(),
-                                icone: t.icone,
-                                atalho: t.atalho,
-                                acao: t.acao,
-                                subitens: Vec::new(),
-                            })
-                            .collect(),
-                    })
-                    .collect()
-            });
-            sub.set_parent(botao);
-            sub.set_position(gtk4::PositionType::Right);
-            sub.connect_closed(|p| p.unparent());
-            sub.popup();
+            abrir_submenu(&app2, &widgets2, botao, &itens, &celula_sub);
         });
         caixa.append(&botao);
     }
     let popover = gtk4::Popover::new();
     popover.set_has_arrow(false);
     popover.set_child(Some(&caixa));
+    ligar_hover_popover(widgets, &popover);
     widgets.menu.set_popover(Some(&popover));
+    ligar_hover_hamburguer(widgets);
     // Barra clássica: um botão nomeado por grupo.
     while let Some(filho) = widgets.barra_classica.first_child() {
         widgets.barra_classica.remove(&filho);
     }
     for (rotulo, _icone, itens) in grupos {
+        if itens.len() == 1 && itens[0].acao == "sobre" {
+            // Sobre direto, sem submenu nem setinha.
+            let botao = gtk4::Button::with_label(&rotulo);
+            botao.add_css_class("flat");
+            ligar_sobre(widgets, &botao, true);
+            widgets.barra_classica.append(&botao);
+            continue;
+        }
         let botao = gtk4::MenuButton::new();
         botao.set_label(&rotulo);
         botao.set_always_show_arrow(false);
         botao.add_css_class("flat");
-        botao.set_popover(Some(&popover_itens(app, widgets, itens)));
+        let popover = popover_itens(app, widgets, itens);
+        ligar_hover_popover(widgets, &popover);
+        botao.set_popover(Some(&popover));
+        ligar_hover_botao_topo(widgets, &botao, &popover);
         widgets.barra_classica.append(&botao);
     }
     widgets.barra_classica.set_visible(classica);
