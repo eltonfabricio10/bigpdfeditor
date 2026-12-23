@@ -116,7 +116,11 @@ fn formato_data_padrao_por_idioma_e_definido_manda() {
 #[test]
 fn preencher_troca_marcadores() {
     let saida = preencher(Idioma::De.textos().pagina_de, &[("total", "5")]);
-    assert_eq!(saida, "/ 5");
+    assert_eq!(saida, "von 5");
+    assert!(!saida.contains("{total}"));
+
+    let saida = preencher(Idioma::PtBr.textos().pagina_de, &[("total", "5")]);
+    assert_eq!(saida, "de 5");
 }
 
 #[test]
