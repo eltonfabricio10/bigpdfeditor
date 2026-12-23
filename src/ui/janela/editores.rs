@@ -799,10 +799,10 @@ fn grupos_menu(
     ]
 }
 
-/// Menu abre só no hover (decisão do Elton): passar o mouse
+/// Barra clássica e submenus abrem no hover: passar o mouse
 /// abre, passar pro vizinho troca, sair de tudo fecha depois
-/// de um respiro (sem piscar no vão botão→menu). Clique e
-/// teclado continuam valendo pelo MenuButton de sempre.
+/// de um respiro (sem piscar no vão botão→menu). Hambúrguer
+/// é exceção: só abre no clique (ver ligar_hover_hamburguer).
 fn hover_entrar(widgets: &Tela) {
     let g = widgets.menu_hover.geracao.get().wrapping_add(1);
     widgets.menu_hover.geracao.set(g);
@@ -897,8 +897,14 @@ fn ligar_hover_botao_topo(widgets: &Tela, botao: &gtk4::Button, popover: &gtk4::
     botao.add_controller(movimento);
 }
 
-/// Hambúrguer é botão persistente (menu remonta): controlador
-/// uma vez só, abrindo o popover que estiver nele na hora.
+/// Hambúrguer só abre no clique (decisão do Elton): passar
+/// o mouse por cima não abre — era esse hover que derrubava
+/// o app ao abrir o menu sem clicar. Dentro dele, grupos e
+/// submenus seguem no hover; a barra clássica também. O
+/// controlador aqui só cancela o fechamento pendente quando
+/// o mouse volta pro botão com o menu já aberto, e agenda o
+/// fechamento ao sair de tudo. Botão persistente (o menu
+/// remonta): controlador uma vez só.
 fn ligar_hover_hamburguer(widgets: &Tela) {
     if widgets.menu_hover.ligado.get() {
         return;
@@ -906,11 +912,7 @@ fn ligar_hover_hamburguer(widgets: &Tela) {
     widgets.menu_hover.ligado.set(true);
     let movimento = gtk4::EventControllerMotion::new();
     let widgets2 = widgets.clone();
-    movimento.connect_enter(move |_, _, _| {
-        if let Some(popover) = widgets2.menu.popover() {
-            abrir_topo(&widgets2, &popover);
-        }
-    });
+    movimento.connect_enter(move |_, _, _| hover_entrar(&widgets2));
     let widgets2 = widgets.clone();
     movimento.connect_leave(move |_| hover_sair(&widgets2));
     widgets.menu.add_controller(movimento);
@@ -939,7 +941,16 @@ fn abrir_submenu(
         .clone();
     if novo {
         sub.set_position(gtk4::PositionType::Right);
-        sub.connect_closed(|p| p.unparent());
+        // Fechou, sai da lista e desgruda do botão: submenu
+        // velho acumulado na lista era fechado de novo a cada
+        // varredura, já sem pai na janela.
+        let widgets2 = widgets.clone();
+        sub.connect_closed(move |p| {
+            if let Ok(mut subs) = widgets2.menu_hover.subs.try_borrow_mut() {
+                subs.retain(|s| s != p);
+            }
+            p.unparent();
+        });
         ligar_hover_popover(widgets, &sub);
     }
     if sub.parent().is_none() {
@@ -1120,6 +1131,12 @@ pub(in super::super) fn montar_menus(app: &Compartilhado, widgets: &Tela) {
             .any(|sub| sub.is_visible());
     if aberto {
         return;
+    }
+    // Nenhum menu visível: submenu que sobrou na lista é de
+    // montagem velha, pendurado em botão que vai sumir na
+    // remontagem. Solta todos antes de trocar os botões.
+    for sub in widgets.menu_hover.subs.borrow_mut().drain(..) {
+        sub.unparent();
     }
     let (textos, lateral_oculta, classica) = {
         let a = app.borrow();
