@@ -808,15 +808,34 @@ fn hover_entrar(widgets: &Tela) {
     widgets.menu_hover.geracao.set(g);
 }
 
-fn fechar_subs(widgets: &Tela, exceto: Option<&gtk4::Popover>) {
+/// Fecha os submenus abertos, menos `exceto` e menos os
+/// ancestrais de `manter`. Ancestral é o popover que contém
+/// o botão do submenu/item: no hambúrguer, Exibir é submenu
+/// e Zoom é submenu dentro dele — fechar Exibir ao abrir
+/// Zoom soltava o botão da janela e o popup do Zoom caía
+/// em segfault (realize fora de toplevel). Fecha do mais
+/// fundo pro mais raso, pra nenhum pai sumir antes do filho.
+fn fechar_subs(widgets: &Tela, exceto: Option<&gtk4::Popover>, manter: Option<&gtk4::Widget>) {
     // Tira da lista antes de fechar: popdown dispara callback
     // que volta aqui — segurar o borrow era panic ao clicar
     // item de submenu (forma/zoom/tema).
     let subs: Vec<gtk4::Popover> = widgets.menu_hover.subs.borrow_mut().drain(..).collect();
-    for sub in subs {
-        if Some(&sub) == exceto {
-            widgets.menu_hover.subs.borrow_mut().push(sub);
-        } else if sub.is_visible() {
+    let ancestral = |sub: &gtk4::Popover| {
+        let mut atual = manter.and_then(|m| m.parent());
+        while let Some(widget) = atual {
+            if widget == *sub.upcast_ref::<gtk4::Widget>() {
+                return true;
+            }
+            atual = widget.parent();
+        }
+        false
+    };
+    let (ficam, fecham): (Vec<_>, Vec<_>) = subs
+        .into_iter()
+        .partition(|sub| Some(sub) == exceto || ancestral(sub));
+    widgets.menu_hover.subs.borrow_mut().extend(ficam);
+    for sub in fecham.into_iter().rev() {
+        if sub.is_visible() {
             sub.popdown();
         }
     }
@@ -829,16 +848,10 @@ fn fechar_topo(widgets: &Tela, exceto: Option<&gtk4::Popover>) {
     {
         popover.popdown();
     }
-    let mut filho = widgets.barra_classica.first_child();
-    while let Some(f) = filho {
-        if let Some(botao) = f.downcast_ref::<gtk4::MenuButton>()
-            && let Some(popover) = botao.popover()
-            && Some(&popover) != exceto
-            && popover.is_visible()
-        {
+    for popover in widgets.menu_hover.classicos.borrow().iter() {
+        if Some(popover) != exceto && popover.is_visible() {
             popover.popdown();
         }
-        filho = f.next_sibling();
     }
 }
 
@@ -848,17 +861,19 @@ fn hover_sair(widgets: &Tela) {
     let widgets2 = widgets.clone();
     gtk4::glib::timeout_add_local_once(std::time::Duration::from_millis(350), move || {
         if widgets2.menu_hover.geracao.get() == geracao {
+            fechar_subs(&widgets2, None, None);
             fechar_topo(&widgets2, None);
-            fechar_subs(&widgets2, None);
         }
     });
 }
 
 fn abrir_topo(widgets: &Tela, popover: &gtk4::Popover) {
     hover_entrar(widgets);
+    fechar_subs(widgets, None, None);
     fechar_topo(widgets, Some(popover));
-    fechar_subs(widgets, None);
-    if !popover.is_visible() {
+    // Popover sem janela por trás (menu remontado) não abre:
+    // popup assim é o realize fora de toplevel do segfault.
+    if !popover.is_visible() && popover.parent().is_some_and(|p| p.native().is_some()) {
         popover.popup();
     }
 }
@@ -872,7 +887,7 @@ fn ligar_hover_popover(widgets: &Tela, popover: &gtk4::Popover) {
     popover.add_controller(movimento);
 }
 
-fn ligar_hover_botao_topo(widgets: &Tela, botao: &gtk4::MenuButton, popover: &gtk4::Popover) {
+fn ligar_hover_botao_topo(widgets: &Tela, botao: &gtk4::Button, popover: &gtk4::Popover) {
     let movimento = gtk4::EventControllerMotion::new();
     let widgets2 = widgets.clone();
     let popover2 = popover.clone();
@@ -911,21 +926,32 @@ fn abrir_submenu(
     celula: &Rc<RefCell<Option<gtk4::Popover>>>,
 ) {
     hover_entrar(widgets);
+    // Botão fora da janela (menu pai já fechou/remontou):
+    // abrir submenu aqui é o segfault do realize fora de
+    // toplevel. Sem janela por trás, não abre nada.
+    if botao.native().is_none() {
+        return;
+    }
+    let novo = celula.borrow().is_none();
     let sub = celula
         .borrow_mut()
         .get_or_insert_with(|| popover_itens(app, widgets, itens.to_vec()))
         .clone();
-    if sub.parent().is_none() {
-        sub.set_parent(botao);
+    if novo {
         sub.set_position(gtk4::PositionType::Right);
         sub.connect_closed(|p| p.unparent());
         ligar_hover_popover(widgets, &sub);
     }
+    if sub.parent().is_none() {
+        sub.set_parent(botao);
+    }
     if !widgets.menu_hover.subs.borrow().contains(&sub) {
         widgets.menu_hover.subs.borrow_mut().push(sub.clone());
     }
-    fechar_subs(widgets, Some(&sub));
-    if !sub.is_visible() {
+    // Fecha os vizinhos, nunca o pai: Exibir/Inserir do
+    // hambúrguer são submenu e contêm Zoom/Tema/Forma.
+    fechar_subs(widgets, Some(&sub), Some(sub.upcast_ref::<gtk4::Widget>()));
+    if !sub.is_visible() && botao.native().is_some() {
         sub.popup();
     }
 }
@@ -936,8 +962,8 @@ fn abrir_submenu(
 /// não abre janela na cara.
 fn ligar_sobre(widgets: &Tela, botao: &gtk4::Button, classica: bool) {
     let ativar = |widgets: &Tela| {
+        fechar_subs(widgets, None, None);
         fechar_topo(widgets, None);
-        fechar_subs(widgets, None);
         let _ = gtk4::prelude::WidgetExt::activate_action(&widgets.janela, "win.sobre", None);
     };
     let widgets2 = widgets.clone();
@@ -946,10 +972,10 @@ fn ligar_sobre(widgets: &Tela, botao: &gtk4::Button, classica: bool) {
     let widgets2 = widgets.clone();
     movimento.connect_enter(move |_, _, _| {
         hover_entrar(&widgets2);
+        fechar_subs(&widgets2, None, None);
         if classica {
             fechar_topo(&widgets2, None);
         }
-        fechar_subs(&widgets2, None);
         let geracao = widgets2.menu_hover.geracao.get();
         let widgets3 = widgets2.clone();
         gtk4::glib::timeout_add_local_once(std::time::Duration::from_millis(400), move || {
@@ -1035,7 +1061,9 @@ fn popover_itens(
             movimento.connect_enter(move |_, _, _| {
                 if subitens.is_empty() {
                     hover_entrar(&widgets2);
-                    fechar_subs(&widgets2, None);
+                    // Fecha o submenu vizinho, nunca o menu
+                    // que contém este item.
+                    fechar_subs(&widgets2, None, Some(botao2.upcast_ref::<gtk4::Widget>()));
                 } else {
                     abrir_submenu(&app2, &widgets2, &botao2, &subitens, &celula2);
                 }
@@ -1050,7 +1078,7 @@ fn popover_itens(
                 abrir_submenu(&app2, &widgets2, botao, &item.subitens, &celula_sub);
                 return;
             }
-            fechar_subs(&widgets2, None);
+            fechar_subs(&widgets2, None, None);
             popover2.popdown();
             let (nome, alvo) = match item.acao.split_once("::") {
                 Some((nome, alvo)) => (nome, Some(alvo.to_variant())),
@@ -1079,22 +1107,11 @@ pub(in super::super) fn montar_menus(app: &Compartilhado, widgets: &Tela) {
         .map(|p| p.is_visible())
         .unwrap_or(false)
         || widgets
-            .barra_classica
-            .first_child()
-            .map(|_| {
-                let mut filho = widgets.barra_classica.first_child();
-                let mut algum = false;
-                while let Some(f) = filho {
-                    if let Some(botao) = f.downcast_ref::<gtk4::MenuButton>()
-                        && botao.popover().map(|p| p.is_visible()).unwrap_or(false)
-                    {
-                        algum = true;
-                    }
-                    filho = f.next_sibling();
-                }
-                algum
-            })
-            .unwrap_or(false)
+            .menu_hover
+            .classicos
+            .borrow()
+            .iter()
+            .any(|popover| popover.is_visible())
         || widgets
             .menu_hover
             .subs
@@ -1163,7 +1180,13 @@ pub(in super::super) fn montar_menus(app: &Compartilhado, widgets: &Tela) {
     ligar_hover_popover(widgets, &popover);
     widgets.menu.set_popover(Some(&popover));
     ligar_hover_hamburguer(widgets);
-    // Barra clássica: um botão nomeado por grupo.
+    // Barra clássica: um botão nomeado por grupo, botão
+    // comum sem setinha (MenuButton desenha seta feia).
+    // Solta os popovers antes dos botões sumirem, senão o
+    // GTK reclama de botão finalizando com filho dentro.
+    for popover in widgets.menu_hover.classicos.borrow_mut().drain(..) {
+        popover.unparent();
+    }
     while let Some(filho) = widgets.barra_classica.first_child() {
         widgets.barra_classica.remove(&filho);
     }
@@ -1176,14 +1199,28 @@ pub(in super::super) fn montar_menus(app: &Compartilhado, widgets: &Tela) {
             widgets.barra_classica.append(&botao);
             continue;
         }
-        let botao = gtk4::MenuButton::new();
-        botao.set_label(&rotulo);
-        botao.set_always_show_arrow(false);
+        let botao = gtk4::Button::with_label(&rotulo);
         botao.add_css_class("flat");
         let popover = popover_itens(app, widgets, itens);
         ligar_hover_popover(widgets, &popover);
-        botao.set_popover(Some(&popover));
+        popover.set_parent(&botao);
+        widgets
+            .menu_hover
+            .classicos
+            .borrow_mut()
+            .push(popover.clone());
         ligar_hover_botao_topo(widgets, &botao, &popover);
+        // Clique alterna, igual ao MenuButton de antes.
+        let widgets2 = widgets.clone();
+        let popover2 = popover.clone();
+        botao.connect_clicked(move |_| {
+            if popover2.is_visible() {
+                fechar_subs(&widgets2, None, None);
+                popover2.popdown();
+            } else {
+                abrir_topo(&widgets2, &popover2);
+            }
+        });
         widgets.barra_classica.append(&botao);
     }
     widgets.barra_classica.set_visible(classica);

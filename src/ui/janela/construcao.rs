@@ -172,6 +172,10 @@ pub fn construir(
     let proxima = icones::botao("chevron-right", textos.proxima_pagina);
     // Mostrar/ocultar a lateral (F9), com nome na dica.
     let botao_lateral = gtk4::ToggleButton::new();
+    // Sem fundo parado, igual ao hambúrguer: o estado ligado
+    // (painel visível) não pinta fundo, só hover/clique.
+    botao_lateral.add_css_class("flat");
+    botao_lateral.add_css_class("lateral-alternar");
     botao_lateral.set_child(Some(&icones::imagem("layout-sidebar", 18)));
     botao_lateral.set_tooltip_text(Some(textos.ocultar_lateral));
     let separador = || gtk4::Separator::new(gtk4::Orientation::Vertical);
@@ -396,6 +400,7 @@ pub fn construir(
             geracao: Cell::new(0),
             ligado: Cell::new(false),
             subs: RefCell::new(Vec::new()),
+            classicos: RefCell::new(Vec::new()),
         },
         botao_lateral: botao_lateral.clone(),
         camada,
@@ -673,7 +678,13 @@ pub(in super::super) fn instalar_css() {
            color: @window_fg_color; } \
          popover.menu button:active { background-color: alpha(@accent_bg_color, 0.45); } \
          menubar > item:hover { background-color: alpha(@accent_bg_color, 0.28); \
-           border-radius: 8px; }",
+           border-radius: 8px; } \
+         button.lateral-alternar, button.lateral-alternar:checked { \
+           background: transparent; box-shadow: none; } \
+         button.lateral-alternar:hover { \
+           background-color: alpha(@window_fg_color, 0.08); } \
+         button.lateral-alternar:active { \
+           background-color: alpha(@window_fg_color, 0.16); }",
     );
         if let Some(tela) = gtk4::gdk::Display::default() {
             gtk4::style_context_add_provider_for_display(

@@ -218,6 +218,9 @@ pub(super) struct MenuHover {
     pub(super) geracao: Cell<u64>,
     pub(super) ligado: Cell<bool>,
     pub(super) subs: RefCell<Vec<gtk4::Popover>>,
+    /// Popovers da barra clássica (botão comum, sem setinha
+    /// de MenuButton): guardados pra fechar/trocar no hover.
+    pub(super) classicos: RefCell<Vec<gtk4::Popover>>,
 }
 
 pub(super) struct Widgets {
