@@ -147,59 +147,54 @@ impl Barra {
             ],
         };
         self.atualizando.set(true);
-        while let Some(filho) = self.pilha.first_child() {
-            self.pilha.remove(&filho);
+        while let Some(filho) = self.faixa_abas.first_child() {
+            self.faixa_abas.remove(&filho);
+        }
+        while let Some(filho) = self.area_aba.first_child() {
+            self.area_aba.remove(&filho);
+        }
+        // Limpa todos antes de remontar: grupo compartilhado
+        // (Posição, em parágrafo e imagem) muda de conteúdo
+        // entre contextos e não pode entrar com pai antigo.
+        for conteudo in &self.conteudos_aba {
+            while let Some(filho) = conteudo.first_child() {
+                conteudo.remove(&filho);
+            }
         }
         let total = abas.len();
         for (i, (nome, grupos)) in abas.iter().enumerate() {
             let conteudo = &self.conteudos_aba[i];
-            while let Some(filho) = conteudo.first_child() {
-                conteudo.remove(&filho);
-            }
             for grupo in grupos {
                 conteudo.append(*grupo);
             }
-            let cartao = &self.cartoes[i];
-            while let Some(filho) = cartao.first_child() {
-                cartao.remove(&filho);
-            }
-            cartao.add_css_class("cartao-aba");
-            // Pilha limpa: todos os cartões com a mesma largura,
-            // alinhados nas duas bordas — o de trás espia só
-            // pela faixa do nome (cabeçalho clicável), sem
-            // deslocamento lateral nem cartão fantasma maior.
-            // Margem negativa pra sobrepor quebra a medida do
-            // GtkBox (warning "adjusted size" ao abrir).
-            cartao.set_margin_start(0);
-            cartao.set_margin_end(0);
-            cartao.set_margin_top(if i == 0 { 0 } else { 6 });
-            cartao.set_hexpand(true);
             let cabecalho = &self.cabecalhos[i];
             cabecalho.set_label(nome);
-            cabecalho.add_css_class("cartao-cabecalho");
-            cabecalho.set_halign(gtk4::Align::Fill);
-            cartao.append(cabecalho);
-            cartao.append(conteudo);
-            self.pilha.append(cartao);
+            cabecalho.set_tooltip_text(Some(nome));
+            if let Some(rotulo) = cabecalho.child().and_downcast::<gtk4::Label>() {
+                rotulo.set_ellipsize(gtk4::pango::EllipsizeMode::End);
+                rotulo.set_single_line_mode(true);
+            }
+            self.faixa_abas.append(cabecalho);
+            self.area_aba.append(conteudo);
         }
         let lembrada =
             self.abas_lembradas.get()[Self::indice_contexto(contexto)].min(total.saturating_sub(1));
-        self.trazer_cartao(lembrada);
+        self.trazer_aba(lembrada);
         self.atualizando.set(false);
     }
 
-    /// Traz o cartão pra frente da pilha: só ele mostra os
-    /// controles; os outros ficam como borda nomeada atrás.
-    pub(super) fn trazer_cartao(&self, frente: usize) {
+    /// Aba ativa destacada na faixa do topo; só o conteúdo
+    /// dela aparece embaixo.
+    pub(super) fn trazer_aba(&self, frente: usize) {
         self.aba_atual.set(frente);
-        for (i, cartao) in self.cartoes.iter().enumerate() {
-            if cartao.parent().is_none() {
+        for (i, cabecalho) in self.cabecalhos.iter().enumerate() {
+            if cabecalho.parent().is_none() {
                 continue;
             }
             if i == frente {
-                cartao.add_css_class("cartao-frente");
+                cabecalho.add_css_class("aba-ativa");
             } else {
-                cartao.remove_css_class("cartao-frente");
+                cabecalho.remove_css_class("aba-ativa");
             }
             self.conteudos_aba[i].set_visible(i == frente);
         }
@@ -208,14 +203,25 @@ impl Barra {
     /// Grupo Layout aberto (Documento, segunda aba): as linhas
     /// de margem aparecem na folha só aqui.
     /// Menu Página → Margens: lateral no contexto Documento,
-    /// cartão Layout na frente (margens em cm moram ali).
+    /// aba Layout ativa (margens em cm moram ali).
     pub fn mostrar_layout(&self, textos: &Textos) {
         let mut lembradas = self.abas_lembradas.get();
         lembradas[Self::indice_contexto(ContextoPainel::Nada)] = 1;
         self.abas_lembradas.set(lembradas);
         self.contexto_atual.set(Some(ContextoPainel::Nada));
         self.montar_abas(textos, ContextoPainel::Nada);
-        self.trazer_cartao(1);
+        self.trazer_aba(1);
+    }
+
+    /// Clique direito → Propriedades da imagem: lateral no
+    /// contexto Imagem, aba Propriedades ativa.
+    pub fn mostrar_propriedades(&self, textos: &Textos) {
+        let mut lembradas = self.abas_lembradas.get();
+        lembradas[Self::indice_contexto(ContextoPainel::Imagem)] = 3;
+        self.abas_lembradas.set(lembradas);
+        self.contexto_atual.set(Some(ContextoPainel::Imagem));
+        self.montar_abas(textos, ContextoPainel::Imagem);
+        self.trazer_aba(3);
     }
 
     pub fn layout_ativo(&self) -> bool {
@@ -434,20 +440,48 @@ impl Barra {
                 s_suav * 100.0,
             ];
             for (escala, valor) in self.ajustes.iter().zip(valores) {
-                escala.set_value(valor);
+                // Arrastando, quem manda é o dedo: set_value no
+                // meio do arrasto brigava com o GtkScale e o
+                // slider pulava de volta.
+                if !escala.has_focus() {
+                    escala.set_value(valor);
+                }
             }
             self.preto_branco.set_active(pb);
             self.botao_cortar.set_visible(!cortando);
             self.botao_confirmar_corte.set_visible(cortando);
             self.botao_cancelar_corte.set_visible(cortando);
-            self.propriedades.set_text(&format!(
-                "{}\n{}",
-                preencher(
+            // Propriedades de verdade: px (quando há pixel
+            // nosso), rotação, tamanho e posição em cm — os
+            // editáveis moram em Geometria/Posição, aqui é o
+            // resumo que o clique abre. Imagem original sem
+            // px conhecido não mostra "0 × 0".
+            let cm = |pt: f64| format!("{:.1}", pt * 2.54 / 72.0).replace('.', ",");
+            let mut linhas = Vec::new();
+            if px > 0 && py > 0 {
+                linhas.push(preencher(
                     textos.dimensoes_px,
-                    &[("largura", &px.to_string()), ("altura", &py.to_string()),],
-                ),
-                preencher(textos.rotacao_graus, &[("graus", &rotacao.to_string())],)
+                    &[("largura", &px.to_string()), ("altura", &py.to_string())],
+                ));
+            }
+            linhas.push(preencher(
+                textos.rotacao_graus,
+                &[("graus", &rotacao.to_string())],
             ));
+            if let Some(area) = extras.imagem_area {
+                linhas.push(format!(
+                    "{}: {} cm\n{}: {} cm\n{}: {} cm\n{}: {} cm",
+                    textos.largura_cm,
+                    cm(area.largura),
+                    textos.altura_cm,
+                    cm(area.altura),
+                    textos.posicao_x_cm,
+                    cm(area.x),
+                    textos.posicao_y_cm,
+                    cm(area.y),
+                ));
+            }
+            self.propriedades.set_text(&linhas.join("\n"));
         }
         for botao in &self.botoes_selecao {
             botao.set_visible(extras.selecao_area);

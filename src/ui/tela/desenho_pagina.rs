@@ -463,7 +463,12 @@ pub(in super::super) fn desenhar_pagina(
             area: imagem.area.deslocado(0.0, desloc_area),
             ..imagem.clone()
         };
-        if let Some(original) = imagem.cobrir_original {
+        // Só cobre o original se tem pixel pra desenhar por
+        // cima (ou apagou): cobertura sem desenho = imagem
+        // branca na tela.
+        if let Some(original) = imagem.cobrir_original
+            && (!imagem.rgba.is_empty() || imagem.apagada)
+        {
             // Cobre onde a imagem original está no fundo: já
             // deslocada junto com o resto pela prévia. Se ela
             // atravessa um corte, o fundo mostra um pedaço no
@@ -657,29 +662,40 @@ pub(in super::super) fn desenhar_pagina(
         contexto.set_dash(&[], 0.0);
     }
 
-    // Retângulo de seleção e itens destacados.
+    // Itens da seleção destacados; o retângulo só enquanto
+    // arrasta (desenhando ou movendo) — soltou, ele some e
+    // ficam só os itens demarcados.
     if let Some(sel) = &a.selecao_area
         && sel.pagina == pagina
     {
-        contexto.set_source_rgba(0.1, 0.45, 0.95, 0.10);
-        contexto.rectangle(
-            sel.retangulo.x,
-            sel.retangulo.y,
-            sel.retangulo.largura,
-            sel.retangulo.altura,
+        let arrastando_retangulo = matches!(
+            a.arrasto.as_ref().map(|x| x.tipo),
+            Some(
+                super::super::janela::TipoArrasto::SelecaoArea
+                    | super::super::janela::TipoArrasto::MoverSelecao
+            )
         );
-        let _ = contexto.fill();
-        contexto.set_source_rgba(0.1, 0.45, 0.95, 0.9);
-        contexto.set_line_width(1.4 / zoom.max(0.1));
-        contexto.set_dash(&[6.0 / zoom.max(0.1), 4.0 / zoom.max(0.1)], 0.0);
-        contexto.rectangle(
-            sel.retangulo.x,
-            sel.retangulo.y,
-            sel.retangulo.largura,
-            sel.retangulo.altura,
-        );
-        let _ = contexto.stroke();
-        contexto.set_dash(&[], 0.0);
+        if arrastando_retangulo {
+            contexto.set_source_rgba(0.1, 0.45, 0.95, 0.10);
+            contexto.rectangle(
+                sel.retangulo.x,
+                sel.retangulo.y,
+                sel.retangulo.largura,
+                sel.retangulo.altura,
+            );
+            let _ = contexto.fill();
+            contexto.set_source_rgba(0.1, 0.45, 0.95, 0.9);
+            contexto.set_line_width(1.4 / zoom.max(0.1));
+            contexto.set_dash(&[6.0 / zoom.max(0.1), 4.0 / zoom.max(0.1)], 0.0);
+            contexto.rectangle(
+                sel.retangulo.x,
+                sel.retangulo.y,
+                sel.retangulo.largura,
+                sel.retangulo.altura,
+            );
+            let _ = contexto.stroke();
+            contexto.set_dash(&[], 0.0);
+        }
         contexto.set_source_rgba(0.95, 0.55, 0.1, 0.85);
         contexto.set_line_width(1.2 / zoom.max(0.1));
         for &i in &sel.blocos {

@@ -639,4 +639,31 @@ pub(in super::super) fn ligar(app: &Compartilhado, widgets: &Tela, botoes: Botoe
         });
         widgets.janela.add_controller(teclas);
     }
+    // Corte ativo: Enter confirma e Esc cancela SEMPRE, mesmo
+    // com foco em botão/campo da lateral (que consumia o
+    // Enter antes de chegar na janela — funcionava só às
+    // vezes). Fase de captura, só essas duas teclas.
+    {
+        let app = app.clone();
+        let widgets2 = widgets.clone();
+        let teclas_corte = gtk4::EventControllerKey::new();
+        teclas_corte.set_propagation_phase(gtk4::PropagationPhase::Capture);
+        teclas_corte.connect_key_pressed(move |_, tecla, _, _| {
+            if app.borrow().cortando.is_none() {
+                return gtk4::glib::Propagation::Proceed;
+            }
+            match tecla {
+                gtk4::gdk::Key::Return | gtk4::gdk::Key::KP_Enter => {
+                    super::super::acoes::confirmar_corte(&app, &widgets2);
+                    gtk4::glib::Propagation::Stop
+                }
+                gtk4::gdk::Key::Escape => {
+                    super::super::acoes::cancelar_corte(&app, &widgets2);
+                    gtk4::glib::Propagation::Stop
+                }
+                _ => gtk4::glib::Propagation::Proceed,
+            }
+        });
+        widgets.janela.add_controller(teclas_corte);
+    }
 }

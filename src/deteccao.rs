@@ -712,7 +712,12 @@ pub fn blocos(pagina: usize, linhas: &[LinhaTexto]) -> Vec<Bloco> {
                             .unwrap_or(false);
                     !celula
                         && gap >= -2.0
-                        && gap < linha.tamanho * 0.9
+                        // Caixa do trecho é só a tinta (x-height):
+                        // entrelinha de 1,5 corpo vira vão de
+                        // ~0,75 corpo entre caixas. Título logo
+                        // acima do parágrafo tem vão maior que
+                        // isso e não pode grudar no bloco.
+                        && gap < linha.tamanho * 0.95
                         && alinhado
                         && (linha.tamanho - b.formato.tamanho).abs() < 1.5
                         && !separador_entre
@@ -725,9 +730,13 @@ pub fn blocos(pagina: usize, linhas: &[LinhaTexto]) -> Vec<Bloco> {
                 // ou a nova começa item numerado/marcador.
                 // Isso é Enter, não espaço — abrir pra editar
                 // mantém cada item na sua linha.
-                let margem_direita = largura_estimada - MARGEM_DIREITA;
+                // Curta em relação à largura do próprio bloco,
+                // não à margem da página: parágrafo que não
+                // enche a folha quebrava cada linha com Enter
+                // e a frase vinha picada ao clicar.
+                let direita_bloco = metas.get(indice).map(|m| m.2).unwrap_or(0.0);
                 let anterior_curta = ultima_linha
-                    .map(|l| l.area.direita() < margem_direita - l.tamanho * 2.0)
+                    .map(|l| l.area.direita() < direita_bloco - l.tamanho * 4.0)
                     .unwrap_or(false);
                 let novo_item = {
                     let t = linha.texto.trim_start();

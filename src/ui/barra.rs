@@ -110,8 +110,8 @@ pub type FontesSistema = std::rc::Rc<Vec<(String, bool)>>;
 pub struct Barra {
     pub caixa: gtk4::Box,
     titulo: gtk4::Label,
-    pilha: gtk4::Box,
-    cartoes: Vec<gtk4::Box>,
+    faixa_abas: gtk4::Box,
+    area_aba: gtk4::Box,
     cabecalhos: Vec<gtk4::Button>,
     aba_atual: std::cell::Cell<usize>,
     grupo_fonte: gtk4::Box,

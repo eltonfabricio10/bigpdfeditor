@@ -151,37 +151,18 @@ pub(in super::super) fn atualizar_arrasto(
         }
         super::super::janela::TipoArrasto::Imagem => {
             let nova = if redimensionando {
-                let (dir_x, dir_y) = alca;
-                let mut x = inicial.x;
-                let mut y = inicial.y;
-                let mut largura = inicial.largura;
-                let mut altura = inicial.altura;
-                if dir_x == 1 {
-                    largura = (inicial.largura + dx).max(16.0);
-                } else if dir_x == -1 {
-                    largura = (inicial.largura - dx).max(16.0);
-                    x = inicial.direita() - largura;
-                }
-                if dir_y == 1 {
-                    altura = (inicial.altura + dy).max(8.0);
-                } else if dir_y == -1 {
-                    altura = (inicial.altura - dy).max(8.0);
-                    y = inicial.baixo() - altura;
-                }
-                if a.manter_proporcao && a.cortando.is_none() && inicial.altura > 0.0 {
-                    let proporcao = inicial.largura / inicial.altura;
-                    if dir_x != 0 {
-                        altura = (largura / proporcao).max(8.0);
-                        if dir_y == -1 {
-                            y = inicial.baixo() - altura;
-                        }
-                    } else if dir_y != 0 {
-                        largura = (altura * proporcao).max(16.0);
-                    }
-                }
-                x = x.clamp(0.0, (largura_pag - largura).max(0.0));
-                y = y.clamp(0.0, (altura_pag - altura).max(0.0));
-                Retangulo::new(x, y, largura.min(largura_pag), altura.min(altura_pag))
+                let mut nova = super::redimensionar_area(
+                    inicial,
+                    alca,
+                    dx,
+                    dy,
+                    a.manter_proporcao && a.cortando.is_none(),
+                );
+                nova.x = nova.x.clamp(0.0, (largura_pag - nova.largura).max(0.0));
+                nova.y = nova.y.clamp(0.0, (altura_pag - nova.altura).max(0.0));
+                nova.largura = nova.largura.min(largura_pag);
+                nova.altura = nova.altura.min(altura_pag);
+                nova
             } else {
                 // Mover: pode atravessar pra página seguinte/
                 // anterior na rolagem contínua.
@@ -230,12 +211,32 @@ pub(in super::super) fn atualizar_arrasto(
                     );
                 }
                 if let Some(img) = area_img {
-                    nova.largura = nova.largura.min(img.largura);
-                    nova.altura = nova.altura.min(img.altura);
-                    nova.x = nova
-                        .x
-                        .clamp(img.x, (img.direita() - nova.largura).max(img.x));
-                    nova.y = nova.y.clamp(img.y, (img.baixo() - nova.altura).max(img.y));
+                    if redimensionando {
+                        // Cada borda só move ela mesma, presa
+                        // dentro da imagem: arrastar a de baixo
+                        // além da imagem para nela, sem puxar a
+                        // de cima junto (o clamp antigo encolhia
+                        // e reposicionava o retângulo inteiro).
+                        if alca.0 == 1 {
+                            nova.largura = nova.largura.min((img.direita() - nova.x).max(16.0));
+                        } else if alca.0 == -1 && nova.x < img.x {
+                            nova.largura = (nova.largura - (img.x - nova.x)).max(16.0);
+                            nova.x = img.x;
+                        }
+                        if alca.1 == 1 {
+                            nova.altura = nova.altura.min((img.baixo() - nova.y).max(8.0));
+                        } else if alca.1 == -1 && nova.y < img.y {
+                            nova.altura = (nova.altura - (img.y - nova.y)).max(8.0);
+                            nova.y = img.y;
+                        }
+                    } else {
+                        nova.largura = nova.largura.min(img.largura);
+                        nova.altura = nova.altura.min(img.altura);
+                        nova.x = nova
+                            .x
+                            .clamp(img.x, (img.direita() - nova.largura).max(img.x));
+                        nova.y = nova.y.clamp(img.y, (img.baixo() - nova.altura).max(img.y));
+                    }
                 }
                 a.cortando = Some(nova);
                 drop(a);
@@ -271,7 +272,7 @@ pub(in super::super) fn atualizar_arrasto(
                                 altura_px: 0,
                                 rgba: std::sync::Arc::from([] as [u8; 0]),
                                 original: Some(original.clone()),
-                                cobrir_original: Some(original.area),
+                                cobrir_original: None,
                                 substituir: false,
                                 apagada: false,
                                 rotacao: 0,
@@ -493,5 +494,53 @@ mod testes_clique {
             alvo_clique(None, Some(1), Some(2), None, Some(3)),
             AlvoClique::Caixinha(1)
         );
+        // Imagem em cima de tudo: só imagem, texto/campo embaixo
+        // não rouba (regra do Elton).
+        assert_eq!(
+            alvo_clique(Some(0), Some(1), Some(2), Some(4), Some(3)),
+            AlvoClique::ImagemColocada(0)
+        );
+        assert_eq!(
+            alvo_clique(None, Some(1), Some(2), Some(4), Some(3)),
+            AlvoClique::ImagemOriginal(4)
+        );
+    }
+
+    #[test]
+    pub(in super::super) fn alcas_obedecem_a_direcao() {
+        use bigpdfeditor::modelo::Retangulo;
+        let ini = Retangulo::new(100.0, 100.0, 200.0, 100.0);
+        // Canto inferior direito: cresce pra direita/baixo,
+        // canto oposto parado.
+        let n = super::super::redimensionar_area(ini, (1, 1), 40.0, 20.0, false);
+        assert_eq!(
+            (n.x, n.y, n.largura, n.altura),
+            (100.0, 100.0, 240.0, 120.0)
+        );
+        // Canto superior esquerdo: cresce pra esquerda/cima,
+        // direita/baixo parados.
+        let n = super::super::redimensionar_area(ini, (-1, -1), -40.0, -20.0, false);
+        assert_eq!(
+            (n.x, n.y, n.direita(), n.baixo()),
+            (60.0, 80.0, 300.0, 200.0)
+        );
+        // Lado direito: só largura; lado de cima: só altura.
+        let n = super::super::redimensionar_area(ini, (1, 0), 40.0, 99.0, false);
+        assert_eq!(
+            (n.x, n.y, n.largura, n.altura),
+            (100.0, 100.0, 240.0, 100.0)
+        );
+        let n = super::super::redimensionar_area(ini, (0, -1), 99.0, -20.0, false);
+        assert_eq!((n.x, n.y, n.largura, n.altura), (100.0, 80.0, 200.0, 120.0));
+        // Com proporção, lado esquerdo acompanha no centro
+        // vertical (não cresce só pra baixo).
+        let n = super::super::redimensionar_area(ini, (-1, 0), -40.0, 0.0, true);
+        assert_eq!((n.x, n.largura, n.altura), (60.0, 240.0, 120.0));
+        assert_eq!(n.y + n.altura / 2.0, 150.0);
+        // Cursor de seta dupla na direção de cada alça.
+        assert_eq!(super::super::cursor_alca(1, 1), Some("nwse-resize"));
+        assert_eq!(super::super::cursor_alca(1, -1), Some("nesw-resize"));
+        assert_eq!(super::super::cursor_alca(-1, 0), Some("ew-resize"));
+        assert_eq!(super::super::cursor_alca(0, 1), Some("ns-resize"));
     }
 }

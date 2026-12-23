@@ -24,20 +24,25 @@ impl Barra {
         // Abas de grupo dentro do contexto (Geometria, Cor...):
         // o contexto troca sozinho pelo clique, como sempre; a
         // aba organiza as opções daquele contexto.
-        // Pilha de cartões: o da frente mostra os controles,
-        // os de trás espiam como bordas nomeadas; clicou, traz
-        // pra frente (montar_abas monta os cartões).
-        let pilha = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
-        caixa.append(&pilha);
+        // Todas no topo, na horizontal, logo abaixo do título
+        // do contexto; a ativa destacada, conteúdo troca
+        // embaixo (montar_abas monta a faixa).
+        let faixa_abas = gtk4::Box::new(gtk4::Orientation::Horizontal, 2);
+        faixa_abas.add_css_class("faixa-abas");
+        caixa.append(&faixa_abas);
+        let area_aba = gtk4::Box::new(gtk4::Orientation::Vertical, 0);
+        caixa.append(&area_aba);
         let mut conteudos_aba = Vec::new();
-        let mut cartoes = Vec::new();
         let mut cabecalhos = Vec::new();
         for _ in 0..4 {
-            let conteudo = gtk4::Box::new(gtk4::Orientation::Vertical, 16);
-            conteudo.set_margin_top(10);
-            conteudos_aba.push(conteudo);
-            cartoes.push(gtk4::Box::new(gtk4::Orientation::Vertical, 0));
-            cabecalhos.push(gtk4::Button::new());
+            conteudos_aba.push(gtk4::Box::new(gtk4::Orientation::Vertical, 16));
+            let cabecalho = gtk4::Button::new();
+            cabecalho.add_css_class("aba-grupo");
+            // Quatro abas dividem a largura por igual; nome
+            // longo encurta com reticências na largura mínima
+            // (nome inteiro no tooltip, montar_abas).
+            cabecalho.set_hexpand(true);
+            cabecalhos.push(cabecalho);
         }
 
         pub(super) fn grupo() -> gtk4::Box {
@@ -381,8 +386,8 @@ impl Barra {
         let barra = Rc::new(Barra {
             caixa,
             titulo,
-            pilha,
-            cartoes,
+            faixa_abas,
+            area_aba,
             cabecalhos,
             aba_atual: std::cell::Cell::new(0),
             grupo_fonte,
@@ -459,6 +464,16 @@ impl Barra {
             atualizando: std::cell::Cell::new(false),
         });
 
+        // Campo em cm: digitar "5,5" ou "5.5" e Enter aplica
+        // na hora (sem isso o spin descartava o texto e
+        // parecia que cm não fazia nada).
+        fn ligar_spin_cm<F: Fn(f64) + 'static>(spin: &gtk4::SpinButton, ao_mudar: F) {
+            spin.connect_input(|spin| {
+                let texto = spin.text().replace(',', ".");
+                Some(texto.trim().parse::<f64>().map_err(|_| ()))
+            });
+            spin.connect_value_changed(move |spin| ao_mudar(spin.value()));
+        }
         // Ligações (ignoram mudanças feitas por `mostrar`).
         for (i, cabecalho) in barra.cabecalhos.iter().enumerate() {
             let barra2 = barra.clone();
@@ -467,7 +482,7 @@ impl Barra {
                 if barra2.atualizando.get() || barra2.aba_atual.get() == i {
                     return;
                 }
-                barra2.trazer_cartao(i);
+                barra2.trazer_aba(i);
                 if let Some(contexto) = barra2.contexto_atual.get() {
                     let mut lembradas = barra2.abas_lembradas.get();
                     lembradas[Barra::indice_contexto(contexto)] = i;
@@ -605,9 +620,9 @@ impl Barra {
         ] {
             let barra = barra.clone();
             let agir = ao_agir.clone();
-            spin.connect_value_changed(move |spin| {
+            ligar_spin_cm(&spin, move |valor| {
                 if !barra.atualizando.get() {
-                    agir(AcaoBarra::TamanhoImagemCm(largura, spin.value()));
+                    agir(AcaoBarra::TamanhoImagemCm(largura, valor));
                 }
             });
         }
@@ -641,9 +656,9 @@ impl Barra {
         ] {
             let barra2 = barra.clone();
             let agir = ao_agir.clone();
-            spin.connect_value_changed(move |spin| {
+            ligar_spin_cm(&spin, move |valor| {
                 if !barra2.atualizando.get() {
-                    agir(AcaoBarra::PosicaoImagemCm(x, spin.value()));
+                    agir(AcaoBarra::PosicaoImagemCm(x, valor));
                 }
             });
         }
@@ -691,9 +706,9 @@ impl Barra {
         for (i, spin) in barra.margens_cm.iter().enumerate() {
             let barra2 = barra.clone();
             let agir = ao_agir.clone();
-            spin.connect_value_changed(move |spin| {
+            ligar_spin_cm(spin, move |valor| {
                 if !barra2.atualizando.get() {
-                    agir(AcaoBarra::MargemCm(i as u8, spin.value()));
+                    agir(AcaoBarra::MargemCm(i as u8, valor));
                 }
             });
         }

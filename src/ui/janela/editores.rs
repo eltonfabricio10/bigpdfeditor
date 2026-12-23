@@ -560,21 +560,26 @@ pub(in super::super) fn focar_selecao(app: &Compartilhado, widgets: &Tela) {
             Selecao::Bloco(_) => Some(widgets.texto.upcast_ref::<gtk4::Widget>()),
             _ => None,
         };
+        // Editor mora na camada sobre a vista: coordenada dele
+        // ali já é coordenada da vista. Medir contra o conteúdo
+        // rolado (`fixo`) devolvia a posição no documento
+        // inteiro, e qualquer clique abaixo da primeira tela
+        // mandava a página pular pra baixo.
         if let Some(editor) = editor
-            && let Some((x, y)) = editor.translate_coordinates(&widgets.fixo, 0.0, 0.0)
+            && let Some((x, y)) = editor.translate_coordinates(&widgets.camada, 0.0, 0.0)
         {
             let (largura, altura) = (editor.width() as f64, editor.height() as f64);
             for (ajuste, posicao, tamanho) in [
                 (widgets.rolagem.hadjustment(), x, largura),
                 (widgets.rolagem.vadjustment(), y, altura),
             ] {
-                // posicao já é relativa à vista (camada fixa);
-                // comparar com value() fazia a página pular
-                // pra cima ao clicar com a folha rolada.
                 let pagina = ajuste.page_size();
-                if posicao < 0.0 {
+                // Editor já visível (nem que seja um pedaço):
+                // clicar nunca rola a página. Só rola quando
+                // está todo fora da vista (Tab pra outro campo).
+                if posicao + tamanho <= 0.0 {
                     ajuste.set_value((ajuste.value() + posicao - 40.0).max(ajuste.lower()));
-                } else if posicao + tamanho > pagina {
+                } else if posicao >= pagina {
                     ajuste.set_value(
                         (ajuste.value() + posicao + tamanho - pagina + 40.0)
                             .min((ajuste.upper() - pagina).max(ajuste.lower())),

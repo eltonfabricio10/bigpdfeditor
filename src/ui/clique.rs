@@ -38,10 +38,11 @@ enum AlvoClique {
 }
 
 /// Decisão pura do alvo, na prioridade da mesa única: imagem
-/// colocada (está por cima) > caixinha > campo > imagem
-/// original > parágrafo > nada. Campo ganha do texto no clique
-/// ambíguo porque preencher é o uso pesado; branco é `Nada`,
-/// nunca um campo novo.
+/// (colocada ou original, está por cima) > caixinha > campo >
+/// parágrafo > nada. Mexer com imagem em cima de texto/campo
+/// mexe só com a imagem — texto embaixo não rouba o clique.
+/// Campo ganha do texto no clique ambíguo porque preencher é
+/// o uso pesado; branco é `Nada`, nunca um campo novo.
 fn alvo_clique(
     imagem_colocada: Option<usize>,
     caixinha: Option<usize>,
@@ -51,12 +52,12 @@ fn alvo_clique(
 ) -> AlvoClique {
     if let Some(i) = imagem_colocada {
         AlvoClique::ImagemColocada(i)
+    } else if let Some(i) = imagem_original {
+        AlvoClique::ImagemOriginal(i)
     } else if let Some(i) = caixinha {
         AlvoClique::Caixinha(i)
     } else if let Some(i) = campo {
         AlvoClique::Campo(i)
-    } else if let Some(i) = imagem_original {
-        AlvoClique::ImagemOriginal(i)
     } else if let Some(i) = paragrafo {
         AlvoClique::Paragrafo(i)
     } else {
@@ -340,6 +341,51 @@ pub(super) fn clicar_folha(app: &Compartilhado, widgets: &Tela, x_tela: f64, y_t
 }
 
 /// Cursor de seta dupla da alça: canto diagonal, lado reto.
+/// Nova área ao arrastar uma alça: cada alça obedece a
+/// direção dela — canto diagonal, lado só no eixo dele
+/// (com proporção, o outro eixo acompanha ancorado no
+/// centro). Lado oposto fica parado. Pura e testável.
+pub(super) fn redimensionar_area(
+    inicial: Retangulo,
+    alca: (i8, i8),
+    dx: f64,
+    dy: f64,
+    manter_proporcao: bool,
+) -> Retangulo {
+    let (dir_x, dir_y) = alca;
+    let (mut x, mut y) = (inicial.x, inicial.y);
+    let (mut largura, mut altura) = (inicial.largura, inicial.altura);
+    if dir_x == 1 {
+        largura = (inicial.largura + dx).max(16.0);
+    } else if dir_x == -1 {
+        largura = (inicial.largura - dx).max(16.0);
+        x = inicial.direita() - largura;
+    }
+    if dir_y == 1 {
+        altura = (inicial.altura + dy).max(8.0);
+    } else if dir_y == -1 {
+        altura = (inicial.altura - dy).max(8.0);
+        y = inicial.baixo() - altura;
+    }
+    if manter_proporcao && inicial.altura > 0.0 {
+        let proporcao = inicial.largura / inicial.altura;
+        if dir_x != 0 {
+            altura = (largura / proporcao).max(8.0);
+            y = if dir_y == -1 {
+                inicial.baixo() - altura
+            } else if dir_y == 1 {
+                inicial.y
+            } else {
+                inicial.y + (inicial.altura - altura) / 2.0
+            };
+        } else if dir_y != 0 {
+            largura = (altura * proporcao).max(16.0);
+            x = inicial.x + (inicial.largura - largura) / 2.0;
+        }
+    }
+    Retangulo::new(x, y, largura, altura)
+}
+
 pub(super) fn cursor_alca(dir_x: i32, dir_y: i32) -> Option<&'static str> {
     match (dir_x, dir_y) {
         (-1, -1) | (1, 1) => Some("nwse-resize"),

@@ -340,7 +340,14 @@ pub(in super::super) fn atualizar(app: &Compartilhado, widgets: &Tela) {
 }
 
 pub(in super::super) fn parar_timer_borda(widgets: &Tela) {
-    if let Some(id) = widgets.timer_borda.borrow_mut().take() {
+    // Timer pode já ter terminado sozinho (Break) entre o
+    // soltar e o cancelar: remover fonte morta derrubava o
+    // programa inteiro ao arrastar a margem.
+    if let Some(id) = widgets.timer_borda.borrow_mut().take()
+        && gtk4::glib::MainContext::default()
+            .find_source_by_id(&id)
+            .is_some()
+    {
         id.remove();
     }
 }
@@ -358,6 +365,11 @@ pub(in super::super) fn verificar_borda_arrasto(app: &Compartilhado, widgets: &T
         let (inicio, ultimo, mexeu) = {
             let a = app.borrow();
             match &a.arrasto {
+                // Margem e pan não têm rolagem de borda: margem
+                // é linha da folha, rolar junto mudava a medida.
+                Some(arr) if matches!(arr.tipo, TipoArrasto::Margem(_) | TipoArrasto::Folha) => {
+                    return gtk4::glib::ControlFlow::Break;
+                }
                 Some(arr) => (arr.inicio, arr.ultimo, arr.mexeu),
                 None => return gtk4::glib::ControlFlow::Break,
             }
@@ -367,8 +379,12 @@ pub(in super::super) fn verificar_borda_arrasto(app: &Compartilhado, widgets: &T
         }
         let hadj = widgets2.rolagem.hadjustment();
         let vadj = widgets2.rolagem.vadjustment();
-        let visivel_x = inicio.0 + ultimo.0 - hadj.value();
-        let visivel_y = inicio.1 + ultimo.1 - vadj.value();
+        // inicio já é coordenada da área visível (gesto nela):
+        // subtrair a rolagem de novo jogava o cursor pra cima
+        // da tela em folha rolada e a página corria sozinha
+        // até o topo ao arrastar imagem/margem.
+        let visivel_x = inicio.0 + ultimo.0;
+        let visivel_y = inicio.1 + ultimo.1;
         let largura = hadj.page_size();
         let altura = vadj.page_size();
         let vx = super::super::clique::velocidade_rolagem(visivel_x)

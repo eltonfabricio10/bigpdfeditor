@@ -255,7 +255,13 @@ pub fn linhas_de_trechos(trechos: &[Trecho]) -> Vec<LinhaTexto> {
             let centro = trecho.area.y + trecho.area.altura / 2.0;
             let centro_aberta = area.y + area.altura / 2.0;
             (centro - centro_aberta).abs() <= tamanho.max(*tam) * 0.55
-                && trecho.area.x - direita <= tamanho.max(*tam) * 0.35
+                // Arquivo real guarda palavra a palavra e texto
+                // justificado abre vão de quase um corpo entre
+                // palavras: vão até ~1 corpo ainda é a mesma
+                // frase. Célula de tabela fica separada porque
+                // o vão entre colunas passa disso (Gabarito:
+                // 1,07 corpo no cabeçalho, muito mais nos dados).
+                && trecho.area.x - direita <= tamanho.max(*tam) * 0.95
                 && trecho.area.x >= area.x - 2.0
         });
         if junta {

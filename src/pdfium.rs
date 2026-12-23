@@ -8,10 +8,8 @@
 //! continua de pé.
 //!
 //! Coordenadas sempre em pontos, origem no canto superior
-//! esquerdo da página, igual ao [`crate::modelo`]. Limite
-//! conhecido: em página girada (rotação do PDF), a renderização
-//! sai certa, mas a área dos trechos/imagens/campos não é
-//! transformada pelo giro.
+//! esquerdo da página, igual ao [`crate::modelo`], já com o
+//! giro de exibição da página aplicado nas áreas.
 //!
 //! Editar é no lugar: troca o texto do objeto e regenera o
 //! conteúdo da página, preservando fonte, tamanho, cor e posição.
@@ -211,7 +209,7 @@ impl Documento {
         let _trava = ffi::travar();
         let simbolos = ffi::simbolos()?;
         let aberta = Pagina::abrir(simbolos, self.documento, pagina)?;
-        let altura_pagina = aberta.altura();
+        let altura_pagina = aberta.dimensoes_sem_giro().1;
         // SAFETY: página válida.
         let pagina_texto = unsafe { (simbolos.FPDFText_LoadPage)(aberta.pagina) };
         if pagina_texto.is_null() {
@@ -273,7 +271,7 @@ impl Documento {
                     },
                     tamanho: tamanho as f64,
                     cor,
-                    area: area_objeto(simbolos, objeto, altura_pagina),
+                    area: aberta.area_exibida(area_objeto(simbolos, objeto, altura_pagina)),
                 });
             }
             (simbolos.FPDFText_ClosePage)(pagina_texto);
@@ -286,7 +284,7 @@ impl Documento {
         let _trava = ffi::travar();
         let simbolos = ffi::simbolos()?;
         let aberta = Pagina::abrir(simbolos, self.documento, pagina)?;
-        let altura_pagina = aberta.altura();
+        let altura_pagina = aberta.dimensoes_sem_giro().1;
         let mut imagens = Vec::new();
         // SAFETY: página válida durante o laço.
         unsafe {
@@ -299,7 +297,7 @@ impl Documento {
                 imagens.push(AreaImagem {
                     pagina,
                     indice_objeto: indice as usize,
-                    area: area_objeto(simbolos, objeto, altura_pagina),
+                    area: aberta.area_exibida(area_objeto(simbolos, objeto, altura_pagina)),
                 });
             }
         }
@@ -311,7 +309,7 @@ impl Documento {
         let _trava = ffi::travar();
         let simbolos = ffi::simbolos()?;
         let aberta = Pagina::abrir(simbolos, self.documento, pagina)?;
-        let altura_pagina = aberta.altura();
+        let altura_pagina = aberta.dimensoes_sem_giro().1;
 
         // Ambiente de formulário com callbacks vazios: só lemos os
         // campos, não executamos ação nem JavaScript do documento.
@@ -364,13 +362,13 @@ impl Documento {
                         baixo: 0.0,
                     };
                     let area = if (simbolos.FPDFAnnot_GetRect)(anotacao, &mut retangulo) != 0 {
-                        area_do_pdf(
+                        aberta.area_exibida(area_do_pdf(
                             retangulo.esquerda,
                             retangulo.baixo,
                             retangulo.direita,
                             retangulo.topo,
                             altura_pagina,
-                        )
+                        ))
                     } else {
                         Retangulo::new(0.0, 0.0, 0.0, 0.0)
                     };

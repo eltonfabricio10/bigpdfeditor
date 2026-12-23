@@ -220,65 +220,10 @@ pub(in super::super) fn comecar_arrasto(
         a.arrasto = Some(arrasto);
         return;
     }
-    // Dentro do retângulo de seleção: arrastar move os itens.
-    if let Some(sel) = a.selecao_area.clone()
-        && sel.pagina == pagina
-        && sel.retangulo.contem(x, y)
-        && !sel.vazia()
-    {
-        let mut arrasto = arrasto_base(
-            super::super::janela::TipoArrasto::MoverSelecao,
-            sel.retangulo,
-            pagina,
-            inicio,
-        );
-        for &i in &sel.blocos {
-            if let Some(b) = a.estado.blocos.get(i) {
-                arrasto
-                    .mover_inicial
-                    .push((0, i, b.deslocamento.0, b.deslocamento.1));
-            }
-        }
-        for &i in &sel.campos {
-            if let Some(c) = a.estado.campos.get(i) {
-                arrasto
-                    .mover_inicial
-                    .push((1, i, c.deslocamento.0, c.deslocamento.1));
-            }
-        }
-        for &i in &sel.imagens {
-            if let Some(img) = a.estado.imagens.get(i) {
-                arrasto.mover_inicial.push((2, i, img.area.x, img.area.y));
-            }
-        }
-        a.arrasto = Some(arrasto);
-        return;
-    }
-    // Linha de margem (grupo Layout): só pega no traço dela.
-    if a.mostrar_margens {
-        let tamanho = a.tamanhos.get(pagina).copied().unwrap_or((595.0, 842.0));
-        if let Some(qual) =
-            margem_sob_cursor(a.estado.margens, tamanho, x, y, 5.0 / a.zoom.max(0.1))
-        {
-            let inicial = match qual {
-                0 => a.estado.margens.cima,
-                1 => a.estado.margens.baixo,
-                2 => a.estado.margens.esquerda,
-                _ => a.estado.margens.direita,
-            };
-            let mut arrasto = arrasto_base(
-                super::super::janela::TipoArrasto::Margem(qual),
-                Retangulo::new(0.0, 0.0, 0.0, 0.0),
-                pagina,
-                inicio,
-            );
-            arrasto.desloc_inicial = (inicial, 0.0);
-            a.margem_hover = Some(qual);
-            a.arrasto = Some(arrasto);
-            return;
-        }
-    }
-    // Imagem colocada/original sob o cursor vira a seleção.
+    // Imagem tem prioridade total no arrasto: em cima de
+    // texto/campo/margem/seleção, mexe só com a imagem.
+    // Sob o cursor vira a seleção; já selecionada, a área
+    // expandida pega as alças mesmo fora dela.
     let sob_cursor = a
         .estado
         .imagens
@@ -353,6 +298,64 @@ pub(in super::super) fn comecar_arrasto(
             );
             arrasto.redimensionando = dir_x != 0 || dir_y != 0;
             arrasto.alca = (dir_x, dir_y);
+            a.arrasto = Some(arrasto);
+            return;
+        }
+    }
+    // Dentro do retângulo de seleção: arrastar move os itens.
+    if let Some(sel) = a.selecao_area.clone()
+        && sel.pagina == pagina
+        && sel.retangulo.contem(x, y)
+        && !sel.vazia()
+    {
+        let mut arrasto = arrasto_base(
+            super::super::janela::TipoArrasto::MoverSelecao,
+            sel.retangulo,
+            pagina,
+            inicio,
+        );
+        for &i in &sel.blocos {
+            if let Some(b) = a.estado.blocos.get(i) {
+                arrasto
+                    .mover_inicial
+                    .push((0, i, b.deslocamento.0, b.deslocamento.1));
+            }
+        }
+        for &i in &sel.campos {
+            if let Some(c) = a.estado.campos.get(i) {
+                arrasto
+                    .mover_inicial
+                    .push((1, i, c.deslocamento.0, c.deslocamento.1));
+            }
+        }
+        for &i in &sel.imagens {
+            if let Some(img) = a.estado.imagens.get(i) {
+                arrasto.mover_inicial.push((2, i, img.area.x, img.area.y));
+            }
+        }
+        a.arrasto = Some(arrasto);
+        return;
+    }
+    // Linha de margem (grupo Layout): só pega no traço dela.
+    if a.mostrar_margens {
+        let tamanho = a.tamanhos.get(pagina).copied().unwrap_or((595.0, 842.0));
+        if let Some(qual) =
+            margem_sob_cursor(a.estado.margens, tamanho, x, y, 5.0 / a.zoom.max(0.1))
+        {
+            let inicial = match qual {
+                0 => a.estado.margens.cima,
+                1 => a.estado.margens.baixo,
+                2 => a.estado.margens.esquerda,
+                _ => a.estado.margens.direita,
+            };
+            let mut arrasto = arrasto_base(
+                super::super::janela::TipoArrasto::Margem(qual),
+                Retangulo::new(0.0, 0.0, 0.0, 0.0),
+                pagina,
+                inicio,
+            );
+            arrasto.desloc_inicial = (inicial, 0.0);
+            a.margem_hover = Some(qual);
             a.arrasto = Some(arrasto);
             return;
         }

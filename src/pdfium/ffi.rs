@@ -83,6 +83,7 @@ simbolos! {
     FPDF_ClosePage: unsafe extern "C" fn(Ponteiro),
     FPDF_GetPageWidth: unsafe extern "C" fn(Ponteiro) -> f64,
     FPDF_GetPageHeight: unsafe extern "C" fn(Ponteiro) -> f64,
+    FPDFPage_GetRotation: unsafe extern "C" fn(Ponteiro) -> c_int,
     FPDFText_LoadPage: unsafe extern "C" fn(Ponteiro) -> Ponteiro,
     FPDFText_ClosePage: unsafe extern "C" fn(Ponteiro),
     FPDFPage_CountObjects: unsafe extern "C" fn(Ponteiro) -> c_int,

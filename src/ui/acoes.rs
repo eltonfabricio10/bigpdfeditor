@@ -428,7 +428,9 @@ pub(super) fn apagar_imagem(app: &Compartilhado, widgets: &Tela) {
 // ---------------------------------------------------------------------
 
 /// Índice da imagem selecionada no estado, materializando a
-/// original pelo objeto (sem recorte raster) quando preciso.
+/// original com recorte raster da página quando preciso:
+/// sem pixel, a cobertura branca do original deixava a
+/// imagem branca ao mexer (tamanho/posição/ajuste em cm).
 /// Quem chama já registrou no histórico.
 fn imagem_selecionada(a: &mut super::janela::App) -> Option<usize> {
     match a.selecao {
@@ -449,18 +451,25 @@ fn imagem_selecionada(a: &mut super::janela::App) -> Option<usize> {
                 return Some(pos);
             }
             let area = original.area;
+            let recorte = super::clique::recortar_imagem_original(a, original.pagina, area, area);
+            let (largura_px, altura_px, rgba) = match &recorte {
+                Some(img) => (img.largura_px, img.altura_px, img.rgba.clone()),
+                None => (0, 0, std::sync::Arc::from([] as [u8; 0])),
+            };
             a.estado.imagens.push(Imagem {
                 pagina: original.pagina,
                 area,
-                largura_px: 0,
-                altura_px: 0,
-                rgba: std::sync::Arc::from([] as [u8; 0]),
+                largura_px,
+                altura_px,
+                rgba,
                 original: if original.recurso.is_empty() {
                     None
                 } else {
                     Some(original)
                 },
-                cobrir_original: Some(area),
+                // Sem pixel não cobre: cobrir de branco sem
+                // desenhar por cima apagava a imagem da tela.
+                cobrir_original: recorte.map(|_| area),
                 substituir: false,
                 apagada: false,
                 rotacao: 0,

@@ -80,6 +80,35 @@ impl Pagina {
         // SAFETY: página válida.
         unsafe { (self.simbolos.FPDF_GetPageHeight)(self.pagina) }
     }
+
+    /// Giro de exibição da página em graus horários (0/90/180/
+    /// 270). Largura/altura do PDFium já vêm giradas, mas a
+    /// área dos objetos vem sem giro: sem transformar, página
+    /// girada nasce com área fora da folha (y negativo) e
+    /// clicar não acerta nada — arquivo que "não funciona".
+    pub(super) fn rotacao_graus(&self) -> i64 {
+        // SAFETY: página válida. Retorno é 0..3 (quartos de volta).
+        let quartos = unsafe { (self.simbolos.FPDFPage_GetRotation)(self.pagina) };
+        i64::from(quartos.rem_euclid(4)) * 90
+    }
+
+    /// (largura, altura) sem o giro de exibição.
+    pub(super) fn dimensoes_sem_giro(&self) -> (f64, f64) {
+        // SAFETY: página válida.
+        let largura = unsafe { (self.simbolos.FPDF_GetPageWidth)(self.pagina) };
+        let altura = self.altura();
+        if matches!(self.rotacao_graus(), 90 | 270) {
+            (altura, largura)
+        } else {
+            (largura, altura)
+        }
+    }
+
+    /// Área de objeto (sem giro) na folha como exibida.
+    pub(super) fn area_exibida(&self, area: Retangulo) -> Retangulo {
+        let (largura, altura) = self.dimensoes_sem_giro();
+        crate::modelo::girar_retangulo(area, largura, altura, self.rotacao_graus())
+    }
 }
 
 impl Drop for Pagina {

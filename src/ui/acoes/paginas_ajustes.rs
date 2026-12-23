@@ -259,7 +259,9 @@ pub(in super::super) fn ajustar_imagem(app: &Compartilhado, widgets: &Tela, tipo
         3 => imagem.transparencia = valor.clamp(0.0, 1.0),
         4 => imagem.sombra = valor.clamp(0.0, 1.0),
         5 => imagem.sombra_distancia = valor.clamp(0.0, 40.0),
-        6 => imagem.sombra_direcao = valor.rem_euclid(360.0),
+        // 360 fica 360: rem_euclid jogava pro 0 e o slider
+        // voltava pro início ao arrastar até o fim.
+        6 => imagem.sombra_direcao = valor.clamp(0.0, 360.0),
         _ => imagem.sombra_suavidade = valor.clamp(0.0, 1.0),
     }
     drop(a);

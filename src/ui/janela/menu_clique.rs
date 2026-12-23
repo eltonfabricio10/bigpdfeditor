@@ -460,9 +460,17 @@ pub(in super::super) fn mostrar_menu_clique(app: &Compartilhado, widgets: &Tela,
                 apagar_imagem,
             ));
             itens.push(item(textos.propriedades, None, true, |app, widgets| {
+                // Abre de verdade: lateral visível, cartão
+                // Propriedades na frente (antes só trocava o
+                // texto de status e parecia morto).
+                {
+                    let mut a = app.borrow_mut();
+                    a.config.painel_oculto = false;
+                    let _ = a.config.salvar();
+                }
+                let textos = app.borrow().textos();
+                widgets.barra.mostrar_propriedades(textos);
                 atualizar(app, widgets);
-                let rotulo = app.borrow().textos().propriedades;
-                status(widgets, rotulo);
             }));
             for (rotulo, tipo) in [
                 (textos.centro_horizontal, 0u8),

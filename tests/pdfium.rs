@@ -308,3 +308,113 @@ fn arquivo_inexistente_erro_claro() {
         .expect("abrir inexistente tem que falhar");
     assert!(erro.contains("Não consegui"), "erro: {erro}");
 }
+
+/// Arquivo real guarda palavra a palavra com vão de texto
+/// justificado: a frase tem que voltar inteira numa linha e
+/// num bloco só, sem Enter picando cada linha do parágrafo.
+#[test]
+fn frase_palavra_a_palavra_volta_inteira() {
+    use bigpdfeditor::modelo::Retangulo;
+    use bigpdfeditor::pdfium::{CorRgba, FonteTrecho, Trecho};
+    let trecho = |texto: &str, x: f64, y: f64, largura: f64| Trecho {
+        pagina: 0,
+        indice_objeto: 0,
+        texto: texto.to_string(),
+        fonte: FonteTrecho {
+            nome: "Helvetica".into(),
+            nome_completo: "Helvetica".into(),
+            familia: "Helvetica".into(),
+            embutida: false,
+            peso: 400,
+        },
+        tamanho: 12.0,
+        cor: CorRgba {
+            r: 0,
+            g: 0,
+            b: 0,
+            a: 255,
+        },
+        area: Retangulo::new(x, y, largura, 9.0),
+    };
+    // Vãos de 9pt (0,75 corpo) entre palavras, entrelinha 18pt.
+    let trechos = vec![
+        trecho("Declaro", 57.0, 100.0, 45.0),
+        trecho("que", 111.0, 100.0, 22.0),
+        trecho("as", 142.0, 100.0, 13.0),
+        trecho("informações", 164.0, 100.0, 70.0),
+        trecho("são", 243.0, 100.0, 20.0),
+        trecho("verdadeiras", 272.0, 100.0, 68.0),
+        trecho("e", 349.0, 100.0, 7.0),
+        trecho("autorizo", 57.0, 118.0, 50.0),
+        trecho("o", 116.0, 118.0, 8.0),
+        trecho("contato.", 133.0, 118.0, 48.0),
+    ];
+    let linhas = pdfium::linhas_de_trechos(&trechos);
+    assert_eq!(linhas.len(), 2, "linhas: {linhas:?}");
+    assert_eq!(
+        linhas[0].texto,
+        "Declaro que as informações são verdadeiras e"
+    );
+    let blocos = bigpdfeditor::deteccao::blocos(0, &linhas);
+    assert_eq!(blocos.len(), 1, "blocos: {blocos:?}");
+    assert_eq!(
+        blocos[0].texto,
+        "Declaro que as informações são verdadeiras e autorizo o contato."
+    );
+}
+
+/// Página girada (/Rotate 90): área do trecho tem que cair
+/// dentro da folha exibida, senão clicar não acerta nada.
+#[test]
+fn pagina_girada_area_dentro_da_folha() {
+    if !biblioteca_ou_pula() {
+        return;
+    }
+    let pasta = pasta_temporaria("girado");
+    let caminho = pasta.join("girado.pdf");
+    let stream = b"BT /F1 24 Tf 72 720 Td (Frase de teste) Tj ET";
+    let objetos: Vec<Vec<u8>> = vec![
+        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Rotate 90 \
+          /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>"
+            .to_vec(),
+        format!(
+            "<< /Length {} >>\nstream\n{}\nendstream",
+            stream.len(),
+            String::from_utf8_lossy(stream)
+        )
+        .into_bytes(),
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_vec(),
+    ];
+    let mut pdf = b"%PDF-1.4\n".to_vec();
+    let mut deslocamentos = Vec::new();
+    for (i, objeto) in objetos.iter().enumerate() {
+        deslocamentos.push(pdf.len());
+        pdf.extend(format!("{} 0 obj\n", i + 1).bytes());
+        pdf.extend(objeto);
+        pdf.extend(b"\nendobj\n");
+    }
+    let xref = pdf.len();
+    pdf.extend(format!("xref\n0 {}\n0000000000 65535 f \n", objetos.len() + 1).bytes());
+    for d in &deslocamentos {
+        pdf.extend(format!("{d:010} 00000 n \n").bytes());
+    }
+    pdf.extend(
+        format!(
+            "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF",
+            objetos.len() + 1
+        )
+        .bytes(),
+    );
+    std::fs::write(&caminho, pdf).unwrap();
+    let doc = Documento::abrir(&caminho, None).unwrap();
+    assert_eq!(doc.tamanho_pagina(0).unwrap(), (842.0, 595.0));
+    let trechos = doc.trechos(0).unwrap();
+    assert_eq!(trechos.len(), 1);
+    let area = trechos[0].area;
+    assert!(
+        area.x >= 0.0 && area.y >= 0.0 && area.direita() <= 842.0 && area.baixo() <= 595.0,
+        "área fora da folha exibida: {area:?}"
+    );
+}

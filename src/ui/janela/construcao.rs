@@ -605,17 +605,17 @@ pub(in super::super) fn instalar_css() {
          .painel-lateral box, .painel-lateral grid, .painel-lateral notebook, \
          .painel-lateral stack, .painel-lateral scrolledwindow, \
          .painel-lateral viewport, .painel-lateral paned { background: transparent; } \
-         .painel-lateral .cartao-aba { background-color: @card_bg_color; color: @card_fg_color; \
-           border: 1px solid alpha(@window_fg_color, 0.14); border-radius: 12px; \
-           padding: 6px 12px 12px 12px; box-shadow: 0 2px 6px alpha(black, 0.14); } \
-         .painel-lateral .cartao-frente { background-color: @window_bg_color; \
-           box-shadow: 0 4px 14px alpha(black, 0.20); } \
-         .painel-lateral .cartao-aba:not(.cartao-frente) { padding: 2px 12px; \
-           background-color: alpha(@window_fg_color, 0.05); } \
+         .painel-lateral .faixa-abas { background-color: alpha(@window_fg_color, 0.06); \
+           border-radius: 10px; padding: 3px; } \
+         .painel-lateral .faixa-abas button.aba-grupo { background: transparent; \
+           box-shadow: none; border: none; border-radius: 8px; padding: 6px 4px; \
+           min-height: 24px; font-size: 0.92em; color: alpha(@window_fg_color, 0.62); } \
+         .painel-lateral .faixa-abas button.aba-grupo:hover { \
+           background-color: alpha(@window_fg_color, 0.07); } \
+         .painel-lateral .faixa-abas button.aba-grupo.aba-ativa { \
+           background-color: @window_bg_color; color: @window_fg_color; \
+           font-weight: bold; box-shadow: 0 1px 4px alpha(black, 0.18); } \
          .painel-lateral .botao-acao { padding: 8px 12px; } \
-         .painel-lateral .cartao-cabecalho { background: transparent; box-shadow: none; \
-           font-weight: bold; padding: 8px 4px; min-height: 24px; } \
-         .painel-lateral .cartao-cabecalho:hover { background-color: alpha(@window_fg_color, 0.07); } \
          paned > separator { min-width: 6px; background-color: alpha(@window_fg_color, 0.18); } \
          scrollbar.vertical { min-width: 14px; } \
          scrollbar.vertical slider { min-width: 10px; } \
