@@ -54,6 +54,10 @@ msgstr "Уменьшить масштаб"
 msgid "Zoom in"
 msgstr "Увеличить масштаб"
 
+#. campo: restaurar_zoom
+msgid "Restore zoom"
+msgstr "Сбросить масштаб"
+
 #. campo: zoom
 msgid "Zoom"
 msgstr "Масштаб"
@@ -867,6 +871,14 @@ msgstr "Удалить текстовое поле"
 
 msgid "Insert text box"
 msgstr "Вставить текстовое поле"
+
+#. campo: clique_folha_caixa_texto
+msgid "Click on the page to place the text box. Esc cancels."
+msgstr "Щёлкните по странице, чтобы разместить текстовое поле. Esc — отмена."
+
+#. campo: clique_folha_forma
+msgid "Click on the page to place the shape. Esc cancels."
+msgstr "Щёлкните по странице, чтобы разместить фигуру. Esc — отмена."
 
 msgid "Insert shape"
 msgstr "Вставить фигуру"

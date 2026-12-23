@@ -306,6 +306,38 @@ impl Bloco {
         }
     }
 
+    /// Caixa de texto nova no ponto clicado: o clique é o
+    /// começo do texto (canto superior esquerdo), presa
+    /// dentro da página pra não nascer cortada na borda.
+    pub fn caixa_texto_no_ponto(
+        pagina: usize,
+        ponto: (f64, f64),
+        tamanho_pagina: (f64, f64),
+        formato: Formatacao,
+    ) -> Self {
+        let largura = 220.0_f64.min(tamanho_pagina.0.max(20.0));
+        let altura = formato.altura_linha();
+        Self {
+            pagina,
+            area: Retangulo::new(
+                ponto.0.clamp(0.0, (tamanho_pagina.0 - largura).max(0.0)),
+                ponto.1.clamp(0.0, (tamanho_pagina.1 - altura).max(0.0)),
+                largura,
+                altura,
+            ),
+            texto_original: String::new(),
+            texto: String::new(),
+            formato_original: formato.clone(),
+            formato,
+            fonte_original: None,
+            fonte_recurso: None,
+            trechos: Vec::new(),
+            trechos_originais: Vec::new(),
+            deslocamento: (0.0, 0.0),
+            largura_extra: 0.0,
+        }
+    }
+
     pub fn foi_editado(&self) -> bool {
         self.texto != self.texto_original
             || self.formato != self.formato_original

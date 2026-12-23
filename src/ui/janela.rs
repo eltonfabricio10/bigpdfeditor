@@ -101,6 +101,14 @@ pub(super) struct App {
     pub(super) manter_proporcao: bool,
     /// Modo recortar imagem: área do corte em pontos da página.
     pub(super) cortando: Option<Retangulo>,
+    /// Inserir caixa de texto armado: cursor de texto na
+    /// folha, próximo clique cria a caixa onde clicou.
+    /// Esc cancela; não nasce no centro.
+    pub(super) inserindo_caixa_texto: bool,
+    /// Inserir forma armado: cursor de mira na folha,
+    /// próximo clique coloca a forma onde clicou.
+    /// Esc cancela; não nasce no centro.
+    pub(super) inserindo_forma: Option<TipoForma>,
     /// Guia de encaixe ao arrastar: (página, x, y) em pt.
     pub(super) guia: Option<(usize, Option<f64>, Option<f64>)>,
     /// Demarcação só no hover: (tipo, índice) sob o mouse.
@@ -251,7 +259,9 @@ pub(super) struct Widgets {
     pub(super) anterior: gtk4::Button,
     pub(super) proxima: gtk4::Button,
     pub(super) zoom_menos: gtk4::Button,
-    pub(super) rotulo_zoom: gtk4::Label,
+    /// Percentual entre as lupas: dropdown de zooms, o
+    /// texto é sempre o zoom atual de verdade.
+    pub(super) rotulo_zoom: gtk4::MenuButton,
     pub(super) zoom_mais: gtk4::Button,
     pub(super) menu: gtk4::MenuButton,
     /// Barra de menu clássica (alternativa ao botão menu).

@@ -186,11 +186,45 @@ pub struct LinhaQuebrada {
 /// Parágrafo de verdade quebra na largura atual (alças).
 pub fn largura_bloco(bloco: &Bloco) -> f64 {
     let atual = bloco.largura_atual();
+    // A quebra usa 98% da largura (margem de segurança):
+    // folga tem que vencer esses 2%, senão frase longa
+    // joga a última palavra pra baixo ao clicar/mover.
+    let folga = |conteudo: f64| conteudo / 0.98 + 2.0;
     if !bloco.texto.contains('\n') && bloco.area.altura <= bloco.formato.tamanho * 1.8 {
-        atual.max(largura_texto(&bloco.texto, &bloco.formato) + 2.0)
-    } else {
-        atual
+        // Linha única acompanha o conteúdo: mover não
+        // requebra nem corta; só alça estreitando muda.
+        return atual.max(folga(largura_texto(&bloco.texto, &bloco.formato)));
     }
+    if bloco.largura_extra == 0.0
+        && bloco.texto == bloco.texto_original
+        && bloco.formato == bloco.formato_original
+    {
+        // Parágrafo inalterado (clicar pra editar, arrastar
+        // pra mover): as linhas são as do documento, não
+        // requebra na fonte da tela. Só digitar ou alça de
+        // largura muda a quebra.
+        // Texto sem \n: as linhas originais vêm da altura
+        // da área. Alarga só o bastante pra quebra na fonte
+        // da tela dar o mesmo número de linhas (nunca vira
+        // linha única estourando a folha).
+        let linhas_originais = (bloco.area.altura / bloco.formato.altura_linha_simples())
+            .round()
+            .max(1.0) as usize;
+        if quebrar_paragrafo(&bloco.texto, atual, &bloco.formato).len() <= linhas_originais {
+            return atual;
+        }
+        let (mut baixa, mut alta) = (atual, atual * 1.6 + 10.0);
+        for _ in 0..40 {
+            let meio = (baixa + alta) / 2.0;
+            if quebrar_paragrafo(&bloco.texto, meio, &bloco.formato).len() <= linhas_originais {
+                alta = meio;
+            } else {
+                baixa = meio;
+            }
+        }
+        return alta + 2.0;
+    }
+    atual
 }
 
 /// Largura mínima da seleção de mover/esticar: nunca menor

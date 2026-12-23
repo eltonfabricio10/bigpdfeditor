@@ -54,6 +54,10 @@ msgstr "Alejar"
 msgid "Zoom in"
 msgstr "Acercar"
 
+#. campo: restaurar_zoom
+msgid "Restore zoom"
+msgstr "Restaurar zoom"
+
 #. campo: zoom
 msgid "Zoom"
 msgstr "Zoom"
@@ -867,6 +871,14 @@ msgstr "Eliminar cuadro de texto"
 
 msgid "Insert text box"
 msgstr "Insertar cuadro de texto"
+
+#. campo: clique_folha_caixa_texto
+msgid "Click on the page to place the text box. Esc cancels."
+msgstr "Haz clic en la página para colocar el cuadro de texto. Esc cancela."
+
+#. campo: clique_folha_forma
+msgid "Click on the page to place the shape. Esc cancels."
+msgstr "Haz clic en la página para colocar la forma. Esc cancela."
 
 msgid "Insert shape"
 msgstr "Insertar forma"

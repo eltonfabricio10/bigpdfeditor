@@ -54,6 +54,10 @@ msgstr "Zoom arrière"
 msgid "Zoom in"
 msgstr "Zoom avant"
 
+#. campo: restaurar_zoom
+msgid "Restore zoom"
+msgstr "Restaurer le zoom"
+
 #. campo: zoom
 msgid "Zoom"
 msgstr "Zoom"
@@ -867,6 +871,14 @@ msgstr "Supprimer la zone de texte"
 
 msgid "Insert text box"
 msgstr "Insérer une zone de texte"
+
+#. campo: clique_folha_caixa_texto
+msgid "Click on the page to place the text box. Esc cancels."
+msgstr "Cliquez sur la page pour placer la zone de texte. Échap annule."
+
+#. campo: clique_folha_forma
+msgid "Click on the page to place the shape. Esc cancels."
+msgstr "Cliquez sur la page pour placer la forme. Échap annule."
 
 msgid "Insert shape"
 msgstr "Insérer une forme"

@@ -285,7 +285,7 @@ pub(in super::super) fn atualizar(app: &Compartilhado, widgets: &Tela) {
         widgets.entrada_pagina.set_text(&(pagina + 1).to_string());
     }
     widgets.rotulo_pagina.set_text(&rotulo);
-    widgets.rotulo_zoom.set_text(&rotulo_zoom);
+    widgets.rotulo_zoom.set_label(&rotulo_zoom);
     widgets.vazio.set_visible(!tem_doc);
     widgets.desfazer.set_sensitive(pode_desfazer);
     widgets.refazer.set_sensitive(pode_refazer);

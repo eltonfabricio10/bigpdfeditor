@@ -447,7 +447,7 @@ pub(in super::super) fn desenhar_pagina(
             contexto.set_dash(&[4.0, 3.0], 0.0);
             let desloc = deslocamentos.get(&i).copied().unwrap_or(0.0);
             let mut altura_bloco = if bloco.foi_editado() {
-                reflow::altura(&bloco.texto, bloco.largura_atual(), &bloco.formato)
+                reflow::altura(&bloco.texto, reflow::largura_bloco(bloco), &bloco.formato)
             } else {
                 bloco.area.altura
             };
@@ -460,7 +460,7 @@ pub(in super::super) fn desenhar_pagina(
             contexto.rectangle(
                 bloco.area.x + bloco.deslocamento.0 - 2.0,
                 bloco.area.y + bloco.deslocamento.1 + desloc - 2.0,
-                bloco.largura_atual() + 4.0,
+                reflow::largura_bloco(bloco) + 4.0,
                 altura_bloco + 4.0,
             );
             let _ = contexto.stroke();
@@ -472,7 +472,7 @@ pub(in super::super) fn desenhar_pagina(
                 let raio = 5.0 / zoom.max(0.1);
                 for cx in [
                     bloco.area.x + bloco.deslocamento.0 - 2.0,
-                    bloco.area.x + bloco.deslocamento.0 + bloco.largura_atual() + 2.0,
+                    bloco.area.x + bloco.deslocamento.0 + reflow::largura_bloco(bloco) + 2.0,
                 ] {
                     contexto.set_source_rgb(1.0, 1.0, 1.0);
                     contexto.arc(cx, meio_y, raio, 0.0, std::f64::consts::TAU);
@@ -505,6 +505,31 @@ pub(in super::super) fn desenhar_pagina(
             let _ = contexto.stroke();
             if selecionada {
                 desenhar_alcas(contexto, area, a.zoom);
+            }
+        }
+    }
+
+    // Linha do documento mexida/apagada: cobre só as faixas
+    // dos segmentos originais no fundo (cobrir a caixa
+    // inteira apagaria o texto dentro de uma moldura).
+    for forma in a
+        .estado
+        .formas
+        .iter()
+        .filter(|f| f.pagina == pagina && f.original_mexida())
+    {
+        if let Some(original) = &forma.original {
+            contexto.set_source_rgb(fundo.0, fundo.1, fundo.2);
+            for &(x1, y1, x2, y2) in &original.segmentos {
+                let faixa = Retangulo::new(
+                    x1.min(x2) - 2.0,
+                    y1.min(y2) - 2.0,
+                    (x2 - x1).abs() + 4.0,
+                    (y2 - y1).abs() + 4.0,
+                )
+                .deslocado(0.0, desloc_em(y1.min(y2)));
+                contexto.rectangle(faixa.x, faixa.y, faixa.largura, faixa.altura);
+                let _ = contexto.fill();
             }
         }
     }
@@ -746,31 +771,6 @@ pub(in super::super) fn desenhar_pagina(
                 contexto.rectangle(corte.x, corte.y, corte.largura, corte.altura);
                 let _ = contexto.stroke();
                 desenhar_alcas(contexto, corte, a.zoom);
-            }
-        }
-    }
-
-    // Linha do documento mexida/apagada: cobre só as faixas
-    // dos segmentos originais no fundo (cobrir a caixa
-    // inteira apagaria o texto dentro de uma moldura).
-    for forma in a
-        .estado
-        .formas
-        .iter()
-        .filter(|f| f.pagina == pagina && f.original_mexida())
-    {
-        if let Some(original) = &forma.original {
-            contexto.set_source_rgb(fundo.0, fundo.1, fundo.2);
-            for &(x1, y1, x2, y2) in &original.segmentos {
-                let faixa = Retangulo::new(
-                    x1.min(x2) - 2.0,
-                    y1.min(y2) - 2.0,
-                    (x2 - x1).abs() + 4.0,
-                    (y2 - y1).abs() + 4.0,
-                )
-                .deslocado(0.0, desloc_em(y1.min(y2)));
-                contexto.rectangle(faixa.x, faixa.y, faixa.largura, faixa.altura);
-                let _ = contexto.fill();
             }
         }
     }

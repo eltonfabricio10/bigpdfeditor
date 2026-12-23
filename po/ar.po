@@ -54,6 +54,10 @@ msgstr "تصغير"
 msgid "Zoom in"
 msgstr "تكبير"
 
+#. campo: restaurar_zoom
+msgid "Restore zoom"
+msgstr "إعادة تعيين التكبير"
+
 #. campo: zoom
 msgid "Zoom"
 msgstr "التكبير"
@@ -867,6 +871,14 @@ msgstr "حذف مربع النص"
 
 msgid "Insert text box"
 msgstr "إدراج مربع نص"
+
+#. campo: clique_folha_caixa_texto
+msgid "Click on the page to place the text box. Esc cancels."
+msgstr "انقر على الصفحة لوضع مربع النص. Esc للإلغاء."
+
+#. campo: clique_folha_forma
+msgid "Click on the page to place the shape. Esc cancels."
+msgstr "انقر على الصفحة لوضع الشكل. Esc للإلغاء."
 
 msgid "Insert shape"
 msgstr "إدراج شكل"

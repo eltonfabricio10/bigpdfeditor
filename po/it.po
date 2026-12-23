@@ -54,6 +54,10 @@ msgstr "Riduci zoom"
 msgid "Zoom in"
 msgstr "Aumenta zoom"
 
+#. campo: restaurar_zoom
+msgid "Restore zoom"
+msgstr "Ripristina zoom"
+
 #. campo: zoom
 msgid "Zoom"
 msgstr "Zoom"
@@ -867,6 +871,14 @@ msgstr "Elimina casella di testo"
 
 msgid "Insert text box"
 msgstr "Inserisci casella di testo"
+
+#. campo: clique_folha_caixa_texto
+msgid "Click on the page to place the text box. Esc cancels."
+msgstr "Fai clic sulla pagina per posizionare la casella di testo. Esc annulla."
+
+#. campo: clique_folha_forma
+msgid "Click on the page to place the shape. Esc cancels."
+msgstr "Fai clic sulla pagina per posizionare la forma. Esc annulla."
 
 msgid "Insert shape"
 msgstr "Inserisci forma"

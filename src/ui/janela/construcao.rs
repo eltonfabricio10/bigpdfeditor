@@ -66,6 +66,8 @@ pub fn construir(
         fontes_temp: Vec::new(),
         manter_proporcao: true,
         cortando: None,
+        inserindo_caixa_texto: false,
+        inserindo_forma: None,
         guia: None,
         hover: None,
         mostrar_margens: false,
@@ -155,11 +157,15 @@ pub fn construir(
     let (botao_data, rotulo_data) = botao_texto("calendar", textos.data_de_hoje);
     let (botao_assinatura, rotulo_assinatura) = botao_texto("signature", textos.assinatura);
     let zoom_menos = icones::botao("zoom-out", textos.diminuir_zoom);
-    // Percentual entre as lupas, agrupado: lupa−, 100%, lupa+.
-    // Largura fixa pra barra não dançar quando o número muda.
-    let rotulo_zoom = gtk4::Label::new(Some("100%"));
-    rotulo_zoom.set_width_chars(5);
-    rotulo_zoom.set_xalign(0.5);
+    // Percentual entre as lupas vira dropdown de zooms
+    // (decisão do Elton): lupa−, [100% ▾], lupa+. O texto
+    // mostra o zoom atual, mesmo fora da lista; largura
+    // fixa pra barra não dançar quando o número muda.
+    let rotulo_zoom = gtk4::MenuButton::new();
+    rotulo_zoom.set_label("100%");
+    rotulo_zoom.set_always_show_arrow(true);
+    rotulo_zoom.add_css_class("flat");
+    rotulo_zoom.set_size_request(82, -1);
     rotulo_zoom.set_tooltip_text(Some(textos.zoom));
     let zoom_mais = icones::botao("zoom-in", textos.aumentar_zoom);
     let anterior = icones::botao("chevron-left", textos.pagina_anterior);

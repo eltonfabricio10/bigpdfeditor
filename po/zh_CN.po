@@ -54,6 +54,10 @@ msgstr "缩小"
 msgid "Zoom in"
 msgstr "放大"
 
+#. campo: restaurar_zoom
+msgid "Restore zoom"
+msgstr "重置缩放"
+
 #. campo: zoom
 msgid "Zoom"
 msgstr "缩放"
@@ -867,6 +871,14 @@ msgstr "删除文本框"
 
 msgid "Insert text box"
 msgstr "插入文本框"
+
+#. campo: clique_folha_caixa_texto
+msgid "Click on the page to place the text box. Esc cancels."
+msgstr "单击页面放置文本框。Esc 取消。"
+
+#. campo: clique_folha_forma
+msgid "Click on the page to place the shape. Esc cancels."
+msgstr "单击页面放置形状。Esc 取消。"
 
 msgid "Insert shape"
 msgstr "插入形状"

@@ -235,7 +235,7 @@ passo do AUR é pulado com aviso, sem falhar o lançamento.
 | Ctrl+Z / Ctrl+Shift+Z (ou Ctrl+Y) | Desfazer / refazer |
 | Tab | Próximo campo (atravessa páginas) |
 | Esc | Desselecionar |
-| Delete | Apagar imagem selecionada |
+| Delete | Excluir imagem selecionada |
 | Ctrl+roda do mouse | Zoom onde o cursor está |
 | Ctrl+`+` / Ctrl+`-` / Ctrl+`0` | Zoom |
 | PageUp / PageDown | Página anterior / próxima |

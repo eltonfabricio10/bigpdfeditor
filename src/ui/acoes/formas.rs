@@ -2,12 +2,16 @@
 
 #![allow(unused_imports)]
 use super::super::janela::{
-    Compartilhado, Selecao, Tela, atualizar, flush_editor, focar_selecao, status,
+    Compartilhado, Selecao, Tela, atualizar, flush_editor, focar_selecao, status, status_documento,
 };
 use super::*;
 use bigpdfeditor::modelo::*;
 use gtk4::prelude::*;
 
+/// Inserir forma arma o modo, igual à caixa de texto:
+/// cursor de mira na folha e o próximo clique coloca a
+/// forma onde o mouse clicou (não nasce no centro).
+/// Esc cancela.
 pub(in super::super) fn inserir_forma(app: &Compartilhado, widgets: &Tela, tipo: TipoForma) {
     flush_editor(app, widgets);
     let mut a = app.borrow_mut();
@@ -19,20 +23,65 @@ pub(in super::super) fn inserir_forma(app: &Compartilhado, widgets: &Tela, tipo:
         status(widgets, a.textos().pdf_nao_permite_alteracao);
         return;
     }
-    let pagina = a.pagina;
-    let (largura, altura) = a.tamanho_pagina();
-    a.registrar();
-    a.estado
-        .formas
-        .push(Forma::nova(pagina, tipo, (largura / 2.0, altura / 2.0)));
-    a.selecao = Selecao::Forma(a.estado.formas.len() - 1);
+    a.inserindo_forma = Some(tipo);
+    a.inserindo_caixa_texto = false;
+    a.selecao = Selecao::Nenhuma;
+    a.editando_bloco = false;
+    a.editando_campo = false;
+    let dica = a.textos().clique_folha_forma;
     drop(a);
+    widgets.area.set_cursor_from_name(Some("crosshair"));
+    widgets.area.grab_focus();
     atualizar(app, widgets);
+    status(widgets, dica);
 }
 
-/// Caixa de texto nova: nasce no centro da página já
-/// selecionada e digitando; depois 1 clique move (alças de
-/// largura) e 2 cliques edita, como bloco do documento.
+/// Clique na folha com o modo armado: coloca a forma
+/// centrada no ponto clicado, já selecionada, presa
+/// dentro da página. Fora da página cancela sem criar.
+pub(in super::super) fn colocar_forma(
+    app: &Compartilhado,
+    widgets: &Tela,
+    pagina: usize,
+    x: f64,
+    y: f64,
+) {
+    let mut a = app.borrow_mut();
+    let Some(tipo) = a.inserindo_forma.take() else {
+        return;
+    };
+    let tamanho = a.tamanhos.get(pagina).copied().unwrap_or((595.0, 842.0));
+    if !(0.0..=tamanho.0).contains(&x) || !(0.0..=tamanho.1).contains(&y) {
+        drop(a);
+        widgets.area.set_cursor_from_name(None);
+        atualizar(app, widgets);
+        status_documento(app, widgets);
+        return;
+    }
+    a.registrar();
+    a.pagina = pagina;
+    let mut forma = Forma::nova(pagina, tipo, (x, y));
+    forma.area.x = forma.area.x.min((tamanho.0 - forma.area.largura).max(0.0));
+    forma.area.y = forma.area.y.min((tamanho.1 - forma.area.altura).max(0.0));
+    a.estado.formas.push(forma);
+    a.selecao = Selecao::Forma(a.estado.formas.len() - 1);
+    drop(a);
+    widgets.area.set_cursor_from_name(None);
+    atualizar(app, widgets);
+    status_documento(app, widgets);
+}
+
+/// Esc com o modo armado: desarma, cursor volta ao normal.
+pub(in super::super) fn cancelar_inserir_forma(app: &Compartilhado, widgets: &Tela) {
+    app.borrow_mut().inserindo_forma = None;
+    widgets.area.set_cursor_from_name(None);
+    atualizar(app, widgets);
+    status_documento(app, widgets);
+}
+
+/// Inserir caixa de texto arma o modo: cursor de texto na
+/// folha e o próximo clique cria a caixa onde o mouse
+/// clicou (não nasce no centro). Esc cancela.
 pub(in super::super) fn inserir_caixa_texto(app: &Compartilhado, widgets: &Tela) {
     flush_editor(app, widgets);
     let mut a = app.borrow_mut();
@@ -44,23 +93,66 @@ pub(in super::super) fn inserir_caixa_texto(app: &Compartilhado, widgets: &Tela)
         status(widgets, a.textos().pdf_nao_permite_alteracao);
         return;
     }
-    let pagina = a.pagina;
-    let (largura, altura) = a.tamanho_pagina();
+    a.inserindo_caixa_texto = true;
+    a.inserindo_forma = None;
+    a.selecao = Selecao::Nenhuma;
+    a.editando_bloco = false;
+    a.editando_campo = false;
+    let dica = a.textos().clique_folha_caixa_texto;
+    drop(a);
+    widgets.area.set_cursor_from_name(Some("text"));
+    widgets.area.grab_focus();
+    atualizar(app, widgets);
+    status(widgets, dica);
+}
+
+/// Clique na folha com o modo armado: cria a caixa no ponto
+/// clicado, já selecionada e digitando. Fora da página
+/// cancela sem criar nada.
+pub(in super::super) fn colocar_caixa_texto(
+    app: &Compartilhado,
+    widgets: &Tela,
+    pagina: usize,
+    x: f64,
+    y: f64,
+) {
+    let mut a = app.borrow_mut();
+    a.inserindo_caixa_texto = false;
+    let tamanho = a.tamanhos.get(pagina).copied().unwrap_or((595.0, 842.0));
+    if !(0.0..=tamanho.0).contains(&x) || !(0.0..=tamanho.1).contains(&y) {
+        drop(a);
+        widgets.area.set_cursor_from_name(None);
+        atualizar(app, widgets);
+        status_documento(app, widgets);
+        return;
+    }
     // Formato padrão é do preencher (azul caneta); caixa de
     // texto é texto do documento: nasce preta.
     let mut formato = a.config.formato_padrao.clone();
     formato.cor = Cor::PRETO;
     a.registrar();
-    a.estado.blocos.push(Bloco::caixa_texto(
+    a.pagina = pagina;
+    a.estado.blocos.push(Bloco::caixa_texto_no_ponto(
         pagina,
-        (largura / 2.0, altura / 2.0),
+        (x, y),
+        tamanho,
         formato,
     ));
     a.selecao = Selecao::Bloco(a.estado.blocos.len() - 1);
     a.editando_bloco = true;
     drop(a);
+    widgets.area.set_cursor_from_name(None);
     atualizar(app, widgets);
+    status_documento(app, widgets);
     focar_selecao(app, widgets);
+}
+
+/// Esc com o modo armado: desarma, cursor volta ao normal.
+pub(in super::super) fn cancelar_inserir_caixa_texto(app: &Compartilhado, widgets: &Tela) {
+    app.borrow_mut().inserindo_caixa_texto = false;
+    widgets.area.set_cursor_from_name(None);
+    atualizar(app, widgets);
+    status_documento(app, widgets);
 }
 
 /// Apagar a caixa de texto inserida selecionada: sai da
@@ -99,10 +191,25 @@ pub(in super::super) fn apagar_forma(app: &Compartilhado, widgets: &Tela) {
             // Linha do documento: lápide, pra cópia omitir o
             // original e o desfazer trazer de volta.
             a.estado.formas[i].apagada = true;
+            // Campo vazio apoiado nessa linha some junto:
+            // sem a linha, ele vira faixa azul fantasma.
+            // Campo preenchido fica (texto é do usuário).
+            let linha = a.estado.formas[i].clone();
+            a.estado.campos.retain(|campo| {
+                let sobre = campo.pagina == linha.pagina
+                    && campo.texto.is_empty()
+                    && campo.texto_original.is_empty()
+                    && campo.area.x < linha.area.direita()
+                    && campo.area.direita() > linha.area.x
+                    && campo.area.y < linha.area.baixo() + 6.0
+                    && campo.area.baixo() > linha.area.y - 6.0;
+                !sobre
+            });
         } else {
             a.estado.formas.remove(i);
         }
         a.selecao = Selecao::Nenhuma;
+        a.hover = None;
     }
     drop(a);
     atualizar(app, widgets);

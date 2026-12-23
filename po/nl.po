@@ -54,6 +54,10 @@ msgstr "Uitzoomen"
 msgid "Zoom in"
 msgstr "Inzoomen"
 
+#. campo: restaurar_zoom
+msgid "Restore zoom"
+msgstr "Zoom herstellen"
+
 #. campo: zoom
 msgid "Zoom"
 msgstr "Zoom"
@@ -867,6 +871,14 @@ msgstr "Tekstvak verwijderen"
 
 msgid "Insert text box"
 msgstr "Tekstvak invoegen"
+
+#. campo: clique_folha_caixa_texto
+msgid "Click on the page to place the text box. Esc cancels."
+msgstr "Klik op de pagina om het tekstvak te plaatsen. Esc annuleert."
+
+#. campo: clique_folha_forma
+msgid "Click on the page to place the shape. Esc cancels."
+msgstr "Klik op de pagina om de vorm te plaatsen. Esc annuleert."
 
 msgid "Insert shape"
 msgstr "Vorm invoegen"

@@ -54,6 +54,10 @@ msgstr "Diminuir zoom"
 msgid "Zoom in"
 msgstr "Aumentar zoom"
 
+#. campo: restaurar_zoom
+msgid "Restore zoom"
+msgstr "Restaurar zoom"
+
 #. campo: zoom
 msgid "Zoom"
 msgstr "Zoom"
@@ -72,7 +76,7 @@ msgstr "Inserir imagem"
 
 #. campo: apagar_imagem_dica
 msgid "Delete selected image"
-msgstr "Apagar imagem selecionada"
+msgstr "Excluir imagem selecionada"
 
 #. campo: tela_vazia_titulo
 msgid "No PDF open"
@@ -221,7 +225,7 @@ msgstr "Assinatura colocada. Arraste pra ajustar o lugar e o tamanho."
 
 #. campo: selecione_imagem_apagar
 msgid "Select an image to delete."
-msgstr "Selecione uma imagem pra apagar."
+msgstr "Selecione uma imagem pra excluir."
 
 #. campo: abra_pdf_primeiro
 msgid "Open a PDF first."
@@ -518,7 +522,7 @@ msgstr "Fechar sem salvar"
 
 #. campo: apagar_imagem
 msgid "Delete image"
-msgstr "Apagar imagem"
+msgstr "Excluir imagem"
 
 #. campo: sobre
 msgid "About BigPDFEditor"
@@ -598,7 +602,7 @@ msgstr "Girar página"
 
 #. campo: apagar_pagina
 msgid "Delete page"
-msgstr "Apagar página"
+msgstr "Excluir página"
 
 #. campo: inserir_pagina_branco
 msgid "Insert blank page"
@@ -610,11 +614,11 @@ msgstr "Duplicar página"
 
 #. campo: apagar_pagina_titulo
 msgid "Delete this page?"
-msgstr "Apagar esta página?"
+msgstr "Excluir esta página?"
 
 #. campo: apagar_pagina_texto
 msgid "This page has changes. Delete it anyway?"
-msgstr "Esta página tem alterações. Apagar mesmo assim?"
+msgstr "Esta página tem alterações. Excluir mesmo assim?"
 
 #. campo: ultima_pagina
 msgid "The document needs at least one page."
@@ -797,13 +801,13 @@ msgid "Move (drag)"
 msgstr "Mover (arrastar)"
 
 msgid "Delete edited text"
-msgstr "Apagar texto editado"
+msgstr "Excluir texto editado"
 
 msgid "Copy"
 msgstr "Copiar"
 
 msgid "Delete selected"
-msgstr "Apagar selecionados"
+msgstr "Excluir selecionados"
 
 msgid "Move selected (drag)"
 msgstr "Mover selecionados (arrastar)"
@@ -863,10 +867,18 @@ msgid "Shape"
 msgstr "Forma"
 
 msgid "Delete text box"
-msgstr "Apagar caixa de texto"
+msgstr "Excluir caixa de texto"
 
 msgid "Insert text box"
 msgstr "Inserir caixa de texto"
+
+#. campo: clique_folha_caixa_texto
+msgid "Click on the page to place the text box. Esc cancels."
+msgstr "Clique na folha pra colocar a caixa de texto. Esc cancela."
+
+#. campo: clique_folha_forma
+msgid "Click on the page to place the shape. Esc cancels."
+msgstr "Clique na folha pra colocar a forma. Esc cancela."
 
 msgid "Insert shape"
 msgstr "Inserir forma"
@@ -896,4 +908,4 @@ msgid "Border thickness"
 msgstr "Espessura da borda"
 
 msgid "Delete shape"
-msgstr "Apagar forma"
+msgstr "Excluir forma"

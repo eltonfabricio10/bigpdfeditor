@@ -288,14 +288,14 @@ fn bloco_no_ponto(a: &App, pagina: usize, x: f64, y: f64) -> Option<usize> {
         }
         let desloc = deslocamentos.get(i).copied().unwrap_or(0.0);
         let altura = if bloco.foi_editado() {
-            reflow::altura(&bloco.texto, bloco.largura_atual(), &bloco.formato)
+            reflow::altura(&bloco.texto, reflow::largura_bloco(bloco), &bloco.formato)
         } else {
             bloco.area.altura
         };
         Retangulo::new(
             bloco.area.x + bloco.deslocamento.0 - 2.0,
             bloco.area.y + bloco.deslocamento.1 + desloc - 2.0,
-            bloco.largura_atual() + 4.0,
+            reflow::largura_bloco(bloco) + 4.0,
             altura + 4.0,
         )
         .contem(x, y)
@@ -470,6 +470,18 @@ pub(super) fn clicar_folha(
         return;
     }
     let (pagina, x, y) = para_pdf(&a, x_tela, y_tela);
+    // Modo inserir caixa armado: este clique cria a caixa
+    // aqui, onde o mouse clicou — nada de centro.
+    if a.inserindo_caixa_texto {
+        drop(a);
+        super::acoes::colocar_caixa_texto(app, widgets, pagina, x, y);
+        return;
+    }
+    if a.inserindo_forma.is_some() {
+        drop(a);
+        super::acoes::colocar_forma(app, widgets, pagina, x, y);
+        return;
+    }
     a.pagina = pagina;
     // Alça da imagem selecionada (metade fora da área):
     // clicar nela mantém a seleção; arrastar redimensiona.
@@ -487,14 +499,15 @@ pub(super) fn clicar_folha(
         let deslocamentos = deslocamentos_blocos(&a);
         let desloc = deslocamentos.get(&i).copied().unwrap_or(0.0);
         let altura = if bloco.foi_editado() {
-            reflow::altura(&bloco.texto, bloco.largura_atual(), &bloco.formato)
+            reflow::altura(&bloco.texto, reflow::largura_bloco(bloco), &bloco.formato)
         } else {
             bloco.area.altura
         };
         let alcance = 12.0 / a.zoom.max(0.1);
         let meio_y = bloco.area.y + bloco.deslocamento.1 + desloc + altura / 2.0;
         let perto = ((x - (bloco.area.x + bloco.deslocamento.0 - 2.0)).abs() < alcance
-            || (x - (bloco.area.x + bloco.deslocamento.0 + bloco.largura_atual() + 2.0)).abs()
+            || (x - (bloco.area.x + bloco.deslocamento.0 + reflow::largura_bloco(bloco) + 2.0))
+                .abs()
                 < alcance)
             && (y - meio_y).abs() < alcance + 6.0;
         if perto {
@@ -808,6 +821,19 @@ pub(super) fn cursor_alca(dir_x: i32, dir_y: i32) -> Option<&'static str> {
 pub(super) fn atualizar_hover(app: &Compartilhado, widgets: &Tela, x_tela: f64, y_tela: f64) {
     let mut a = app.borrow_mut();
     if a.documento.is_none() || a.arrasto.is_some() {
+        return;
+    }
+    // Armado pra inserir caixa: seta vira cursor de texto e
+    // fica, sem demarcação de hover por baixo.
+    if a.inserindo_caixa_texto || a.inserindo_forma.is_some() {
+        let cursor = if a.inserindo_caixa_texto {
+            "text"
+        } else {
+            "crosshair"
+        };
+        a.hover = None;
+        drop(a);
+        widgets.area.set_cursor_from_name(Some(cursor));
         return;
     }
     let (pagina, x, y) = para_pdf(&a, x_tela, y_tela);

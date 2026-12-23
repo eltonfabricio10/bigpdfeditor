@@ -54,6 +54,10 @@ msgstr ""
 msgid "Zoom in"
 msgstr ""
 
+#. campo: restaurar_zoom
+msgid "Restore zoom"
+msgstr ""
+
 #. campo: zoom
 msgid "Zoom"
 msgstr ""
@@ -866,6 +870,14 @@ msgid "Delete text box"
 msgstr ""
 
 msgid "Insert text box"
+msgstr ""
+
+#. campo: clique_folha_caixa_texto
+msgid "Click on the page to place the text box. Esc cancels."
+msgstr ""
+
+#. campo: clique_folha_forma
+msgid "Click on the page to place the shape. Esc cancels."
 msgstr ""
 
 msgid "Insert shape"

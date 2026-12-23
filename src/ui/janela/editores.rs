@@ -58,7 +58,7 @@ pub(in super::super) fn css_editor(
         ".bloco-folha, .bloco-folha text, .campo-folha {{ \
          font-family: {}, {}; line-height: {}px; \
          color: {}; font-weight: {}; font-style: {}; \
-         text-decoration: {}; padding: 0; background-color: {}; }}",
+         text-decoration: {}; padding: 0; min-height: 0; background-color: {}; }}",
         familias,
         reserva,
         (formato.altura_linha() * zoom).max(1.0),
@@ -329,7 +329,11 @@ pub(in super::super) fn posicionar_editores(app: &Compartilhado, widgets: &Tela)
                     // texto no mesmo lugar digitando e depois.
                     let area = Retangulo::new(
                         area.x,
-                        area.y + formato.tamanho * 0.05 - 1.0,
+                        // Entry centra o texto numa caixa mais alta
+                        // que a do campo: sobe o editor pra base
+                        // digitando cair na base final (medido:
+                        // sem isso o texto subia ~5px ao sair).
+                        area.y - formato.tamanho * 0.29 - 1.0,
                         area.largura,
                         area.altura,
                     );
@@ -355,7 +359,7 @@ pub(in super::super) fn posicionar_editores(app: &Compartilhado, widgets: &Tela)
                     // verdade no texto editado.
                     let altura_editor = reflow::altura_editor(
                         &bloco.texto,
-                        bloco.largura_atual(),
+                        reflow::largura_bloco(bloco),
                         &bloco.formato,
                         bloco.area.altura,
                         bloco.foi_editado(),
@@ -377,7 +381,7 @@ pub(in super::super) fn posicionar_editores(app: &Compartilhado, widgets: &Tela)
                         bloco.area.y - 2.0 / a.zoom
                             + bloco.deslocamento.1
                             + deslocamento_em(&a, bloco.pagina, bloco.area.y),
-                        bloco.largura_atual() + 2.0 / a.zoom + folga,
+                        reflow::largura_bloco(bloco) + 2.0 / a.zoom + folga,
                         altura_editor,
                     );
                     Foto::Bloco {
@@ -748,7 +752,7 @@ fn grupos_menu(
                             "zoom-menos",
                             Some("Ctrl+-"),
                         ),
-                        item_menu("100%", "restore", "zoom-100", Some("Ctrl+0")),
+                        item_menu(textos.restaurar_zoom, "restore", "zoom-100", Some("Ctrl+0")),
                     ],
                 },
                 item_menu(
@@ -806,6 +810,45 @@ fn grupos_menu(
 // nada — abrir/fechar no hover fazia o menu sumir e o
 // Sobre abrir sozinho na mão dele. Submenu dentro do menu
 // aberto abre no hover do item, como sempre.
+
+/// Respiro de intenção do hover (decisão do Elton: estava
+/// instantâneo demais): submenu só abre e vizinho da
+/// clássica só troca depois de ~300 ms parado no item.
+/// Varredura rápida por cima não pisca nada; sair do item
+/// ou entrar em outro cancela o que estava agendado.
+/// Clique continua imediato e cancela o pendente. Sobre
+/// nunca abre no hover, com ou sem respiro.
+const HOVER_INTENCAO_MS: u64 = 300;
+
+thread_local! {
+    static HOVER_PENDENTE: Cell<Option<gtk4::glib::SourceId>> = const { Cell::new(None) };
+}
+
+fn cancelar_hover_pendente() {
+    HOVER_PENDENTE.with(|pendente| {
+        if let Some(id) = pendente.take() {
+            id.remove();
+        }
+    });
+}
+
+fn agendar_hover(acao: impl FnOnce() + 'static) {
+    cancelar_hover_pendente();
+    let id = gtk4::glib::timeout_add_local_once(
+        std::time::Duration::from_millis(HOVER_INTENCAO_MS),
+        move || {
+            HOVER_PENDENTE.with(|pendente| pendente.set(None));
+            acao();
+        },
+    );
+    HOVER_PENDENTE.with(|pendente| pendente.set(Some(id)));
+}
+
+/// Sair do item cancela o hover agendado dele: passar
+/// rápido e ir embora não abre submenu atrasado.
+fn cancelar_hover_ao_sair(movimento: &gtk4::EventControllerMotion) {
+    movimento.connect_leave(|_| cancelar_hover_pendente());
+}
 
 /// Fecha os submenus abertos, menos `exceto` e menos os
 /// ancestrais de `manter`. Ancestral é o popover que contém
@@ -876,16 +919,21 @@ fn ligar_hover_botao_topo(widgets: &Tela, botao: &gtk4::Button, popover: &gtk4::
     let widgets2 = widgets.clone();
     let popover2 = popover.clone();
     movimento.connect_enter(move |_, _, _| {
-        let algum_aberto = widgets2
-            .menu_hover
-            .classicos
-            .borrow()
-            .iter()
-            .any(|p| p.is_visible());
-        if algum_aberto && !popover2.is_visible() {
-            abrir_topo(&widgets2, &popover2);
-        }
+        let widgets3 = widgets2.clone();
+        let popover3 = popover2.clone();
+        agendar_hover(move || {
+            let algum_aberto = widgets3
+                .menu_hover
+                .classicos
+                .borrow()
+                .iter()
+                .any(|p| p.is_visible());
+            if algum_aberto && !popover3.is_visible() {
+                abrir_topo(&widgets3, &popover3);
+            }
+        });
     });
+    cancelar_hover_ao_sair(&movimento);
     botao.add_controller(movimento);
 }
 
@@ -943,6 +991,7 @@ fn abrir_submenu(
 fn ligar_sobre(widgets: &Tela, botao: &gtk4::Button, classica: bool) {
     let widgets2 = widgets.clone();
     botao.connect_clicked(move |_| {
+        cancelar_hover_pendente();
         fechar_subs(&widgets2, None, None);
         fechar_topo(&widgets2, None);
         fechar_hamburguer(&widgets2);
@@ -951,11 +1000,17 @@ fn ligar_sobre(widgets: &Tela, botao: &gtk4::Button, classica: bool) {
     let movimento = gtk4::EventControllerMotion::new();
     let widgets2 = widgets.clone();
     movimento.connect_enter(move |_, _, _| {
-        fechar_subs(&widgets2, None, None);
-        if classica {
-            fechar_topo(&widgets2, None);
-        }
+        // Só fecha vizinho, e só depois do respiro: passar
+        // por cima do Sobre não fecha nem abre nada.
+        let widgets3 = widgets2.clone();
+        agendar_hover(move || {
+            fechar_subs(&widgets3, None, None);
+            if classica {
+                fechar_topo(&widgets3, None);
+            }
+        });
     });
+    cancelar_hover_ao_sair(&movimento);
     botao.add_controller(movimento);
 }
 
@@ -1029,26 +1084,40 @@ fn popover_itens(
             let subitens = item.subitens.clone();
             let celula2 = celula_sub.clone();
             movimento.connect_enter(move |_, _, _| {
-                if subitens.is_empty() {
-                    // Fecha o submenu vizinho, nunca o menu
-                    // que contém este item.
-                    fechar_subs(&widgets2, None, Some(botao2.upcast_ref::<gtk4::Widget>()));
-                } else {
-                    abrir_submenu(&app2, &widgets2, &botao2, &subitens, &celula2);
-                }
+                let app3 = app2.clone();
+                let widgets3 = widgets2.clone();
+                let botao3 = botao2.clone();
+                let subitens3 = subitens.clone();
+                let celula3 = celula2.clone();
+                agendar_hover(move || {
+                    if subitens3.is_empty() {
+                        // Fecha o submenu vizinho, nunca o menu
+                        // que contém este item.
+                        fechar_subs(&widgets3, None, Some(botao3.upcast_ref::<gtk4::Widget>()));
+                    } else {
+                        abrir_submenu(&app3, &widgets3, &botao3, &subitens3, &celula3);
+                    }
+                });
             });
+            cancelar_hover_ao_sair(&movimento);
             botao.add_controller(movimento);
         }
         let app2 = app.clone();
         let widgets2 = widgets.clone();
         let popover2 = popover.clone();
         botao.connect_clicked(move |botao| {
+            cancelar_hover_pendente();
             if !item.subitens.is_empty() {
                 abrir_submenu(&app2, &widgets2, botao, &item.subitens, &celula_sub);
                 return;
             }
             fechar_subs(&widgets2, None, None);
             popover2.popdown();
+            // Item de submenu fecha o menu inteiro, não só
+            // o submenu (senão Esc fecha o menu em vez de
+            // cancelar o modo armado, ex.: forma).
+            fechar_topo(&widgets2, None);
+            fechar_hamburguer(&widgets2);
             let (nome, alvo) = match item.acao.split_once("::") {
                 Some((nome, alvo)) => (nome, Some(alvo.to_variant())),
                 None => (item.acao, None),
@@ -1090,6 +1159,7 @@ pub(in super::super) fn montar_menus(app: &Compartilhado, widgets: &Tela) {
     if aberto {
         return;
     }
+    cancelar_hover_pendente();
     // Nenhum menu visível: submenu que sobrou na lista é de
     // montagem velha, pendurado em botão que vai sumir na
     // remontagem. Solta todos antes de trocar os botões.
@@ -1138,13 +1208,22 @@ pub(in super::super) fn montar_menus(app: &Compartilhado, widgets: &Tela) {
             let itens2 = itens.clone();
             let celula2 = celula_sub.clone();
             movimento.connect_enter(move |_, _, _| {
-                abrir_submenu(&app2, &widgets2, &botao2, &itens2, &celula2);
+                let app3 = app2.clone();
+                let widgets3 = widgets2.clone();
+                let botao3 = botao2.clone();
+                let itens3 = itens2.clone();
+                let celula3 = celula2.clone();
+                agendar_hover(move || {
+                    abrir_submenu(&app3, &widgets3, &botao3, &itens3, &celula3);
+                });
             });
+            cancelar_hover_ao_sair(&movimento);
             botao.add_controller(movimento);
         }
         let app2 = app.clone();
         let widgets2 = widgets.clone();
         botao.connect_clicked(move |botao| {
+            cancelar_hover_pendente();
             abrir_submenu(&app2, &widgets2, botao, &itens, &celula_sub);
         });
         caixa.append(&botao);
@@ -1189,6 +1268,7 @@ pub(in super::super) fn montar_menus(app: &Compartilhado, widgets: &Tela) {
         let widgets2 = widgets.clone();
         let popover2 = popover.clone();
         botao.connect_clicked(move |_| {
+            cancelar_hover_pendente();
             if popover2.is_visible() {
                 fechar_subs(&widgets2, None, None);
                 popover2.popdown();

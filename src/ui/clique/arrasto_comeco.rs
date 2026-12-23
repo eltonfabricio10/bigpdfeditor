@@ -190,6 +190,11 @@ pub(in super::super) fn comecar_arrasto(
     if a.documento.is_none() {
         return;
     }
+    // Armado pra inserir caixa: o clique coloca a caixa,
+    // arrastar não vira seleção/pan (botão do meio ainda rola).
+    if (a.inserindo_caixa_texto || a.inserindo_forma.is_some()) && !forcar_folha {
+        return;
+    }
     let (pagina, x, y) = para_pdf(&a, x_tela, y_tela);
     a.pagina = pagina;
     if forcar_folha {
@@ -436,14 +441,14 @@ pub(in super::super) fn comecar_arrasto(
         let deslocamentos = deslocamentos_blocos(&a);
         let desloc = deslocamentos.get(&i).copied().unwrap_or(0.0);
         let altura = if bloco.foi_editado() {
-            reflow::altura(&bloco.texto, bloco.largura_atual(), &bloco.formato)
+            reflow::altura(&bloco.texto, reflow::largura_bloco(bloco), &bloco.formato)
         } else {
             bloco.area.altura
         };
         let area = Retangulo::new(
             bloco.area.x + bloco.deslocamento.0,
             bloco.area.y + bloco.deslocamento.1 + desloc,
-            bloco.largura_atual(),
+            reflow::largura_bloco(bloco),
             altura,
         );
         let alcance = 12.0 / a.zoom.max(0.1);
@@ -507,14 +512,14 @@ pub(in super::super) fn comecar_arrasto(
         let bloco = &a.estado.blocos[i];
         let desloc = deslocamentos.get(&i).copied().unwrap_or(0.0);
         let altura = if bloco.foi_editado() {
-            reflow::altura(&bloco.texto, bloco.largura_atual(), &bloco.formato)
+            reflow::altura(&bloco.texto, reflow::largura_bloco(bloco), &bloco.formato)
         } else {
             bloco.area.altura
         };
         let area = Retangulo::new(
             bloco.area.x + bloco.deslocamento.0,
             bloco.area.y + bloco.deslocamento.1 + desloc,
-            bloco.largura_atual(),
+            reflow::largura_bloco(bloco),
             altura,
         );
         let mut arrasto = arrasto_base(

@@ -54,6 +54,10 @@ msgstr "縮小"
 msgid "Zoom in"
 msgstr "拡大"
 
+#. campo: restaurar_zoom
+msgid "Restore zoom"
+msgstr "ズームをリセット"
+
 #. campo: zoom
 msgid "Zoom"
 msgstr "ズーム"
@@ -867,6 +871,14 @@ msgstr "テキストボックスを削除"
 
 msgid "Insert text box"
 msgstr "テキストボックスを挿入"
+
+#. campo: clique_folha_caixa_texto
+msgid "Click on the page to place the text box. Esc cancels."
+msgstr "ページをクリックしてテキストボックスを配置します。Escでキャンセル。"
+
+#. campo: clique_folha_forma
+msgid "Click on the page to place the shape. Esc cancels."
+msgstr "ページをクリックして図形を配置します。Escでキャンセル。"
 
 msgid "Insert shape"
 msgstr "図形を挿入"

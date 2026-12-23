@@ -54,6 +54,10 @@ msgstr "הקטנה"
 msgid "Zoom in"
 msgstr "הגדלה"
 
+#. campo: restaurar_zoom
+msgid "Restore zoom"
+msgstr "איפוס זום"
+
 #. campo: zoom
 msgid "Zoom"
 msgstr "זום"
@@ -867,6 +871,14 @@ msgstr "מחיקת תיבת הטקסט"
 
 msgid "Insert text box"
 msgstr "הוספת תיבת טקסט"
+
+#. campo: clique_folha_caixa_texto
+msgid "Click on the page to place the text box. Esc cancels."
+msgstr "לחצו על העמוד כדי למקם את תיבת הטקסט. Esc מבטל."
+
+#. campo: clique_folha_forma
+msgid "Click on the page to place the shape. Esc cancels."
+msgstr "לחצו על העמוד כדי למקם את הצורה. Esc מבטל."
 
 msgid "Insert shape"
 msgstr "הוספת צורה"

@@ -183,9 +183,17 @@ pub(in super::super) fn ligar(app: &Compartilhado, widgets: &Tela, botoes: Botoe
             // Saiu da folha sem arrastar: cursor normal, sem
             // seta dupla grudada. Arrastando, mantém até soltar.
             let sem_arrasto = a.arrasto.is_none();
+            let armado_caixa = a.inserindo_caixa_texto;
+            let armado_forma = a.inserindo_forma.is_some();
             drop(a);
             if sem_arrasto {
-                widgets2.area.set_cursor_from_name(None);
+                widgets2.area.set_cursor_from_name(if armado_caixa {
+                    Some("text")
+                } else if armado_forma {
+                    Some("crosshair")
+                } else {
+                    None
+                });
             }
             if tinha_hover {
                 widgets2.area.queue_draw();
@@ -569,6 +577,54 @@ pub(in super::super) fn ligar(app: &Compartilhado, widgets: &Tela, botoes: Botoe
         let widgets2 = widgets.clone();
         botao.connect_clicked(move |_| mudar_zoom(&app, &widgets2, passo));
     }
+    // Dropdown do percentual: lista de zooms pronta, o
+    // atual marcado com ✓ mesmo fora da lista (lupas e
+    // Ctrl+roda andam de 5 em 5 e o texto acompanha).
+    // Reconstrói a cada abertura, pra marca ser a de agora.
+    {
+        let popover = gtk4::Popover::new();
+        popover.set_has_arrow(false);
+        let app2 = app.clone();
+        let widgets2 = widgets.clone();
+        let popover2 = popover.clone();
+        popover.connect_show(move |_| {
+            let atual = (app2.borrow().zoom * 100.0).round() as i64;
+            let mut niveis: Vec<i64> = vec![50, 75, 100, 125, 150, 200, 300];
+            if !niveis.contains(&atual) {
+                niveis.push(atual);
+                niveis.sort_unstable();
+            }
+            let caixa = gtk4::Box::new(gtk4::Orientation::Vertical, 2);
+            caixa.add_css_class("menu-itens");
+            caixa.set_margin_top(6);
+            caixa.set_margin_bottom(6);
+            caixa.set_margin_start(6);
+            caixa.set_margin_end(6);
+            for nivel in niveis {
+                let linha = gtk4::Box::new(gtk4::Orientation::Horizontal, 10);
+                let marca = gtk4::Label::new(Some(if nivel == atual { "✓" } else { " " }));
+                marca.set_width_chars(1);
+                linha.append(&marca);
+                let nome = gtk4::Label::new(Some(&format!("{nivel}%")));
+                nome.set_xalign(0.0);
+                nome.set_hexpand(true);
+                linha.append(&nome);
+                let botao = gtk4::Button::new();
+                botao.set_child(Some(&linha));
+                botao.add_css_class("flat");
+                let app3 = app2.clone();
+                let widgets3 = widgets2.clone();
+                let popover3 = popover2.clone();
+                botao.connect_clicked(move |_| {
+                    popover3.popdown();
+                    definir_zoom(&app3, &widgets3, nivel as f64 / 100.0);
+                });
+                caixa.append(&botao);
+            }
+            popover2.set_child(Some(&caixa));
+        });
+        widgets.rotulo_zoom.set_popover(Some(&popover));
+    }
     // Atalhos.
     {
         let app_solta = app.clone();
@@ -618,6 +674,14 @@ pub(in super::super) fn ligar(app: &Compartilhado, widgets: &Tela, botoes: Botoe
                     super::super::acoes::confirmar_corte(&app, &widgets2);
                     gtk4::glib::Propagation::Stop
                 }
+                gtk4::gdk::Key::Escape
+                    if app.borrow().inserindo_caixa_texto
+                        || app.borrow().inserindo_forma.is_some() =>
+                {
+                    super::super::acoes::cancelar_inserir_caixa_texto(&app, &widgets2);
+                    super::super::acoes::cancelar_inserir_forma(&app, &widgets2);
+                    gtk4::glib::Propagation::Stop
+                }
                 gtk4::gdk::Key::Escape if app.borrow().cortando.is_some() => {
                     super::super::acoes::cancelar_corte(&app, &widgets2);
                     gtk4::glib::Propagation::Stop
@@ -643,7 +707,9 @@ pub(in super::super) fn ligar(app: &Compartilhado, widgets: &Tela, botoes: Botoe
                     {
                         apagar_selecao(&app, &widgets2);
                     } else {
-                        apagar_imagem(&app, &widgets2);
+                        // Delete apaga o selecionado (forma,
+                        // caixa, imagem), igual ao menu.
+                        apagar_atual(&app, &widgets2);
                     }
                     gtk4::glib::Propagation::Stop
                 }
@@ -676,6 +742,13 @@ pub(in super::super) fn ligar(app: &Compartilhado, widgets: &Tela, botoes: Botoe
         let teclas_corte = gtk4::EventControllerKey::new();
         teclas_corte.set_propagation_phase(gtk4::PropagationPhase::Capture);
         teclas_corte.connect_key_pressed(move |_, tecla, _, _| {
+            if tecla == gtk4::gdk::Key::Escape
+                && (app.borrow().inserindo_caixa_texto || app.borrow().inserindo_forma.is_some())
+            {
+                super::super::acoes::cancelar_inserir_caixa_texto(&app, &widgets2);
+                super::super::acoes::cancelar_inserir_forma(&app, &widgets2);
+                return gtk4::glib::Propagation::Stop;
+            }
             if app.borrow().cortando.is_none() {
                 return gtk4::glib::Propagation::Proceed;
             }

@@ -304,3 +304,67 @@ fn largura_minima_bloco_nao_espreme_texto() {
         );
     }
 }
+
+#[test]
+fn clicar_mover_nao_requebra_frase_nem_paragrafo() {
+    let formato = formato();
+    let bloco = |texto: &str, largura: f64, altura: f64| Bloco {
+        pagina: 0,
+        area: Retangulo::new(56.0, 100.0, largura, altura),
+        texto_original: texto.into(),
+        texto: texto.into(),
+        formato: formato.clone(),
+        formato_original: formato.clone(),
+        fonte_original: None,
+        fonte_recurso: None,
+        trechos: Vec::new(),
+        trechos_originais: Vec::new(),
+        deslocamento: (30.0, 40.0),
+        largura_extra: 0.0,
+    };
+    // Frase longa linha única, área exata do texto: mover
+    // (deslocamento) não joga a última palavra pra baixo.
+    let frase = "Declaro que as informações prestadas nesta ficha são verdadeiras";
+    let largura_frase = reflow::largura_texto(frase, &formato);
+    let unica = bloco(frase, largura_frase, formato.tamanho);
+    assert_eq!(
+        reflow::quebrar_paragrafo(&unica.texto, reflow::largura_bloco(&unica), &formato).len(),
+        1,
+        "frase requebrou ao mover"
+    );
+    // Parágrafo inalterado com linhas do documento: clicar/
+    // mover mantém o número de linhas original.
+    let paragrafo = bloco(
+        "Declaro que as informações prestadas nesta ficha são verdadeiras e que\nautorizo o contato pelos meios informados acima para tratar do serviço",
+        400.0,
+        formato.tamanho * 2.5,
+    );
+    assert_eq!(
+        reflow::quebrar_paragrafo(
+            &paragrafo.texto,
+            reflow::largura_bloco(&paragrafo),
+            &formato
+        )
+        .len(),
+        2,
+        "parágrafo inalterado requebrou"
+    );
+    // Parágrafo sem \n (linhas só na altura da área):
+    // mantém as 3 linhas, não vira linha única gigante.
+    let sem_quebras = bloco(
+        "Declaro que as informações prestadas nesta ficha são verdadeiras e que autorizo o contato pelos meios informados acima para tratar do serviço solicitado, sem compromisso de contratação imediata.",
+        380.0,
+        formato.altura_linha_simples() * 3.0,
+    );
+    assert_eq!(
+        reflow::quebrar_paragrafo(
+            &sem_quebras.texto,
+            reflow::largura_bloco(&sem_quebras),
+            &formato
+        )
+        .len(),
+        3,
+        "parágrafo sem quebras virou linha única ou requebrou"
+    );
+    assert!(reflow::largura_bloco(&sem_quebras) < 500.0);
+}
