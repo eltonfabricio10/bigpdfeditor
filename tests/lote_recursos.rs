@@ -517,14 +517,15 @@ fn geometria_guarda_e_saneia() {
     assert_eq!(lida.janela_largura, 1280);
     assert_eq!(lida.janela_altura, 900);
     assert!(lida.janela_maximizada);
-    assert_eq!(lida.painel_largura, 300);
+    assert_eq!(lida.painel_largura, 280);
     // Absurdo/corrompido cai no padrão (0), sem crash.
     let ruim = Config::de_texto(
         "janela_largura=NaN\njanela_altura=-50\npainel_largura=99999\njanela_maximizada=talvez\n",
     );
     assert_eq!(ruim.janela_largura, 0);
     assert_eq!(ruim.janela_altura, 0);
-    assert_eq!(ruim.painel_largura, 0);
+    // Painel absurdo também cai no teto de abertura.
+    assert_eq!(ruim.painel_largura, 280);
     assert!(!ruim.janela_maximizada);
     assert_eq!(geometria_saneada("inf", 640, 7680), 0);
     assert_eq!(geometria_saneada("1100", 640, 7680), 1100);
@@ -536,12 +537,17 @@ fn geometria_guarda_e_saneia() {
     );
     assert_eq!(
         Config::de_texto("painel_largura=640\n").painel_abertura(),
-        260
+        280
     );
     assert_eq!(Config::default().painel_abertura(), 260);
+    // Abertura sempre entre 260 e 280, nem estreita demais.
     assert_eq!(
         Config::de_texto("painel_largura=240\n").painel_abertura(),
-        240
+        260
+    );
+    assert_eq!(
+        Config::de_texto("painel_largura=270\n").painel_abertura(),
+        270
     );
 }
 
@@ -780,7 +786,7 @@ fn lateral_lado_e_oculto_na_config() {
     config.painel_largura = 320;
     let lida = Config::de_texto(&config.para_texto());
     assert!(lida.painel_esquerda && lida.painel_oculto);
-    assert_eq!(lida.painel_largura, 320);
+    assert_eq!(lida.painel_largura, 280);
 }
 
 #[test]
@@ -859,8 +865,10 @@ fn caixinha_parenteses_x_no_vao() {
     pdf_copia::salvar_copia(&original, &copia, &estado).unwrap();
     let doc = Document::load(&copia).unwrap();
     let conteudo = conteudo_pagina(&doc, 1);
-    // Recuo inclui metade do traço: ponta do X dentro da área.
-    assert!(conteudo.contains("60.9"), "X fora do vão: {conteudo}");
+    // X dentro do vão sem tocar nas bordas: área 60..66,
+    // traço recuado (61.5..64.5), centrado.
+    assert!(conteudo.contains("61.5"), "X tocando o vão: {conteudo}");
+    assert!(conteudo.contains("64.5"), "X tocando o vão: {conteudo}");
 }
 
 #[test]

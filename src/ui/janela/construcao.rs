@@ -248,11 +248,11 @@ pub fn construir(
 
     let rolagem = gtk4::ScrolledWindow::new();
     rolagem.add_css_class("fundo-folha");
-    // Barras de rolagem visíveis de verdade: sem overlay que
-    // some no hover, as duas sempre (horizontal anda quando o
-    // zoom passa da largura; Shift+roda também rola de lado).
+    // Vertical sempre visível, sem overlay que some no
+    // hover. Horizontal só quando a folha passa da largura
+    // vista (zoom grande); Shift+roda também rola de lado.
     rolagem.set_overlay_scrolling(false);
-    rolagem.set_policy(gtk4::PolicyType::Always, gtk4::PolicyType::Always);
+    rolagem.set_policy(gtk4::PolicyType::Automatic, gtk4::PolicyType::Always);
     rolagem.set_child(Some(&fixo));
     rolagem.set_vexpand(true);
     rolagem.set_hexpand(true);
@@ -279,10 +279,12 @@ pub fn construir(
     // A folha desenhada para antes das barras de rolagem: sem
     // isto ela pintava por cima e a barra "não existia" (era o
     // caso da horizontal, coberta no rodapé).
+    // Direita reserva a barra vertical (sempre). Rodapé só
+    // reserva quando a horizontal aparece de verdade —
+    // atualizar() liga/desliga a margem; sem folha larga,
+    // nada de faixa morta embaixo.
     area.set_margin_end(LARGURA_BARRA_ROLAGEM);
-    area.set_margin_bottom(LARGURA_BARRA_ROLAGEM);
     camada.set_margin_end(LARGURA_BARRA_ROLAGEM);
-    camada.set_margin_bottom(LARGURA_BARRA_ROLAGEM);
     sobreposicao.add_overlay(&camada);
     // A folha é o documento: coordenadas do PDF, sempre esquerda→direita,
     // mesmo com a interface em árabe/hebraico.
@@ -344,7 +346,7 @@ pub fn construir(
     // medido abaixo do mínimo (warning) e clique sem alvo.
     // Lateral é apoio: abertura no máximo 280px, mesmo com
     // config antiga envenenada larga (360 se regravava).
-    let geo_painel = geo_painel.clamp(180, 280.min((geo_largura - 320).max(180)));
+    let geo_painel = geo_painel.clamp(260, 280.min((geo_largura - 320).max(260)));
     if geo_esquerda {
         meio.set_start_child(Some(&painel));
         meio.set_end_child(Some(&sobreposicao));
@@ -434,6 +436,7 @@ pub fn construir(
         refazer,
         sincronizando: Cell::new(false),
         rolagem_agendada: Cell::new(false),
+        painel_arrastado: Cell::new(false),
         timer_borda: std::cell::RefCell::new(None),
     });
     *widgets_ref.borrow_mut() = Some(widgets.clone());
@@ -456,34 +459,11 @@ pub fn construir(
     retraduzir(&app, &widgets);
     atualizar(&app, &widgets);
     widgets.janela.present();
-    // Janela maximizada abre mais larga que a geometria
-    // guardada e a posição inicial da divisória jogava o
-    // resto todo pra lateral (painel até o meio). Com a
-    // janela já no tamanho real, recoloca a divisória na
-    // largura guardada do painel, clampada.
-    // Maximizar pode chegar depois do primeiro idle
-    // (configure do compositor): recoloca algumas vezes no
-    // arranque, só encolhendo se passar do teto de abertura.
-    for atraso in [0u64, 300, 900] {
-        let widgets2 = widgets.clone();
-        gtk4::glib::timeout_add_local_once(std::time::Duration::from_millis(atraso), move || {
-            let total = widgets2.divisoria.width();
-            if total < 640 || widgets2.painel.width() <= 280 {
-                return;
-            }
-            let painel = geo_painel.clamp(180, 280.min((total - 320).max(180)));
-            let painel_inicio = widgets2
-                .divisoria
-                .start_child()
-                .map(|f| f == widgets2.painel.clone().upcast::<gtk4::Widget>())
-                .unwrap_or(false);
-            if painel_inicio {
-                widgets2.divisoria.set_position(painel);
-            } else {
-                widgets2.divisoria.set_position((total - painel).max(320));
-            }
-        });
-    }
+    // Largura da lateral: aplicar_lateral recoloca a
+    // divisória em toda abertura (documento aberto depois,
+    // lateral reaberta, maximizada tardia), não só no
+    // arranque — timer de arranque era o furo: abrir o PDF
+    // depois dos 900ms deixava a lateral gigante.
 
     if let Some(caminho) = arquivo_inicial {
         abrir_documento(&app, &widgets, caminho);

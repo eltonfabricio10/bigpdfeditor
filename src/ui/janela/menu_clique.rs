@@ -329,15 +329,6 @@ pub(in super::super) fn mostrar_menu_clique(app: &Compartilhado, widgets: &Tela,
             apagar_selecao,
         ));
         itens.push(item(
-            textos.mover_selecionados,
-            None,
-            pode_modificar || pode_preencher,
-            |app, widgets| {
-                let rotulo = app.borrow().textos().mover_selecionados;
-                status(widgets, rotulo);
-            },
-        ));
-        itens.push(item(
             textos.limpar_selecao,
             Some("Esc"),
             true,
@@ -349,7 +340,7 @@ pub(in super::super) fn mostrar_menu_clique(app: &Compartilhado, widgets: &Tela,
     }
     match selecao {
         Selecao::Campo(_) => {
-            itens.push(item(textos.preencher, None, pode_preencher, focar_selecao));
+            itens.push(item(textos.preencher, None, pode_preencher, editar_selecao));
             itens.push(item(
                 textos.data_de_hoje,
                 None,
@@ -368,15 +359,6 @@ pub(in super::super) fn mostrar_menu_clique(app: &Compartilhado, widgets: &Tela,
                 pode_preencher,
                 |app, widgets| aplicar_barra(app, widgets, AcaoBarra::LimparCampo),
             ));
-            itens.push(item(
-                textos.mover_arrastar,
-                None,
-                pode_preencher,
-                |app, widgets| {
-                    let rotulo = app.borrow().textos().mover_arrastar;
-                    status(widgets, rotulo);
-                },
-            ));
             let texto = texto_alvo.clone();
             itens.push(item(
                 textos.copiar_texto,
@@ -390,7 +372,7 @@ pub(in super::super) fn mostrar_menu_clique(app: &Compartilhado, widgets: &Tela,
                 textos.editar_texto,
                 None,
                 pode_modificar,
-                focar_selecao,
+                editar_selecao,
             ));
             let texto = texto_alvo.clone();
             itens.push(item(
@@ -611,18 +593,14 @@ pub(in super::super) fn mostrar_menu_clique(app: &Compartilhado, widgets: &Tela,
             "info-circle"
         } else if rotulo == textos.colar {
             "clipboard"
-        } else if rotulo == textos.centro_horizontal {
+        } else if rotulo.contains(textos.centro_horizontal) {
             "layout-align-center"
-        } else if rotulo == textos.centro_vertical {
+        } else if rotulo.contains(textos.centro_vertical) {
             "layout-align-middle"
-        } else if rotulo == textos.margem_esquerda {
+        } else if rotulo.contains(textos.margem_esquerda) {
             "layout-align-left"
-        } else if rotulo == textos.margem_direita {
+        } else if rotulo.contains(textos.margem_direita) {
             "layout-align-right"
-        } else if rotulo == textos.mover_selecionados {
-            "arrows-move"
-        } else if rotulo == textos.mover_arrastar {
-            "drag-drop"
         } else if rotulo == textos.preencher {
             "forms"
         } else {

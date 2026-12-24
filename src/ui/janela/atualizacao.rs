@@ -279,6 +279,7 @@ pub(in super::super) fn atualizar(app: &Compartilhado, widgets: &Tela) {
     widgets
         .fixo
         .set_size_request(largura_tela as i32, altura_tela as i32);
+    ajustar_margem_horizontal(widgets);
     widgets.area.queue_draw();
     widgets.entrada_pagina.set_visible(tem_doc);
     if tem_doc && !widgets.entrada_pagina.has_focus() {

@@ -13,10 +13,10 @@ pub enum Tema {
     Escuro,
 }
 
-/// Lateral é apoio: abre sensata (~260px) mesmo com config
-/// antiga envenenada larga; arrastar pode alargar na sessão
-/// e lembrar até o teto de arrasto, mas reabrir nunca passa
-/// do teto de abertura.
+/// Lateral é apoio: abre sempre entre 260 e 280px, mesmo
+/// com config antiga envenenada larga ou janela maximizada.
+/// Arrastar pode alargar só na sessão; o guardado nunca
+/// passa do teto de abertura, então gigante não persiste.
 pub const PAINEL_PADRAO: i32 = 260;
 pub const PAINEL_MINIMO: i32 = 180;
 pub const PAINEL_TETO_ABERTURA: i32 = 280;
@@ -80,7 +80,7 @@ impl Config {
     pub fn painel_abertura(&self) -> i32 {
         if self.painel_largura > 0 {
             self.painel_largura
-                .clamp(PAINEL_MINIMO, PAINEL_TETO_ABERTURA)
+                .clamp(PAINEL_PADRAO, PAINEL_TETO_ABERTURA)
         } else {
             PAINEL_PADRAO
         }
@@ -155,8 +155,16 @@ impl Config {
                 "janela_largura" => c.janela_largura = geometria_saneada(&valor, 640, 7680),
                 "janela_altura" => c.janela_altura = geometria_saneada(&valor, 480, 4320),
                 "janela_maximizada" => c.janela_maximizada = valor == "sim",
+                // Config envenenada (360, 640…) não abre
+                // gigante nem se regrava: cai no teto de
+                // abertura já na leitura.
                 "painel_largura" => {
-                    c.painel_largura = geometria_saneada(&valor, PAINEL_MINIMO, PAINEL_TETO_ARRASTO)
+                    c.painel_largura = match valor.trim().parse::<f64>() {
+                        Ok(numero) if numero.is_finite() && numero > 0.0 => (numero.round() as i64)
+                            .clamp(PAINEL_PADRAO as i64, PAINEL_TETO_ABERTURA as i64)
+                            as i32,
+                        _ => 0,
+                    }
                 }
                 "painel_esquerda" => c.painel_esquerda = valor == "sim",
                 "painel_oculto" => c.painel_oculto = valor == "sim",

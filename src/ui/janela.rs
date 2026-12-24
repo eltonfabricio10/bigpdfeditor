@@ -292,6 +292,11 @@ pub(super) struct Widgets {
     /// Verdadeiro quando já há um acompanhar_rolagem reagendado
     /// no idle (callback reentrante não empilha reagendamentos).
     pub(super) rolagem_agendada: Cell<bool>,
+    /// Ele arrastou a divisória nesta abertura da lateral:
+    /// largura da sessão manda (pode passar de 280) até a
+    /// lateral fechar/reabrir. Sem arrasto, abertura fica
+    /// sempre entre 260 e 280px.
+    pub(super) painel_arrastado: Cell<bool>,
     /// Timer da rolagem automática ao arrastar perto da borda.
     pub(super) timer_borda: std::cell::RefCell<Option<gtk4::glib::SourceId>>,
 }

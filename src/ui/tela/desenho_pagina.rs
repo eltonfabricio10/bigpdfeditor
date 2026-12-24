@@ -608,11 +608,11 @@ pub(in super::super) fn desenhar_pagina(
             contexto.set_source_rgb(Cor::AZUL_CANETA.r, Cor::AZUL_CANETA.g, Cor::AZUL_CANETA.b);
             // Recuo inclui metade do traço: sem isso a ponta
             // do X passa da borda do vão e monta no colchete.
-            let espessura = (ar.largura.min(ar.altura) * 0.2).clamp(1.4, 3.0);
+            let espessura = (ar.largura.min(ar.altura) * 0.18).clamp(1.2, 2.4);
             // Recuo por eixo: na largura prende o traço dentro
             // do vão; na altura fica curto pro X seguir grande.
-            let folga_x = espessura / 2.0 + 0.2;
-            let folga_y = 0.5;
+            let folga_x = (espessura / 2.0 + 0.9).max(ar.largura * 0.18);
+            let folga_y = (ar.altura * 0.14).max(0.9);
             contexto.set_line_width(espessura);
             contexto.move_to(ar.x + folga_x, ar.y + folga_y);
             contexto.line_to(ar.direita() - folga_x, ar.baixo() - folga_y);

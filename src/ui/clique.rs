@@ -2,7 +2,10 @@
 //! Tab entre campos, arrastar imagem. Área em branco não cria
 //! nada: editor só abre onde já tem campo, texto ou imagem.
 
-use super::janela::{App, Compartilhado, Selecao, Tela, atualizar, focar_selecao, status};
+use super::janela::{
+    App, Compartilhado, Selecao, Tela, atualizar, cursor_no_clique, flush_editor, focar_selecao,
+    status,
+};
 use super::tela::{deslocamento_em, deslocamentos_blocos};
 use bigpdfeditor::modelo::*;
 use bigpdfeditor::reflow;
@@ -424,6 +427,10 @@ pub(super) fn selecionar_alvo(
         _ => Selecao::Nenhuma,
     };
     a.selecao = selecao;
+    // Clique direito seleciona, não edita: flag de edição
+    // velha não pode focar editor de outro alvo.
+    a.editando_campo = false;
+    a.editando_bloco = false;
     drop(a);
     atualizar(app, widgets);
     selecao
@@ -449,6 +456,9 @@ pub(super) fn clicar_folha(
     if !app.borrow().paginas_detectadas.contains(&pagina_clique) {
         super::janela::detectar_pagina_em(app, Some(widgets), pagina_clique, true);
     }
+    // Fecha o texto no modelo antes de trocar de alvo
+    // (debounce de 120 ms não pode escrever no bloco novo).
+    flush_editor(app, widgets);
     // Texto ainda no editor (debounce de 120 ms): caixa
     // recém-digitada não pode parecer vazia ao clicar fora.
     let texto_editor = if app.borrow().editando_bloco {
@@ -640,14 +650,19 @@ pub(super) fn clicar_folha(
             if !pode_preencher {
                 sem_permissao!();
             }
+            // 2x entra digitando; já digitando, clicar em
+            // qualquer lugar do campo mantém e põe o cursor
+            // onde clicou (não sai da edição).
+            let ja_editando = a.selecao == Selecao::Campo(i) && a.editando_campo;
             a.editando_bloco = false;
             a.selecao = Selecao::Campo(i);
-            a.editando_campo = n_press >= 2;
+            a.editando_campo = n_press >= 2 || ja_editando;
             let editando = a.editando_campo;
             drop(a);
             atualizar(app, widgets);
             if editando {
                 focar_selecao(app, widgets);
+                cursor_no_clique(app, widgets, x_tela, y_tela);
             }
         }
         AlvoClique::ImagemOriginal(i) => {
@@ -665,13 +680,16 @@ pub(super) fn clicar_folha(
             }
             // Clicou 1 vez move/estica, clicou 2x edita
             // (definição do Elton). Preencher segue 1 clique.
+            let ja_editando = a.selecao == Selecao::Bloco(i) && a.editando_bloco;
             a.selecao = Selecao::Bloco(i);
-            a.editando_bloco = n_press >= 2;
+            a.editando_bloco = n_press >= 2 || ja_editando;
+            a.editando_campo = false;
             let editando = a.editando_bloco;
             drop(a);
             atualizar(app, widgets);
             if editando {
                 focar_selecao(app, widgets);
+                cursor_no_clique(app, widgets, x_tela, y_tela);
             }
         }
         AlvoClique::Caminho(i) => {

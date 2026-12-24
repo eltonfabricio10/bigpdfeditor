@@ -58,7 +58,8 @@ pub(in super::super) fn css_editor(
         ".bloco-folha, .bloco-folha text, .campo-folha {{ \
          font-family: {}, {}; line-height: {}px; \
          color: {}; font-weight: {}; font-style: {}; \
-         text-decoration: {}; padding: 0; min-height: 0; background-color: {}; }}",
+         text-decoration: {}; padding: 0; min-height: 0; background-color: {}; }} \
+         .campo-folha {{ padding-bottom: {}px; }}",
         familias,
         reserva,
         (formato.altura_linha() * zoom).max(1.0),
@@ -78,6 +79,11 @@ pub(in super::super) fn css_editor(
         } else {
             "transparent"
         },
+        // Entry centra o texto na caixa; padding-bottom
+        // dobra o deslocamento pra cima que antes era da
+        // caixa inteira (base digitando = base final, sem
+        // pulo ao sair, borda no fundo reconhecido).
+        ((formato.tamanho * 0.29 + 1.0) * 2.0 * zoom).max(0.0),
     )
 }
 
@@ -327,16 +333,13 @@ pub(in super::super) fn posicionar_editores(app: &Compartilhado, widgets: &Tela)
                     // Altura da linha do campo, nada vazando
                     // abaixo da linha do formulário; base do
                     // texto no mesmo lugar digitando e depois.
-                    let area = Retangulo::new(
-                        area.x,
-                        // Entry centra o texto numa caixa mais alta
-                        // que a do campo: sobe o editor pra base
-                        // digitando cair na base final (medido:
-                        // sem isso o texto subia ~5px ao sair).
-                        area.y - formato.tamanho * 0.29 - 1.0,
-                        area.largura,
-                        area.altura,
-                    );
+                    // Caixa do editor EXATAMENTE na área
+                    // reconhecida (borda alinhada ao fundo
+                    // azul). Quem sobe é o texto dentro dela,
+                    // via padding-bottom no CSS — deslocar a
+                    // caixa inteira deixava a borda fora do
+                    // fundo (foto do Elton).
+                    let _ = &formato;
                     Foto::Campo {
                         pos: posicao_editor(a.origem_pagina(campo.pagina), (ox, oy), area, a.zoom),
                         texto: campo.texto.clone(),
@@ -548,6 +551,84 @@ pub(in super::super) fn mostrar_sugestao(app: &Compartilhado, widgets: &Tela) {
             widgets.sugestao.queue_resize();
         }
         None => widgets.sugestao.set_visible(false),
+    }
+}
+
+/// Menu de clique direito → Preencher/Editar texto: abre o
+/// editor digitando de verdade. focar_selecao sozinho não
+/// fazia nada aqui — ele só foca quem já está editando, e o
+/// clique direito seleciona sem editar (1 clique move).
+pub(in super::super) fn editar_selecao(app: &Compartilhado, widgets: &Tela) {
+    {
+        let mut a = app.borrow_mut();
+        match a.selecao {
+            Selecao::Campo(_) => {
+                a.editando_campo = true;
+                a.editando_bloco = false;
+            }
+            Selecao::Bloco(_) => {
+                a.editando_bloco = true;
+                a.editando_campo = false;
+            }
+            _ => return,
+        }
+    }
+    atualizar(app, widgets);
+    focar_selecao(app, widgets);
+}
+
+/// Cursor onde clicou, em qualquer lugar do campo/bloco
+/// (não só em cima do texto antigo): clicar na parte vazia
+/// da área reconhecida também digita ali. Coordenadas em
+/// espaço do documento (x_tela/y_tela de clicar_folha).
+pub(in super::super) fn cursor_no_clique(
+    app: &Compartilhado,
+    widgets: &Tela,
+    x_tela: f64,
+    y_tela: f64,
+) {
+    let (ox, oy) = origem_visual(app, widgets);
+    let selecao = app.borrow().selecao;
+    match selecao {
+        Selecao::Campo(_) => {
+            let Some((ex, _)) = widgets
+                .entrada
+                .translate_coordinates(&widgets.camada, 0.0, 0.0)
+            else {
+                return;
+            };
+            let local_x = x_tela + ox - ex;
+            let texto = widgets.entrada.text().to_string();
+            let layout = widgets.entrada.create_pango_layout(Some(&texto));
+            if let Some(attrs) = widgets.entrada.attributes() {
+                layout.set_attributes(Some(&attrs));
+            }
+            let (_, indice, _) =
+                layout.xy_to_index((local_x * gtk4::pango::SCALE as f64) as i32, 0);
+            let posicao = texto[..(indice.max(0) as usize).min(texto.len())]
+                .chars()
+                .count() as i32;
+            widgets.entrada.grab_focus();
+            gtk4::prelude::EditableExt::set_position(&widgets.entrada, posicao);
+        }
+        Selecao::Bloco(_) => {
+            let Some((ex, ey)) = widgets
+                .texto
+                .translate_coordinates(&widgets.camada, 0.0, 0.0)
+            else {
+                return;
+            };
+            let local = (
+                (x_tela + ox - ex).max(0.0) as i32,
+                (y_tela + oy - ey).max(0.0) as i32,
+            );
+            if let Some(iter) = widgets.texto.iter_at_location(local.0, local.1) {
+                let buffer = widgets.texto.buffer();
+                buffer.place_cursor(&iter);
+                widgets.texto.grab_focus();
+            }
+        }
+        _ => {}
     }
 }
 

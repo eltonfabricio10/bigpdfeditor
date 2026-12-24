@@ -27,6 +27,54 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
 use std::rc::Rc;
 
+/// Recoloca a divisória na largura de abertura (260–280),
+/// salvo se ele arrastou a divisória nesta abertura — aí a
+/// largura da sessão manda. É o conserto da lateral
+/// gigante: painel escondido fazia a divisória ir pro fim
+/// e, ao mostrar (documento aberto depois do arranque,
+/// lateral reaberta, janela maximizada), o painel pegava a
+/// largura natural do conteúdo, sem teto nenhum.
+pub(in super::super) fn recolocar_lateral_abertura(app: &Compartilhado, widgets: &Tela) {
+    if widgets.painel_arrastado.get() || !widgets.painel.is_visible() {
+        return;
+    }
+    let total = widgets.divisoria.width();
+    if total < 640 {
+        return;
+    }
+    let abertura = app
+        .borrow()
+        .config
+        .painel_abertura()
+        .clamp(260, 280.min((total - 320).max(260)));
+    let painel_inicio = widgets
+        .divisoria
+        .start_child()
+        .map(|f| f == widgets.painel.clone().upcast::<gtk4::Widget>())
+        .unwrap_or(false);
+    let posicao = if painel_inicio {
+        abertura
+    } else {
+        (total - abertura).max(320)
+    };
+    if widgets.divisoria.position() != posicao {
+        widgets.divisoria.set_position(posicao);
+    }
+}
+
+/// Agenda a recolocação depois da alocação real (idle e
+/// respiros curtos pro configure tardio do compositor ao
+/// maximizar). Arrasto dele no meio cancela pelo flag.
+fn agendar_recolocar_lateral(app: &Compartilhado, widgets: &Tela) {
+    for atraso in [0u64, 150, 500] {
+        let app = app.clone();
+        let widgets = widgets.clone();
+        gtk4::glib::timeout_add_local_once(std::time::Duration::from_millis(atraso), move || {
+            recolocar_lateral_abertura(&app, &widgets);
+        });
+    }
+}
+
 pub(in super::super) fn aplicar_lateral(app: &Compartilhado, widgets: &Tela, tem_doc: bool) {
     let (esquerda, oculto, largura_painel) = {
         let a = app.borrow();
@@ -69,7 +117,23 @@ pub(in super::super) fn aplicar_lateral(app: &Compartilhado, widgets: &Tela, tem
             widgets.divisoria.set_position((total - largura).max(320));
         }
     }
-    widgets.painel.set_visible(tem_doc && !oculto);
+    let vai_mostrar = tem_doc && !oculto;
+    let estava_visivel = widgets.painel.is_visible();
+    if vai_mostrar && !estava_visivel {
+        // Abertura nova: largura volta pro sensato, arrasto
+        // da abertura anterior não vaza pra esta.
+        widgets.painel_arrastado.set(false);
+    }
+    widgets.painel.set_visible(vai_mostrar);
+    if vai_mostrar && !widgets.painel_arrastado.get() {
+        // Agora (posição antes da alocação) e depois dela:
+        // zoom, dropdown, maximizar ou abrir documento não
+        // podem deixar a lateral fora de 260–280.
+        recolocar_lateral_abertura(app, widgets);
+        if !estava_visivel {
+            agendar_recolocar_lateral(app, widgets);
+        }
+    }
     widgets.botao_lateral.set_sensitive(tem_doc);
     let textos = app.borrow().textos();
     widgets.botao_lateral.set_tooltip_text(Some(if oculto {
@@ -79,6 +143,21 @@ pub(in super::super) fn aplicar_lateral(app: &Compartilhado, widgets: &Tela, tem
     }));
     if widgets.botao_lateral.is_active() == oculto {
         widgets.botao_lateral.set_active(!oculto);
+    }
+}
+
+/// Barra horizontal só quando a folha passa da largura
+/// vista: a margem de baixo da folha/camada (que impede a
+/// folha desenhada de cobrir a barra) só existe nesse
+/// caso — sem folha larga, sem faixa morta no rodapé.
+/// Vertical continua sempre, margem direita fixa.
+pub(in super::super) fn ajustar_margem_horizontal(widgets: &Tela) {
+    let hadj = widgets.rolagem.hadjustment();
+    let precisa = hadj.page_size() > 0.0 && hadj.upper() > hadj.page_size() + 1.0;
+    let margem = if precisa { LARGURA_BARRA_ROLAGEM } else { 0 };
+    if widgets.area.margin_bottom() != margem {
+        widgets.area.set_margin_bottom(margem);
+        widgets.camada.set_margin_bottom(margem);
     }
 }
 
@@ -119,7 +198,7 @@ pub(in super::super) fn guardar_geometria(app: &Compartilhado, widgets: &Tela) {
     // sessão, mas o guardado fica no teto de abertura —
     // config antiga larga não se perpetua regravando.
     a.config.painel_largura = if painel >= 180 {
-        painel.min(280)
+        painel.clamp(260, 280)
     } else {
         a.config.painel_abertura()
     };
@@ -508,16 +587,24 @@ pub(in super::super) fn flush_editor(app: &Compartilhado, widgets: &Tela) {
     // Lê o editor sem segurar borrow: ler widget pode emitir
     // sinal, e sinal com borrow segurado é o panic de
     // reentrância que derrubava o app rolando.
-    let selecao = app.borrow().selecao;
+    // Só quem está editando de verdade escreve no modelo.
+    // Editor escondido guarda o texto do bloco/campo anterior;
+    // despejar isso no selecionado (1 clique move, sem editar)
+    // colava texto que ninguém copiou — relato do Elton no
+    // botão direito, que chama flush antes de abrir o menu.
+    let (selecao, editando_bloco, editando_campo) = {
+        let a = app.borrow();
+        (a.selecao, a.editando_bloco, a.editando_campo)
+    };
     let mut trechos_editor: Vec<TrechoEstilo> = Vec::new();
     let texto_editor = match selecao {
-        Selecao::Bloco(_) => {
+        Selecao::Bloco(_) if editando_bloco => {
             let buffer = widgets.texto.buffer();
             let (inicio, fim) = buffer.bounds();
             trechos_editor = ler_trechos_editor(&buffer);
             Some(buffer.text(&inicio, &fim, false).to_string())
         }
-        Selecao::Campo(_) => Some(widgets.entrada.text().to_string()),
+        Selecao::Campo(_) if editando_campo => Some(widgets.entrada.text().to_string()),
         _ => None,
     };
     let Some(texto) = texto_editor else { return };

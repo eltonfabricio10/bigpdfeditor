@@ -298,12 +298,35 @@ pub(in super::super) fn ligar(app: &Compartilhado, widgets: &Tela, botoes: Botoe
         let widgets2 = widgets.clone();
         widgets.janela.connect_maximized_notify(move |_| {
             agendar_geometria(&app2, &widgets2);
+            // Maximizar depois de abrir não joga o resto da
+            // janela pra lateral.
+            let app3 = app2.clone();
+            let widgets3 = widgets2.clone();
+            gtk4::glib::timeout_add_local_once(std::time::Duration::from_millis(150), move || {
+                recolocar_lateral_abertura(&app3, &widgets3)
+            });
         });
         let app2 = app.clone();
         let widgets2 = widgets.clone();
         widgets.divisoria.connect_position_notify(move |_| {
             agendar_geometria(&app2, &widgets2);
         });
+    }
+    // Arrastar a divisória é escolha dele na sessão: marca
+    // pra recolocação de abertura não brigar com a mão dele.
+    // Só conta perto da alça (posição da divisória).
+    {
+        let widgets2 = widgets.clone();
+        let arrasto = gtk4::GestureDrag::new();
+        arrasto.set_button(1);
+        arrasto.set_propagation_phase(gtk4::PropagationPhase::Capture);
+        arrasto.connect_drag_begin(move |_, x, _| {
+            let alca = widgets2.divisoria.position() as f64;
+            if (x - alca).abs() <= 10.0 {
+                widgets2.painel_arrastado.set(true);
+            }
+        });
+        widgets.divisoria.add_controller(arrasto);
     }
     // Fechar com edição não salva: pergunta antes de perder.
     {
@@ -326,6 +349,20 @@ pub(in super::super) fn ligar(app: &Compartilhado, widgets: &Tela, botoes: Botoe
             .rolagem
             .vadjustment()
             .connect_value_changed(move |_| acompanhar_rolagem(&app, &widgets2));
+    }
+    // Redimensionar a janela pode fazer a barra horizontal
+    // aparecer/sumir sem passar por atualizar().
+    {
+        let widgets2 = widgets.clone();
+        widgets
+            .rolagem
+            .hadjustment()
+            .connect_page_size_notify(move |_| ajustar_margem_horizontal(&widgets2));
+        let widgets2 = widgets.clone();
+        widgets
+            .rolagem
+            .hadjustment()
+            .connect_upper_notify(move |_| ajustar_margem_horizontal(&widgets2));
     }
     // Barra flutuante e editores acompanham a rolagem.
     for ajuste in [widgets.rolagem.hadjustment(), widgets.rolagem.vadjustment()] {
@@ -423,7 +460,11 @@ pub(in super::super) fn ligar(app: &Compartilhado, widgets: &Tela, botoes: Botoe
             let app = &app_entrada;
             let widgets2 = &widgets_entrada;
             let mut a = app.borrow_mut();
-            if let Selecao::Campo(i) = a.selecao {
+            // Editor escondido não escreve: texto velho dele
+            // não pode cair no campo só selecionado.
+            if a.editando_campo
+                && let Selecao::Campo(i) = a.selecao
+            {
                 let texto = entrada.text().to_string();
                 if a.estado.campos.get(i).map(|c| &c.texto) != Some(&texto) {
                     a.retrato();
@@ -494,7 +535,10 @@ pub(in super::super) fn ligar(app: &Compartilhado, widgets: &Tela, botoes: Botoe
                     let (inicio, fim) = buffer.bounds();
                     let texto = buffer.text(&inicio, &fim, false).to_string();
                     let mut a = app.borrow_mut();
-                    if let Selecao::Bloco(i) = a.selecao
+                    // Debounce pode disparar depois de trocar de
+                    // bloco: só escreve se ainda está editando.
+                    if a.editando_bloco
+                        && let Selecao::Bloco(i) = a.selecao
                         && a.estado.blocos.get(i).map(|b| &b.texto) != Some(&texto)
                     {
                         a.retrato();

@@ -1008,9 +1008,9 @@ pub fn salvar_copia_opcoes(
                 &|t: &mut Tela, y_destino: f64| {
                     let a = Retangulo::new(area.x, y_destino, area.largura, area.altura);
                     let cor = crate::modelo::Cor::AZUL_CANETA;
-                    let espessura = (a.largura.min(a.altura) * 0.2).clamp(1.4, 3.0);
-                    let folga_x = espessura / 2.0 + 0.2;
-                    let folga_y = 0.5;
+                    let espessura = (a.largura.min(a.altura) * 0.18).clamp(1.2, 2.4);
+                    let folga_x = (espessura / 2.0 + 0.9).max(a.largura * 0.18);
+                    let folga_y = (a.altura * 0.14).max(0.9);
                     t.linha(
                         a.x + folga_x,
                         a.y + folga_y,
