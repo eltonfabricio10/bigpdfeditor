@@ -92,7 +92,7 @@ pub(in super::super) fn atualizar_arrasto(
             dx.abs(),
             dy.abs(),
         );
-        a.selecao_area = Some(itens_no_retangulo(&a, pagina_inicial, ret));
+        a.selecao_area = Some(itens_no_retangulo(&mut a, pagina_inicial, ret));
         drop(a);
         widgets.area.queue_draw();
         return;
@@ -451,10 +451,16 @@ pub(in super::super) fn atualizar_arrasto(
                             c.deslocamento = (ix + ddx, iy + ddy);
                         }
                     }
-                    _ => {
+                    2 => {
                         if let Some(img) = a.estado.imagens.get_mut(*i) {
                             img.area.x = ix + ddx;
                             img.area.y = iy + ddy;
+                        }
+                    }
+                    _ => {
+                        if let Some(forma) = a.estado.formas.get_mut(*i) {
+                            forma.area.x = ix + ddx;
+                            forma.area.y = iy + ddy;
                         }
                     }
                 }
@@ -627,7 +633,7 @@ mod testes_clique {
     pub(in super::super) fn branco_nao_abre_nada() {
         // Clique em área em branco: nenhum alvo, nenhum editor.
         assert_eq!(
-            alvo_clique(None, None, None, None, None, None, None),
+            alvo_clique(None, None, None, None, None, None),
             AlvoClique::Nada
         );
     }
@@ -636,61 +642,50 @@ mod testes_clique {
     pub(in super::super) fn preencher_e_reescrever_nao_misturam() {
         // Só campo: preencher. Só parágrafo: reescrever.
         assert_eq!(
-            alvo_clique(None, None, None, Some(2), None, None, None),
+            alvo_clique(None, None, None, Some(2), None, None),
             AlvoClique::Campo(2)
         );
         assert_eq!(
-            alvo_clique(None, None, None, None, None, Some(3), None),
+            alvo_clique(None, None, None, None, None, Some(3)),
             AlvoClique::Paragrafo(3)
         );
         // Sobreposição de verdade no desenho: campo ganha (uso
         // pesado), e abre um só — nunca os dois.
         assert_eq!(
-            alvo_clique(None, None, None, Some(2), None, Some(3), None),
+            alvo_clique(None, None, None, Some(2), None, Some(3)),
             AlvoClique::Campo(2)
         );
         // Caixinha ganha do campo/parágrafo embaixo dela.
         assert_eq!(
-            alvo_clique(None, None, Some(1), Some(2), None, Some(3), None),
+            alvo_clique(None, None, Some(1), Some(2), None, Some(3)),
             AlvoClique::Caixinha(1)
         );
         // Imagem em cima de tudo: só imagem, texto/campo embaixo
         // não rouba (regra do Elton).
         assert_eq!(
-            alvo_clique(
-                Some(0),
-                Some(5),
-                Some(1),
-                Some(2),
-                Some(4),
-                Some(3),
-                Some(7)
-            ),
+            alvo_clique(Some(0), Some(5), Some(1), Some(2), Some(4), Some(3)),
             AlvoClique::ImagemColocada(0)
         );
         assert_eq!(
-            alvo_clique(None, Some(5), Some(1), Some(2), Some(4), Some(3), Some(7)),
+            alvo_clique(None, Some(5), Some(1), Some(2), Some(4), Some(3)),
             AlvoClique::ImagemOriginal(4)
         );
         // Forma por cima do texto/campo: só a forma.
         assert_eq!(
-            alvo_clique(None, Some(5), Some(1), Some(2), None, Some(3), Some(7)),
+            alvo_clique(None, Some(5), Some(1), Some(2), None, Some(3)),
             AlvoClique::Forma(5)
         );
-        // Linha do documento: campo e texto ganham dela
-        // (linha de preencher continua campo); sozinha, ela
-        // vira elemento.
+        // Linha do documento não é alvo de clique (decisão
+        // do Elton: atrapalhava virando elemento a cada
+        // clique); só o retângulo de seleção a pega. Campo
+        // e texto sobre ela continuam os alvos deles.
         assert_eq!(
-            alvo_clique(None, None, None, Some(2), None, None, Some(7)),
+            alvo_clique(None, None, None, Some(2), None, None),
             AlvoClique::Campo(2)
         );
         assert_eq!(
-            alvo_clique(None, None, None, None, None, Some(3), Some(7)),
+            alvo_clique(None, None, None, None, None, Some(3)),
             AlvoClique::Paragrafo(3)
-        );
-        assert_eq!(
-            alvo_clique(None, None, None, None, None, None, Some(7)),
-            AlvoClique::Caminho(7)
         );
     }
 

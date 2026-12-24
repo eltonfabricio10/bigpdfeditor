@@ -155,9 +155,14 @@ pub(in super::super) fn cancelar_inserir_caixa_texto(app: &Compartilhado, widget
     status_documento(app, widgets);
 }
 
-/// Apagar a caixa de texto inserida selecionada: sai da
-/// lista (não é texto do documento pra restaurar).
-pub(in super::super) fn apagar_caixa_texto(app: &Compartilhado, widgets: &Tela) {
+/// Excluir o bloco de texto selecionado inteiro — original
+/// do documento ou caixa inserida. Caixa sai da lista; bloco
+/// original fica como lápide vazia (texto apagado, original
+/// guardado): a cópia omite o texto do fluxo, sem fantasma, e
+/// o desfazer traz de volta. Antes só existia "excluir texto
+/// editado" (que na verdade restaurava o original) e bloco
+/// intacto não tinha como excluir.
+pub(in super::super) fn apagar_bloco(app: &Compartilhado, widgets: &Tela) {
     flush_editor(app, widgets);
     let mut a = app.borrow_mut();
     if !a.pode_modificar() {
@@ -165,12 +170,21 @@ pub(in super::super) fn apagar_caixa_texto(app: &Compartilhado, widgets: &Tela) 
         return;
     }
     if let Selecao::Bloco(i) = a.selecao
-        && a.estado.blocos.get(i).map(|b| b.eh_inserido()) == Some(true)
+        && i < a.estado.blocos.len()
     {
         a.registrar();
-        a.estado.blocos.remove(i);
+        if a.estado.blocos[i].eh_inserido() {
+            a.estado.blocos.remove(i);
+        } else {
+            let bloco = &mut a.estado.blocos[i];
+            bloco.texto = String::new();
+            bloco.trechos.clear();
+            bloco.deslocamento = (0.0, 0.0);
+            bloco.largura_extra = 0.0;
+        }
         a.selecao = Selecao::Nenhuma;
         a.editando_bloco = false;
+        a.hover = None;
     }
     drop(a);
     atualizar(app, widgets);

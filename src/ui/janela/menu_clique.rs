@@ -2,7 +2,7 @@
 
 #![allow(unused_imports)]
 use super::super::acoes::{
-    abrir_configuracoes, alinhar_na_folha, apagar_caixa_texto, apagar_forma, apagar_imagem,
+    abrir_configuracoes, alinhar_na_folha, apagar_bloco, apagar_forma, apagar_imagem,
     apagar_pagina, duplicar_pagina, escolher_imagem, escolher_salvar, girar_imagem, girar_pagina,
     inserir_assinatura, inserir_caixa_texto, inserir_data, inserir_forma, inserir_pagina_branco,
     tamanho_imagem_cm,
@@ -222,6 +222,11 @@ pub(in super::super) fn apagar_selecao(app: &Compartilhado, widgets: &Tela) {
             img.apagada = true;
         }
     }
+    for &i in &sel.formas {
+        if let Some(forma) = a.estado.formas.get_mut(i) {
+            forma.apagada = true;
+        }
+    }
     for &i in &sel.originais {
         if let Some(original) = a.imagens_originais.get(i).cloned() {
             a.estado.imagens.push(Imagem {
@@ -394,16 +399,21 @@ pub(in super::super) fn mostrar_menu_clique(app: &Compartilhado, widgets: &Tela,
                     move |app, widgets| aplicar_barra(app, widgets, AcaoBarra::AlinharFolha(tipo)),
                 ));
             }
-            if bloco_inserido {
+            // Excluir o bloco inteiro sempre — intacto,
+            // editado ou caixa inserida.
+            itens.push(item(
+                if bloco_inserido {
+                    textos.apagar_caixa_texto
+                } else {
+                    textos.apagar_bloco
+                },
+                Some("Delete"),
+                pode_modificar,
+                apagar_bloco,
+            ));
+            if bloco_editado && !bloco_inserido {
                 itens.push(item(
-                    textos.apagar_caixa_texto,
-                    Some("Delete"),
-                    pode_modificar,
-                    apagar_caixa_texto,
-                ));
-            } else if bloco_editado {
-                itens.push(item(
-                    textos.apagar_texto_editado,
+                    textos.restaurar_texto_original,
                     None,
                     pode_modificar,
                     |app, widgets| {
@@ -556,7 +566,7 @@ pub(in super::super) fn mostrar_menu_clique(app: &Compartilhado, widgets: &Tela,
             "copy"
         } else if rotulo == textos.apagar_selecionados
             || rotulo == textos.apagar_imagem
-            || rotulo == textos.apagar_texto_editado
+            || rotulo == textos.apagar_bloco
         {
             "trash"
         } else if rotulo == textos.limpar_campo || rotulo == textos.limpar_selecao {
@@ -601,6 +611,8 @@ pub(in super::super) fn mostrar_menu_clique(app: &Compartilhado, widgets: &Tela,
             "layout-align-left"
         } else if rotulo.contains(textos.margem_direita) {
             "layout-align-right"
+        } else if rotulo == textos.restaurar_texto_original {
+            "arrow-back-up"
         } else if rotulo == textos.preencher {
             "forms"
         } else {
@@ -661,8 +673,9 @@ pub(in super::super) fn copiar_atual(app: &Compartilhado, widgets: &Tela) {
     }
 }
 
-/// Menu Editar → Apagar seleção: seleção de área, senão a
-/// imagem selecionada (o Delete da folha faz o mesmo).
+/// Menu Editar → Apagar seleção: seleção de área, senão o
+/// elemento selecionado — forma, bloco de texto ou imagem
+/// (o Delete da folha faz o mesmo).
 pub(in super::super) fn apagar_atual(app: &Compartilhado, widgets: &Tela) {
     if app
         .borrow()
@@ -674,12 +687,8 @@ pub(in super::super) fn apagar_atual(app: &Compartilhado, widgets: &Tela) {
         apagar_selecao(app, widgets);
     } else if matches!(app.borrow().selecao, Selecao::Forma(_)) {
         apagar_forma(app, widgets);
-    } else if {
-        let a = app.borrow();
-        matches!(a.selecao, Selecao::Bloco(i)
-            if a.estado.blocos.get(i).map(|b| b.eh_inserido()) == Some(true))
-    } {
-        apagar_caixa_texto(app, widgets);
+    } else if matches!(app.borrow().selecao, Selecao::Bloco(_)) {
+        apagar_bloco(app, widgets);
     } else {
         apagar_imagem(app, widgets);
     }

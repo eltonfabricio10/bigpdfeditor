@@ -164,7 +164,9 @@ impl Default for Formatacao {
             familia: Familia::SemSerifa,
             nome_fonte: None,
             tamanho: 11.0,
-            cor: Cor::AZUL_CANETA,
+            // Recém-instalado, cor padrão é preto (decisão
+            // do Elton); azul só se ele escolher e salvar.
+            cor: Cor::PRETO,
             negrito: false,
             italico: false,
             sublinhado: false,

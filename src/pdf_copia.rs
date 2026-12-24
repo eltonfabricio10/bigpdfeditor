@@ -519,8 +519,21 @@ pub fn salvar_copia_opcoes(
             .filter(|f| f.pagina == indice && f.original_mexida())
             .filter_map(|f| f.original.as_ref().map(|o| o.ocorrencia))
             .collect();
-        let reconstruir =
-            !editados.is_empty() || !imagens_originais.is_empty() || !formas_mexidas.is_empty();
+        // Campo que veio preenchido e mudou: reconstrói pra
+        // omitir o valor antigo do fluxo. Só cobrir com
+        // branco deixava o texto antigo extraível sob a
+        // cobertura — reabrir a cópia duplicava sobreposto.
+        let campos_com_valor_antigo: Vec<&crate::modelo::Campo> = estado
+            .campos
+            .iter()
+            .filter(|c| {
+                c.pagina == indice && c.texto != c.texto_original && !c.texto_original.is_empty()
+            })
+            .collect();
+        let reconstruir = !editados.is_empty()
+            || !imagens_originais.is_empty()
+            || !formas_mexidas.is_empty()
+            || !campos_com_valor_antigo.is_empty();
 
         // Grupos do desenho original (parse uma vez por página mexida).
         let grupos = if reconstruir {
@@ -624,7 +637,7 @@ pub fn salvar_copia_opcoes(
             let bloco = &estado.blocos[i];
             let recurso_original = grupos
                 .iter()
-                .find(|g| g.tipo == Tipo::Texto && dentro(g, &bloco.area))
+                .find(|g| g.tipo == Tipo::Texto && grupo_da_area(g, &bloco.area))
                 .and_then(|g| g.recurso.clone());
             let fonte = fontes.para_bloco(&mut doc, &recursos, recurso_original.as_deref(), bloco);
             let linhas = reflow::quebrar_paragrafo_medido(
@@ -782,12 +795,24 @@ pub fn salvar_copia_opcoes(
                 if grupo.tipo == Tipo::Caminho && formas_mexidas.contains(&grupo.ordem) {
                     continue;
                 }
+                // Valor antigo de campo alterado: sai do fluxo
+                // (o novo entra na sobreposição), sem fantasma
+                // sob cobertura pra duplicar ao reabrir.
+                if grupo.tipo == Tipo::Texto
+                    && campos_com_valor_antigo
+                        .iter()
+                        .any(|campo| grupo_da_area(grupo, &campo.area))
+                {
+                    continue;
+                }
                 // Grupo dentro de um bloco editado: sai (será redesenhado).
                 let dono = editado_info.iter().find(|e| {
                     let bloco = &estado.blocos[e.indice];
                     // Caixa inserida não é dona de texto nenhum:
                     // o que está embaixo dela continua na cópia.
-                    !bloco.eh_inserido() && grupo.tipo == Tipo::Texto && dentro(grupo, &bloco.area)
+                    !bloco.eh_inserido()
+                        && grupo.tipo == Tipo::Texto
+                        && grupo_da_area(grupo, &bloco.area)
                 });
                 if let Some(info) = dono {
                     if !inseriu_redesenho.contains(&info.indice) {

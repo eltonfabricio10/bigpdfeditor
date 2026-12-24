@@ -800,8 +800,11 @@ msgstr "粘贴"
 msgid "Move (drag)"
 msgstr "移动（拖动）"
 
-msgid "Delete edited text"
-msgstr "删除已编辑文本"
+msgid "Delete text block"
+msgstr "删除文本块"
+
+msgid "Restore original text"
+msgstr "恢复原文"
 
 msgid "Copy"
 msgstr "复制"

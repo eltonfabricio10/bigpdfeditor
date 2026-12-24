@@ -800,8 +800,11 @@ msgstr "لصق"
 msgid "Move (drag)"
 msgstr "نقل (سحب)"
 
-msgid "Delete edited text"
-msgstr "حذف النص المعدّل"
+msgid "Delete text block"
+msgstr "حذف كتلة النص"
+
+msgid "Restore original text"
+msgstr "استعادة النص الأصلي"
 
 msgid "Copy"
 msgstr "نسخ"

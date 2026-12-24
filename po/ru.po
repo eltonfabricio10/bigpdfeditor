@@ -800,8 +800,11 @@ msgstr "Вставить"
 msgid "Move (drag)"
 msgstr "Переместить (перетащить)"
 
-msgid "Delete edited text"
-msgstr "Удалить изменённый текст"
+msgid "Delete text block"
+msgstr "Удалить текстовый блок"
+
+msgid "Restore original text"
+msgstr "Восстановить исходный текст"
 
 msgid "Copy"
 msgstr "Копировать"

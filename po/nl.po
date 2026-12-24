@@ -800,8 +800,11 @@ msgstr "Plakken"
 msgid "Move (drag)"
 msgstr "Verplaatsen (slepen)"
 
-msgid "Delete edited text"
-msgstr "Bewerkte tekst verwijderen"
+msgid "Delete text block"
+msgstr "Tekstblok verwijderen"
+
+msgid "Restore original text"
+msgstr "Originele tekst herstellen"
 
 msgid "Copy"
 msgstr "Kopiëren"

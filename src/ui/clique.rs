@@ -38,9 +38,6 @@ enum AlvoClique {
     Campo(usize),
     ImagemOriginal(usize),
     Paragrafo(usize),
-    /// Linha/desenho vetorial do documento (índice em
-    /// `caminhos`): vira elemento ao selecionar.
-    Caminho(usize),
     Nada,
 }
 
@@ -57,8 +54,11 @@ fn alvo_clique(
     campo: Option<usize>,
     imagem_original: Option<usize>,
     paragrafo: Option<usize>,
-    caminho: Option<usize>,
 ) -> AlvoClique {
+    // Linha/desenho do documento não é alvo de clique: ela
+    // atrapalhava o uso virando elemento a cada clique.
+    // Só vira elemento quando o retângulo de seleção a pega
+    // (ver `itens_no_retangulo`).
     if let Some(i) = imagem_colocada {
         AlvoClique::ImagemColocada(i)
     } else if let Some(i) = imagem_original {
@@ -71,47 +71,13 @@ fn alvo_clique(
         AlvoClique::Campo(i)
     } else if let Some(i) = paragrafo {
         AlvoClique::Paragrafo(i)
-    } else if let Some(i) = caminho {
-        // Linha do documento por último: campo (linha de
-        // preencher continua campo), caixinha e texto têm
-        // prioridade; separador/sublinhado/borda de tabela
-        // fora deles viram elemento.
-        AlvoClique::Caminho(i)
     } else {
         AlvoClique::Nada
     }
 }
 
-/// Linha/desenho vetorial do documento sob o ponto (faixa
-/// de algum segmento, com folga de clique). Já convertido
-/// em forma não entra: quem responde é a forma.
-pub(super) fn caminho_no_ponto(a: &App, pagina: usize, x: f64, y: f64) -> Option<usize> {
-    let folga = 3.0 / a.zoom.max(0.25);
-    a.caminhos
-        .iter()
-        .enumerate()
-        .rev()
-        .find(|(_, caminho)| {
-            caminho.pagina == pagina
-                && !a.estado.formas.iter().any(|f| {
-                    f.pagina == pagina
-                        && f.original
-                            .as_ref()
-                            .map(|o| o.ocorrencia == caminho.ocorrencia)
-                            .unwrap_or(false)
-                })
-                && caminho.faixas.iter().any(|faixa| {
-                    faixa
-                        .deslocado(0.0, deslocamento_em(a, pagina, faixa.y))
-                        .expandido(folga)
-                        .contem(x, y)
-                })
-        })
-        .map(|(i, _)| i)
-}
-
-/// Converte a linha clicada em forma-elemento (ou devolve a
-/// já convertida) e seleciona. Só selecionar não registra
+/// Converte a linha pega pelo retângulo de seleção em
+/// forma-elemento (ou devolve a já convertida). Só selecionar não registra
 /// nem marca alterado: mexer/apagar/cor é que conta.
 pub(super) fn selecionar_caminho(a: &mut App, indice: usize) -> Option<usize> {
     let caminho = a.caminhos.get(indice)?.clone();
@@ -253,6 +219,11 @@ pub(super) fn direcao_alca(area: Retangulo, x: f64, y: f64, alcance: f64) -> (i8
     (dir_x, dir_y)
 }
 
+/// Forma que o clique pode pegar: inserida, ou linha do
+/// documento já mexida (virou elemento pela seleção de área
+/// e foi movida/alterada). Linha intacta — mesmo já
+/// convertida por um retângulo que não mexeu nela — não é
+/// alvo de clique simples.
 fn forma_no_ponto(a: &App, pagina: usize, x: f64, y: f64) -> Option<usize> {
     a.estado
         .formas
@@ -261,6 +232,9 @@ fn forma_no_ponto(a: &App, pagina: usize, x: f64, y: f64) -> Option<usize> {
         .rev()
         .find(|(_, f)| {
             if f.pagina != pagina || f.apagada {
+                return false;
+            }
+            if f.original.is_some() && !f.original_mexida() {
                 return false;
             }
             let area = f.area.deslocado(0.0, deslocamento_em(a, pagina, f.area.y));
@@ -412,18 +386,21 @@ pub(super) fn selecionar_alvo(
         })
         .map(|(i, _)| i);
     let paragrafo = bloco_no_ponto(&a, pagina, x, y);
-    let forma = forma_no_ponto(&a, pagina, x, y);
-    let caminho = caminho_no_ponto(&a, pagina, x, y);
-    let selecao = match alvo_clique(imagem, forma, None, campo, original, paragrafo, caminho) {
+    // Linha já mexida não rouba campo/texto por cima dela.
+    let forma = forma_no_ponto(&a, pagina, x, y).filter(|&i| {
+        a.estado
+            .formas
+            .get(i)
+            .map(|f| f.original.is_none())
+            .unwrap_or(false)
+            || (campo.is_none() && paragrafo.is_none())
+    });
+    let selecao = match alvo_clique(imagem, forma, None, campo, original, paragrafo) {
         AlvoClique::ImagemColocada(i) => Selecao::Imagem(i),
         AlvoClique::Forma(i) => Selecao::Forma(i),
         AlvoClique::Campo(i) => Selecao::Campo(i),
         AlvoClique::ImagemOriginal(i) => Selecao::ImagemOriginal(i),
         AlvoClique::Paragrafo(i) => Selecao::Bloco(i),
-        AlvoClique::Caminho(i) => match selecionar_caminho(&mut a, i) {
-            Some(i) => Selecao::Forma(i),
-            None => Selecao::Nenhuma,
-        },
         _ => Selecao::Nenhuma,
     };
     a.selecao = selecao;
@@ -609,8 +586,15 @@ pub(super) fn clicar_folha(
         .map(|(i, _)| i);
     let paragrafo = bloco_no_ponto(&a, pagina, x, y);
 
-    let forma = forma_no_ponto(&a, pagina, x, y);
-    let caminho = caminho_no_ponto(&a, pagina, x, y);
+    // Linha já mexida não rouba caixinha/campo/texto.
+    let forma = forma_no_ponto(&a, pagina, x, y).filter(|&i| {
+        a.estado
+            .formas
+            .get(i)
+            .map(|f| f.original.is_none())
+            .unwrap_or(false)
+            || (caixinha.is_none() && campo.is_none() && paragrafo.is_none())
+    });
     match alvo_clique(
         imagem_colocada,
         forma,
@@ -618,7 +602,6 @@ pub(super) fn clicar_folha(
         campo,
         imagem_original,
         paragrafo,
-        caminho,
     ) {
         AlvoClique::ImagemColocada(i) => {
             a.editando_bloco = false;
@@ -691,20 +674,6 @@ pub(super) fn clicar_folha(
                 focar_selecao(app, widgets);
                 cursor_no_clique(app, widgets, x_tela, y_tela);
             }
-        }
-        AlvoClique::Caminho(i) => {
-            // Linha do documento vira elemento selecionado,
-            // como forma: mover/redimensionar/apagar/cor.
-            if !pode_modificar {
-                sem_permissao!();
-            }
-            a.editando_bloco = false;
-            a.selecao = match selecionar_caminho(&mut a, i) {
-                Some(i) => Selecao::Forma(i),
-                None => Selecao::Nenhuma,
-            };
-            drop(a);
-            atualizar(app, widgets);
         }
         AlvoClique::Nada => {
             // Área em branco (folha, margem ou respiro entre
@@ -1026,6 +995,8 @@ pub(super) fn atualizar_hover(app: &Compartilhado, widgets: &Tela, x_tela: f64, 
                 .deslocado(0.0, deslocamento_em(&a, pagina, original.area.y))
                 .contem(x, y)
     });
+    // Só forma inserida ou linha já mexida; linha intacta
+    // do documento não muda o ponteiro nem demarca.
     let forma_sob = forma_no_ponto(&a, pagina, x, y);
     let forma_inserida_sob = forma_sob
         .and_then(|i| a.estado.formas.get(i))
@@ -1054,9 +1025,9 @@ pub(super) fn atualizar_hover(app: &Compartilhado, widgets: &Tela, x_tela: f64, 
         .map(|(i, _)| (0u8, i));
     let paragrafo = bloco_no_ponto(&a, pagina, x, y).map(|i| (2u8, i));
     let editavel = campo.is_some() || paragrafo.is_some();
-    // Linha do documento (convertida ou não) e retângulo de
-    // seleção movem: mão, sem roubar campo/texto por cima.
-    let linha_sob = forma_sob.is_some() || caminho_no_ponto(&a, pagina, x, y).is_some();
+    // Linha já mexida e retângulo de seleção movem: mão,
+    // sem roubar campo/texto por cima. Linha intacta não.
+    let linha_sob = forma_sob.is_some();
     let selecao_sob = a
         .selecao_area
         .as_ref()

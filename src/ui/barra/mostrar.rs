@@ -43,6 +43,7 @@ impl Barra {
             .set_tooltip_text(Some(textos.aplicar_todos_dica));
         self.rotulo_dados.set_text(textos.dados_guardados);
         rotulo_botao(&self.botao_limpar, textos.limpar_campo);
+        rotulo_botao(&self.botao_apagar_bloco, textos.apagar_bloco);
         self.rotulo_espacamento.set_text(textos.espacamento_linhas);
         self.espacamento
             .set_tooltip_text(Some(textos.espacamento_linhas));

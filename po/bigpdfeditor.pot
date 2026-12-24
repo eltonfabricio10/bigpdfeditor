@@ -800,7 +800,10 @@ msgstr ""
 msgid "Move (drag)"
 msgstr ""
 
-msgid "Delete edited text"
+msgid "Delete text block"
+msgstr ""
+
+msgid "Restore original text"
 msgstr ""
 
 msgid "Copy"

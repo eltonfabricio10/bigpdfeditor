@@ -800,8 +800,11 @@ msgstr "הדבקה"
 msgid "Move (drag)"
 msgstr "הזזה (גרירה)"
 
-msgid "Delete edited text"
-msgstr "מחיקת טקסט ערוך"
+msgid "Delete text block"
+msgstr "מחיקת גוש טקסט"
+
+msgid "Restore original text"
+msgstr "שחזור הטקסט המקורי"
 
 msgid "Copy"
 msgstr "העתקה"

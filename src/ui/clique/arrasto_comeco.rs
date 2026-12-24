@@ -71,7 +71,7 @@ pub(in super::super) fn margem_arrastada(
 
 /// Itens da página que o retângulo de seleção pegou.
 pub(in super::super) fn itens_no_retangulo(
-    a: &App,
+    a: &mut App,
     pagina: usize,
     ret: Retangulo,
 ) -> super::super::janela::SelecaoArea {
@@ -142,6 +142,52 @@ pub(in super::super) fn itens_no_retangulo(
         })
         .map(|(i, _)| i)
         .collect();
+    // Formas inseridas dentro do retângulo entram também.
+    let mut formas: Vec<usize> = a
+        .estado
+        .formas
+        .iter()
+        .enumerate()
+        .filter(|(_, forma)| {
+            forma.pagina == pagina
+                && !forma.apagada
+                && forma
+                    .area
+                    .deslocado(0.0, deslocamento_em(a, pagina, forma.area.y))
+                    .sobreposicao(&ret)
+                    > 0.0
+        })
+        .map(|(i, _)| i)
+        .collect();
+    // Linha/desenho do documento: só vira elemento quando o
+    // retângulo de seleção a pega (decisão do Elton — clique
+    // simples nela atrapalhava). Converter sem mexer não
+    // muda tela nem cópia; mover/apagar pela seleção é que
+    // conta. Campo/caixinha/texto continuam os deles: a
+    // linha entra junto, sem roubar o clique deles depois.
+    let caminhos: Vec<usize> = a
+        .caminhos
+        .iter()
+        .enumerate()
+        .filter(|(_, caminho)| {
+            caminho.pagina == pagina
+                && caminho.faixas.iter().any(|faixa| {
+                    faixa
+                        .deslocado(0.0, deslocamento_em(a, pagina, faixa.y))
+                        .sobreposicao(&ret)
+                        > 0.0
+                })
+        })
+        .map(|(i, _)| i)
+        .collect();
+    for caminho in caminhos {
+        if let Some(i) = super::selecionar_caminho(a, caminho)
+            && !formas.contains(&i)
+            && !a.estado.formas[i].apagada
+        {
+            formas.push(i);
+        }
+    }
     super::super::janela::SelecaoArea {
         pagina,
         retangulo: ret,
@@ -149,6 +195,7 @@ pub(in super::super) fn itens_no_retangulo(
         campos,
         imagens,
         originais,
+        formas,
     }
 }
 
@@ -314,6 +361,7 @@ pub(in super::super) fn comecar_arrasto(
     // documento já convertida não rouba arrasto de campo/
     // caixinha/texto que está por cima dela (campo continua
     // campo); já selecionada, arrasta normal pelas alças.
+    let mut forma_bloqueada = false;
     if let Some(i) = super::forma_no_ponto(&a, pagina, x, y) {
         let eh_original = a
             .estado
@@ -344,9 +392,12 @@ pub(in super::super) fn comecar_arrasto(
             }));
         if !prioridade {
             a.selecao = Selecao::Forma(i);
+        } else {
+            forma_bloqueada = true;
         }
     }
-    if let Selecao::Forma(i) = a.selecao
+    if !forma_bloqueada
+        && let Selecao::Forma(i) = a.selecao
         && let Some(forma) = a.estado.formas.get(i)
         && forma.pagina == pagina
     {
@@ -402,6 +453,13 @@ pub(in super::super) fn comecar_arrasto(
         for &i in &sel.imagens {
             if let Some(img) = a.estado.imagens.get(i) {
                 arrasto.mover_inicial.push((2, i, img.area.x, img.area.y));
+            }
+        }
+        for &i in &sel.formas {
+            if let Some(forma) = a.estado.formas.get(i) {
+                arrasto
+                    .mover_inicial
+                    .push((3, i, forma.area.x, forma.area.y));
             }
         }
         a.arrasto = Some(arrasto);
@@ -532,40 +590,9 @@ pub(in super::super) fn comecar_arrasto(
         a.arrasto = Some(arrasto);
         return;
     }
-    // Linha do documento: arrastar direto nela já move o
-    // elemento (converte na hora), sem precisar clicar antes.
-    // Campo/texto acima já ganharam nas checagens anteriores.
-    let forma_linha = super::forma_no_ponto(&a, pagina, x, y).filter(|&i| {
-        a.estado
-            .formas
-            .get(i)
-            .map(|f| f.original.is_some())
-            .unwrap_or(false)
-    });
-    let indice_forma = match forma_linha {
-        Some(i) => Some(i),
-        None => super::caminho_no_ponto(&a, pagina, x, y)
-            .and_then(|c| super::selecionar_caminho(&mut a, c)),
-    };
-    if let Some(i) = indice_forma
-        && let Some(forma) = a.estado.formas.get(i)
-    {
-        let area = forma.area;
-        a.selecao = Selecao::Forma(i);
-        let na_tela = area.deslocado(0.0, deslocamento_em(&a, pagina, area.y));
-        let alcance = 12.0 / a.zoom.max(0.1);
-        let (dir_x, dir_y) = super::direcao_alca(na_tela, x, y, alcance);
-        let mut arrasto = arrasto_base(
-            super::super::janela::TipoArrasto::Forma(i),
-            area,
-            pagina,
-            inicio,
-        );
-        arrasto.redimensionando = dir_x != 0 || dir_y != 0;
-        arrasto.alca = (dir_x, dir_y);
-        a.arrasto = Some(arrasto);
-        return;
-    }
+    // Linha do documento não arrasta direto: arrastar a
+    // partir dela (ou do branco) desenha o retângulo de
+    // seleção, e é o retângulo que a pega como elemento.
     // Branco da folha: arrastar desenha retângulo de seleção.
     // Clique sem arrastar continua não fazendo nada; rolar a
     // folha é botão do meio ou Espaço+arrastar.

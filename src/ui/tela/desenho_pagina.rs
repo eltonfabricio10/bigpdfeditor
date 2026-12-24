@@ -926,6 +926,13 @@ pub(in super::super) fn desenhar_pagina(
                 let _ = contexto.stroke();
             }
         }
+        for &i in &sel.formas {
+            if let Some(forma) = a.estado.formas.get(i) {
+                let area = forma.area.deslocado(0.0, desloc_em(forma.area.y));
+                contexto.rectangle(area.x, area.y, area.largura, area.altura);
+                let _ = contexto.stroke();
+            }
+        }
     }
 
     // Linhas de margem editáveis (só no grupo Layout): quatro

@@ -221,9 +221,48 @@ impl Trecho {
 /// dentro da faixa, ordem por x e corte só no vão que é
 /// célula/coluna de verdade.
 pub fn linhas_de_trechos(trechos: &[Trecho]) -> Vec<LinhaTexto> {
+    // Cópia já salva por cobertura (versões antigas) guarda
+    // texto original escondido sob branco + texto novo por
+    // cima: reabrir detectava os dois sobrepostos. Trecho
+    // coberto por outro posterior na mesma linha/altura sai
+    // da detecção — quem está por cima é o que vale. Carimbo
+    // sobre parágrafo não cai: altura/começo diferem.
+    let coberto = |i: usize, t: &Trecho| {
+        trechos.iter().enumerate().skip(i + 1).any(|(_, outro)| {
+            if outro.texto.trim().is_empty()
+                || outro.area.largura <= 0.0
+                || outro.area.altura <= 0.0
+            {
+                return false;
+            }
+            let altura_maior = t.area.altura.max(outro.area.altura);
+            let altura_menor = t.area.altura.min(outro.area.altura);
+            let centro_t = t.area.y + t.area.altura / 2.0;
+            let centro_o = outro.area.y + outro.area.altura / 2.0;
+            if altura_menor < altura_maior * 0.6
+                || (centro_t - centro_o).abs() > altura_maior * 0.35
+            {
+                return false;
+            }
+            let sobre = t.area.sobreposicao(&outro.area);
+            let menor =
+                (t.area.largura * t.area.altura).min(outro.area.largura * outro.area.altura);
+            let maior =
+                (t.area.largura * t.area.altura).max(outro.area.largura * outro.area.altura);
+            sobre >= menor * 0.65
+                && (sobre >= maior * 0.5 || (t.area.x - outro.area.x).abs() <= altura_maior * 0.5)
+        })
+    };
     let mut uteis: Vec<&Trecho> = trechos
         .iter()
-        .filter(|t| !t.texto.trim().is_empty() && t.area.largura > 0.0 && t.area.altura > 0.0)
+        .enumerate()
+        .filter(|(i, t)| {
+            !t.texto.trim().is_empty()
+                && t.area.largura > 0.0
+                && t.area.altura > 0.0
+                && !coberto(*i, t)
+        })
+        .map(|(_, t)| t)
         .collect();
     let tamanho_de = |t: &Trecho| {
         if t.tamanho > 0.0 {

@@ -423,3 +423,126 @@ fn fonte_ttf_lixo_nao_derruba() {
     bytes[20..24].copy_from_slice(&10_000u32.to_be_bytes());
     assert!(bigpdfeditor::fonte_sistema::ler_ttf(bytes, "lixo".into()).is_none());
 }
+
+#[test]
+fn copia_da_copia_campo_alterado_nao_duplica_valor_antigo() {
+    // Foto do Elton: salvar cópia, reabrir, alterar e salvar
+    // de novo deixava valor antigo + novo sobrepostos.
+    let pasta = pasta("copia-da-copia-campo");
+    let original = pasta.join("ficha.pdf");
+    pdf_teste::criar_ficha(&original).unwrap();
+    let campo = |texto: &str, texto_original: &str| Campo {
+        pagina: 0,
+        rotulo: "Nome".into(),
+        area: Retangulo::new(150.0, 112.0, 389.0, 18.0),
+        texto: texto.into(),
+        texto_original: texto_original.into(),
+        formato: Formatacao::default(),
+        deslocamento: (0.0, 0.0),
+    };
+    let mut estado = Estado::default();
+    estado.campos.push(campo("Primeiro Nome", ""));
+    let copia1 = pasta.join("copia1.pdf");
+    pdf_copia::salvar_copia(&original, &copia1, &estado).unwrap();
+    // Reabriu a cópia: valor achatado vira texto_original.
+    let mut estado2 = Estado::default();
+    estado2.campos.push(campo("Segundo Nome", "Primeiro Nome"));
+    let copia2 = pasta.join("copia2.pdf");
+    pdf_copia::salvar_copia(&copia1, &copia2, &estado2).unwrap();
+    let doc = lopdf::Document::load(&copia2).unwrap();
+    let texto = doc.extract_text(&[1]).unwrap_or_default();
+    assert!(texto.contains("Segundo Nome"), "{texto}");
+    assert!(
+        !texto.contains("Primeiro Nome"),
+        "valor antigo ficou escondido sob cobertura: {texto}"
+    );
+    // E a terceira geração continua limpa.
+    let mut estado3 = Estado::default();
+    estado3.campos.push(campo("Terceiro Nome", "Segundo Nome"));
+    let copia3 = pasta.join("copia3.pdf");
+    pdf_copia::salvar_copia(&copia2, &copia3, &estado3).unwrap();
+    let doc = lopdf::Document::load(&copia3).unwrap();
+    let texto = doc.extract_text(&[1]).unwrap_or_default();
+    assert!(texto.contains("Terceiro Nome"), "{texto}");
+    assert!(!texto.contains("Segundo Nome"), "{texto}");
+}
+
+#[test]
+fn copia_da_copia_bloco_editado_nao_duplica_original() {
+    let pasta = pasta("copia-da-copia-bloco");
+    let original = pasta.join("ficha.pdf");
+    pdf_teste::criar_ficha(&original).unwrap();
+    let bloco = |texto: &str, texto_original: &str| Bloco {
+        pagina: 0,
+        area: Retangulo::new(56.0, 398.0, 483.0, 48.0),
+        texto_original: texto_original.into(),
+        texto: texto.into(),
+        formato: Formatacao {
+            tamanho: 12.0,
+            ..Formatacao::default()
+        },
+        formato_original: Formatacao {
+            tamanho: 12.0,
+            ..Formatacao::default()
+        },
+        fonte_original: None,
+        fonte_recurso: None,
+        trechos: Vec::new(),
+        trechos_originais: Vec::new(),
+        deslocamento: (0.0, 0.0),
+        largura_extra: 0.0,
+    };
+    let mut estado = Estado::default();
+    estado.blocos.push(bloco(
+        "Declaracao nova da primeira copia.",
+        "Declaro que as informações prestadas nesta ficha são verdadeiras e que autorizo o contato pelos meios informados acima para tratar do serviço solicitado, sem compromisso de contratação imediata.",
+    ));
+    let copia1 = pasta.join("copia1.pdf");
+    pdf_copia::salvar_copia(&original, &copia1, &estado).unwrap();
+    let mut estado2 = Estado::default();
+    estado2.blocos.push(bloco(
+        "Declaracao final da segunda copia.",
+        "Declaracao nova da primeira copia.",
+    ));
+    let copia2 = pasta.join("copia2.pdf");
+    pdf_copia::salvar_copia(&copia1, &copia2, &estado2).unwrap();
+    let doc = lopdf::Document::load(&copia2).unwrap();
+    let texto = doc.extract_text(&[1]).unwrap_or_default();
+    assert!(texto.contains("Declaracao final"), "{texto}");
+    assert!(!texto.contains("primeira copia"), "{texto}");
+    assert!(!texto.contains("Declaro que"), "{texto}");
+}
+
+#[test]
+fn bloco_excluido_some_da_copia_sem_fantasma() {
+    // Elton: não tinha excluir bloco/texto, só "excluir texto
+    // editado". Bloco original excluído (texto vazio, original
+    // guardado) não pode sobrar escondido na cópia.
+    let pasta = pasta("bloco-excluido");
+    let original = pasta.join("ficha.pdf");
+    pdf_teste::criar_ficha(&original).unwrap();
+    let mut estado = Estado::default();
+    estado.blocos.push(Bloco {
+        pagina: 0,
+        area: Retangulo::new(56.0, 398.0, 483.0, 48.0),
+        texto_original: "Declaro que as informações prestadas nesta ficha são verdadeiras e que autorizo o contato pelos meios informados acima para tratar do serviço solicitado, sem compromisso de contratação imediata.".into(),
+        texto: String::new(),
+        formato: Formatacao { tamanho: 12.0, ..Formatacao::default() },
+        formato_original: Formatacao { tamanho: 12.0, ..Formatacao::default() },
+        fonte_original: None,
+        fonte_recurso: None,
+        trechos: Vec::new(),
+        trechos_originais: Vec::new(),
+        deslocamento: (0.0, 0.0),
+        largura_extra: 0.0,
+    });
+    let copia = pasta.join("copia.pdf");
+    pdf_copia::salvar_copia(&original, &copia, &estado).unwrap();
+    let doc = lopdf::Document::load(&copia).unwrap();
+    let texto = doc.extract_text(&[1]).unwrap_or_default();
+    assert!(!texto.contains("Declaro que"), "fantasma na cópia: {texto}");
+    assert!(
+        texto.contains("Ficha de atendimento"),
+        "vizinho sumiu: {texto}"
+    );
+}

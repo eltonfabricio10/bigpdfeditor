@@ -27,6 +27,7 @@ pub enum AcaoBarra {
     /// Dado guardado nomeado: 0 nome, 1 endereço, 2 telefone, 3 cidade.
     DadoNomeado(usize),
     LimparCampo,
+    ApagarBloco,
     Espacamento(f64),
     RecuoPrimeiraLinha(bool),
     InserirImagem,
@@ -172,6 +173,7 @@ pub struct Barra {
     rotulo_dados: gtk4::Label,
     botoes_dados: Vec<gtk4::Button>,
     botao_limpar: gtk4::Button,
+    botao_apagar_bloco: gtk4::Button,
     rotulo_espacamento: gtk4::Label,
     espacamento: gtk4::DropDown,
     recuo: gtk4::CheckButton,

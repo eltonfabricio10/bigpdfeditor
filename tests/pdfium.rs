@@ -583,3 +583,46 @@ fn lista_numerada_negrito_preserva_espacos() {
     );
     assert_eq!(linhas[1].texto, "2. Quando ouvir caminho, mova os dedos");
 }
+
+#[test]
+fn trecho_coberto_por_posterior_nao_duplica_na_deteccao() {
+    use bigpdfeditor::modelo::Retangulo;
+    use bigpdfeditor::pdfium::{CorRgba, FonteTrecho, Trecho};
+    // Cópia antiga salva com cobertura: original escondido +
+    // novo por cima, mesmo lugar. Reabrir só detecta o novo.
+    let trecho = |texto: &str, x: f64, y: f64, largura: f64| Trecho {
+        pagina: 0,
+        indice_objeto: 0,
+        texto: texto.to_string(),
+        fonte: FonteTrecho {
+            nome: "Helvetica".into(),
+            nome_completo: "Helvetica".into(),
+            familia: "Helvetica".into(),
+            embutida: false,
+            peso: 400,
+        },
+        tamanho: 12.0,
+        cor: CorRgba {
+            r: 0,
+            g: 0,
+            b: 0,
+            a: 255,
+        },
+        area: Retangulo::new(x, y, largura, 9.0),
+    };
+    let trechos = vec![
+        trecho("Primeiro Nome", 150.0, 100.0, 80.0),
+        trecho("Segundo Nome", 150.0, 100.0, 78.0),
+        trecho("Rotulo:", 56.0, 100.0, 40.0),
+    ];
+    let linhas = pdfium::linhas_de_trechos(&trechos);
+    let texto: Vec<&str> = linhas.iter().map(|l| l.texto.as_str()).collect();
+    assert!(
+        texto.iter().any(|t| t.contains("Segundo Nome")),
+        "{texto:?}"
+    );
+    assert!(
+        !texto.iter().any(|t| t.contains("Primeiro")),
+        "original coberto duplicou: {texto:?}"
+    );
+}

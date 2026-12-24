@@ -166,6 +166,9 @@ pub(super) struct SelecaoArea {
     pub(super) campos: Vec<usize>,
     pub(super) imagens: Vec<usize>,
     pub(super) originais: Vec<usize>,
+    /// Formas inseridas e linhas do documento pegas pelo
+    /// retângulo (linha só vira elemento assim, não no clique).
+    pub(super) formas: Vec<usize>,
 }
 impl SelecaoArea {
     pub(super) fn vazia(&self) -> bool {
@@ -173,6 +176,7 @@ impl SelecaoArea {
             && self.campos.is_empty()
             && self.imagens.is_empty()
             && self.originais.is_empty()
+            && self.formas.is_empty()
     }
 }
 
@@ -489,6 +493,7 @@ fn aplicar_barra(app: &Compartilhado, widgets: &Tela, acao: AcaoBarra) {
         AcaoBarra::InserirForma(tipo) => return inserir_forma(app, widgets, tipo),
         AcaoBarra::InserirCaixaTexto => return inserir_caixa_texto(app, widgets),
         AcaoBarra::ApagarForma => return apagar_forma(app, widgets),
+        AcaoBarra::ApagarBloco => return super::acoes::apagar_bloco(app, widgets),
         AcaoBarra::PreenchimentoForma(cor) => {
             return ajustar_forma(app, widgets, move |f| f.preenchimento = cor);
         }

@@ -14,6 +14,22 @@ use lopdf::{Dictionary, Document, Object, ObjectId, Stream};
 use std::collections::BTreeMap;
 use std::path::Path;
 
+/// Grupo de texto que pertence à área editada: centro dentro
+/// ou a maior parte do grupo sobreposta. Só centro falhava
+/// em linha larga editada em parte — o original ficava sob
+/// a cobertura branca e, ao reabrir a cópia, a detecção via
+/// original + editado sobrepostos (foto do Elton).
+pub(super) fn grupo_da_area(grupo: &Grupo, area: &Retangulo) -> bool {
+    if dentro(grupo, area) {
+        return true;
+    }
+    let Some(a) = grupo.area else {
+        return false;
+    };
+    let area_grupo = a.largura * a.altura;
+    area_grupo > 0.0 && a.sobreposicao(area) >= area_grupo * 0.6
+}
+
 pub(super) fn dentro(grupo: &Grupo, area: &Retangulo) -> bool {
     let Some(a) = grupo.area else {
         return false;

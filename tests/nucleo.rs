@@ -86,6 +86,20 @@ fn config_ida_e_volta() {
 }
 
 #[test]
+fn cor_padrao_nova_e_preto_e_escolha_salva_fica() {
+    // Instalação nova / config sem cor: preto, sem azul.
+    let nova = Config::de_texto("");
+    assert_eq!(nova.formato_padrao.cor, Cor::PRETO);
+    assert!(nova.para_texto().contains("cor=#000000"));
+    assert_eq!(Config::default().formato_padrao.cor, Cor::PRETO);
+    // Escolha salva dele (inclusive azul) é preservada.
+    let salva = Config::de_texto("cor=#0d26a6\n");
+    assert_eq!(salva.formato_padrao.cor, Cor::de_hex("#0d26a6").unwrap());
+    let volta = Config::de_texto(&salva.para_texto());
+    assert_eq!(volta.formato_padrao.cor, salva.formato_padrao.cor);
+}
+
+#[test]
 fn assinatura_branco_vira_transparente() {
     let mut pixels = vec![
         255, 255, 255, 255, // fundo branco

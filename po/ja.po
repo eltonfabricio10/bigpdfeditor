@@ -800,8 +800,11 @@ msgstr "貼り付け"
 msgid "Move (drag)"
 msgstr "移動（ドラッグ）"
 
-msgid "Delete edited text"
-msgstr "編集したテキストを削除"
+msgid "Delete text block"
+msgstr "テキストブロックを削除"
+
+msgid "Restore original text"
+msgstr "元のテキストに戻す"
 
 msgid "Copy"
 msgstr "コピー"

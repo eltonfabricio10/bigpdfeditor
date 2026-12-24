@@ -186,6 +186,8 @@ impl Barra {
         let recuo = gtk4::CheckButton::with_label(textos.recuo_primeira_linha);
         sem_esticar(&recuo);
         grupo_paragrafo.append(&recuo);
+        let botao_apagar_bloco = botao_nomeado("trash", textos.apagar_bloco);
+        grupo_paragrafo.append(&botao_apagar_bloco);
 
         // --- Dados (preencher) ---
         // Data e Assinatura moram na barra de cima, não aqui.
@@ -481,6 +483,7 @@ impl Barra {
             rotulo_dados,
             botoes_dados,
             botao_limpar,
+            botao_apagar_bloco,
             rotulo_espacamento,
             espacamento,
             recuo,
@@ -726,6 +729,7 @@ impl Barra {
             (barra.aplicar_todos.clone(), AcaoBarra::AplicarEmTodos),
             (barra.botao_dado.clone(), AcaoBarra::DadoGuardado),
             (barra.botao_limpar.clone(), AcaoBarra::LimparCampo),
+            (barra.botao_apagar_bloco.clone(), AcaoBarra::ApagarBloco),
             (barra.botao_inserir_imagem.clone(), AcaoBarra::InserirImagem),
             (
                 barra.botao_inserir_caixa_texto.clone(),

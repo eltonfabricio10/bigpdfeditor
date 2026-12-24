@@ -800,8 +800,11 @@ msgstr "Incolla"
 msgid "Move (drag)"
 msgstr "Sposta (trascina)"
 
-msgid "Delete edited text"
-msgstr "Elimina testo modificato"
+msgid "Delete text block"
+msgstr "Elimina blocco di testo"
+
+msgid "Restore original text"
+msgstr "Ripristina testo originale"
 
 msgid "Copy"
 msgstr "Copia"
