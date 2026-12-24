@@ -280,6 +280,7 @@ fn imagem_teste(largura: u32, altura: u32) -> Imagem {
         rgba: rgba.into(),
         original: None,
         cobrir_original: None,
+        cobrir_pagina: None,
         substituir: false,
         apagada: false,
         rotacao: 0,

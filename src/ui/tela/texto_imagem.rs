@@ -50,10 +50,13 @@ pub(in super::super) fn deslocamentos_blocos(a: &App) -> HashMap<usize, f64> {
         .iter()
         .enumerate()
         .map(|(i, bloco)| {
+            if bloco.pagina != bloco.pagina_original {
+                return (i, 0.0);
+            }
             let da_pagina: Vec<DeltaBloco> = deltas
                 .iter()
                 .copied()
-                .filter(|d| d.pagina == bloco.pagina)
+                .filter(|d| d.pagina == bloco.pagina_original)
                 .collect();
             (i, deslocamento_deltas(&da_pagina, bloco.area.y, Some(i)))
         })
@@ -65,26 +68,33 @@ pub(in super::super) fn deslocamentos_blocos(a: &App) -> HashMap<usize, f64> {
 /// Nesse caso a moldura/restauração do original não aparece:
 /// quem está na folha é a imagem colocada, uma vez só.
 pub(in super::super) fn imagem_original_mexida(a: &App, original: &ImagemOriginal) -> bool {
+    // Identidade pela página de origem: imagem em outra
+    // página (ou apagada) continua mexida aqui — o original
+    // não reaparece nem volta a ser clicável pra duplicar.
     a.estado.imagens.iter().any(|imagem| {
-        imagem.pagina == original.pagina
-            && (imagem
-                .original
-                .as_ref()
-                .map(|o| {
-                    o.ocorrencia == original.ocorrencia
-                        && (o.area.x - original.area.x).abs() < 1.0
-                        && (o.area.y - original.area.y).abs() < 1.0
+        imagem
+            .original
+            .as_ref()
+            .map(|o| {
+                o.pagina == original.pagina
+                    && o.ocorrencia == original.ocorrencia
+                    && (o.area.x - original.area.x).abs() < 1.0
+                    && (o.area.y - original.area.y).abs() < 1.0
+            })
+            .unwrap_or(false)
+            || (imagem
+                .cobrir_original
+                .map(|cobrir| {
+                    (cobrir.x - original.area.x).abs() < 1.0
+                        && (cobrir.y - original.area.y).abs() < 1.0
+                        && (cobrir.largura - original.area.largura).abs() < 1.0
+                        && (cobrir.altura - original.area.altura).abs() < 1.0
                 })
                 .unwrap_or(false)
-                || imagem
-                    .cobrir_original
-                    .map(|cobrir| {
-                        (cobrir.x - original.area.x).abs() < 1.0
-                            && (cobrir.y - original.area.y).abs() < 1.0
-                            && (cobrir.largura - original.area.largura).abs() < 1.0
-                            && (cobrir.altura - original.area.altura).abs() < 1.0
-                    })
-                    .unwrap_or(false))
+                && imagem
+                    .cobrir_pagina
+                    .map(|p| p == original.pagina)
+                    .unwrap_or(imagem.pagina == original.pagina))
     })
 }
 
@@ -299,6 +309,7 @@ mod tests {
         };
         Bloco {
             pagina: 0,
+            pagina_original: 0,
             // Pé em 144; altura 36 = 2 linhas de 15 na conta da cópia.
             area: Retangulo::new(56.0, 108.0, 483.0, 36.0),
             texto_original: texto_original.to_string(),
@@ -432,7 +443,7 @@ mod tests {
         cortes: &[Corte],
         restauracoes: &[Restauracao],
     ) -> cairo::ImageSurface {
-        let previa = preparar_previa(original, cortes, 400.0, 1.0);
+        let previa = preparar_previa(original, cortes, 400.0, 1.0, Vec::new());
         let destino = cairo::ImageSurface::create(cairo::Format::ARgb32, 248, 448).unwrap();
         let contexto = cairo::Context::new(&destino).unwrap();
         contexto.set_source_rgb(0.55, 0.56, 0.58);
@@ -663,7 +674,7 @@ mod tests {
             let sem_previa = inicio.elapsed().as_secs_f64() * 1000.0 / repeticoes as f64;
             let inicio = std::time::Instant::now();
             for _ in 0..repeticoes {
-                let previa = preparar_previa(&mut original, &cortes, altura, zoom);
+                let previa = preparar_previa(&mut original, &cortes, altura, zoom, Vec::new());
                 let contexto = cairo::Context::new(&destino).unwrap();
                 pintar_fundo(
                     &contexto,

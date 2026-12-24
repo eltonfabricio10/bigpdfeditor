@@ -478,7 +478,13 @@ pub fn altura_editor(
     altura_original: f64,
     editado: bool,
 ) -> f64 {
-    if editado {
+    if editado && texto.trim().is_empty() {
+        // Apagou todo o texto editando: a caixa mantém a
+        // altura original até fechar — encolher pra uma
+        // linha revelava o vizinho subindo por trás do
+        // editor. Fechou, a área some de vez.
+        altura_original.max(formato.altura_linha())
+    } else if editado {
         altura(texto, largura, formato).max(formato.altura_linha())
     } else {
         altura_original.max(formato.altura_linha() * 0.8)

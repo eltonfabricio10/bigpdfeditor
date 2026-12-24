@@ -762,6 +762,7 @@ pub fn campos_e_caixinhas(
         }
         campos.push(Campo {
             pagina,
+            pagina_original: pagina,
             rotulo,
             area: Retangulo::new(x, linha.area.y - 2.0, limite - x, linha.tamanho + 2.0),
             texto: String::new(),
@@ -958,6 +959,7 @@ pub fn blocos(pagina: usize, linhas: &[LinhaTexto]) -> Vec<Bloco> {
                 };
                 resultado.push(Bloco {
                     pagina,
+                    pagina_original: pagina,
                     area: linha.area,
                     texto_original: linha.texto.trim().to_string(),
                     texto: linha.texto.trim().to_string(),
@@ -1014,6 +1016,7 @@ pub fn blocos(pagina: usize, linhas: &[LinhaTexto]) -> Vec<Bloco> {
             };
             resultado.push(Bloco {
                 pagina,
+                pagina_original: pagina,
                 area,
                 texto_original: rotulo.clone(),
                 texto: rotulo,

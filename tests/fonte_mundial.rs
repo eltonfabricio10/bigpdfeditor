@@ -558,6 +558,7 @@ fn campo_texto_mundial_sem_interrogacao() {
     let mut estado = Estado::default();
     estado.campos.push(Campo {
         pagina: 0,
+        pagina_original: 0,
         rotulo: "Mundial".into(),
         area: Retangulo::new(56.0, 200.0, 483.0, 28.0),
         texto: texto.into(),
@@ -623,6 +624,7 @@ fn bloco_acentos_subset_extraivel() {
     let mut estado = Estado::default();
     estado.blocos.push(Bloco {
         pagina: 0,
+        pagina_original: 0,
         area: Retangulo::new(56.0, 398.0, 483.0, 48.0),
         texto_original: "Declaro que as informações prestadas nesta ficha são verdadeiras".into(),
         texto: "Declaro, com coração e açúcar, que as informações são verdadeiras.".into(),
@@ -731,6 +733,7 @@ fn campo_emoji_sequencias_coloridas() {
     let mut estado = Estado::default();
     estado.campos.push(Campo {
         pagina: 0,
+        pagina_original: 0,
         rotulo: "Emoji".into(),
         area: Retangulo::new(56.0, 200.0, 483.0, 32.0),
         texto: texto.into(),

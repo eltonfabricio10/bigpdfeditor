@@ -193,6 +193,7 @@ impl Trecho {
         let formato = self.formato();
         Bloco {
             pagina: self.pagina,
+            pagina_original: self.pagina,
             area: self.area,
             texto_original: self.texto.clone(),
             texto: self.texto.clone(),

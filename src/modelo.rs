@@ -197,7 +197,12 @@ impl Formatacao {
 /// Campo de preencher: uma linha do documento onde se digita.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Campo {
+    /// Página onde o texto preenchido está (arrastar pode
+    /// levar pra outra página, nos dois sentidos).
     pub pagina: usize,
+    /// Página da linha impressa/original: é nela que a
+    /// cópia omite o valor antigo e a tela mantém a linha.
+    pub pagina_original: usize,
     pub rotulo: String,
     pub area: Retangulo,
     pub texto: String,
@@ -286,7 +291,12 @@ pub struct TrechoEstilo {
 /// Bloco de texto do documento (parágrafo) no modo Editar.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Bloco {
+    /// Página onde o bloco está (arrastar pode levar pra
+    /// outra página, nos dois sentidos).
     pub pagina: usize,
+    /// Página de onde o bloco veio: é nela que a cópia
+    /// omite o texto original e o refluxo empurra o resto.
+    pub pagina_original: usize,
     pub area: Retangulo,
     pub texto_original: String,
     pub texto: String,
@@ -325,6 +335,17 @@ impl Bloco {
         self.texto_original.is_empty()
     }
 
+    /// Bloco do documento apagado pelo usuário: texto vazio
+    /// com original guardado. A lápide fica só pra cópia
+    /// omitir o original e o desfazer trazer de volta — na
+    /// tela a área some de vez (sem clique, hover, moldura
+    /// nem retângulo de seleção), como se nunca tivesse
+    /// estado ali. Caixa inserida vazia não é apagada: ela
+    /// está nascendo e ainda pode receber texto.
+    pub fn apagado(&self) -> bool {
+        !self.eh_inserido() && self.texto.trim().is_empty()
+    }
+
     /// Caixa de texto nova no centro indicado, pronta pra
     /// digitar (fonte do programa, cor padrão das configs).
     pub fn caixa_texto(pagina: usize, centro: (f64, f64), formato: Formatacao) -> Self {
@@ -332,6 +353,7 @@ impl Bloco {
         let altura = formato.altura_linha();
         Self {
             pagina,
+            pagina_original: pagina,
             area: Retangulo::new(
                 (centro.0 - largura / 2.0).max(0.0),
                 (centro.1 - altura / 2.0).max(0.0),
@@ -364,6 +386,7 @@ impl Bloco {
         let altura = formato.altura_linha();
         Self {
             pagina,
+            pagina_original: pagina,
             area: Retangulo::new(
                 ponto.0.clamp(0.0, (tamanho_pagina.0 - largura).max(0.0)),
                 ponto.1.clamp(0.0, (tamanho_pagina.1 - altura).max(0.0)),
@@ -419,6 +442,9 @@ pub struct Imagem {
     /// Reserva: área original a cobrir de branco, só quando o objeto
     /// original não é alcançável (imagem inline, por exemplo).
     pub cobrir_original: Option<Retangulo>,
+    /// Página do original a cobrir (a imagem pode estar em
+    /// outra página; a cobertura é na de origem).
+    pub cobrir_pagina: Option<usize>,
     /// Trocar o objeto original pelos pixels novos (substituir).
     /// Sem isso, pixels presentes são só prévia do arrasto.
     pub substituir: bool,
@@ -499,6 +525,9 @@ pub enum TipoForma {
 /// redimensionar (tabela continua tabela, não vira linha só).
 #[derive(Clone, Debug, PartialEq)]
 pub struct OriginalForma {
+    /// Página do desenho original (a forma pode ser
+    /// arrastada pra outra; a omissão é nesta).
+    pub pagina: usize,
     pub ocorrencia: usize,
     pub area: Retangulo,
     pub cor_borda: Cor,
@@ -769,6 +798,7 @@ impl Estado {
             .collect();
         for campo in &mut campos {
             campo.pagina = pagina + 1;
+            campo.pagina_original = pagina + 1;
         }
         self.campos.extend(campos);
         let mut caixinhas: Vec<Caixinha> = self
@@ -789,6 +819,7 @@ impl Estado {
             .collect();
         for bloco in &mut blocos {
             bloco.pagina = pagina + 1;
+            bloco.pagina_original = pagina + 1;
         }
         self.blocos.extend(blocos);
         let mut imagens: Vec<Imagem> = self
@@ -799,6 +830,9 @@ impl Estado {
             .collect();
         for imagem in &mut imagens {
             imagem.pagina = pagina + 1;
+            if imagem.cobrir_pagina.is_some() {
+                imagem.cobrir_pagina = Some(pagina + 1);
+            }
             if let Some(original) = &mut imagem.original {
                 original.pagina = pagina + 1;
             }
@@ -812,6 +846,9 @@ impl Estado {
             .collect();
         for forma in &mut formas {
             forma.pagina = pagina + 1;
+            if let Some(original) = &mut forma.original {
+                original.pagina = pagina + 1;
+            }
         }
         self.formas.extend(formas);
         true

@@ -82,7 +82,9 @@ pub(in super::super) fn itens_no_retangulo(
         .iter()
         .enumerate()
         .filter(|(i, bloco)| {
-            if bloco.pagina != pagina {
+            // Apagado não entra nem pelo retângulo: a área
+            // dele não existe mais pra selecionar/mover.
+            if bloco.pagina != pagina || bloco.apagado() {
                 return false;
             }
             let desloc = deslocamentos.get(i).copied().unwrap_or(0.0);
@@ -105,7 +107,14 @@ pub(in super::super) fn itens_no_retangulo(
             campo.pagina == pagina
                 && campo
                     .area_texto()
-                    .deslocado(0.0, deslocamento_em(a, pagina, campo.area.y))
+                    .deslocado(
+                        0.0,
+                        if campo.pagina == campo.pagina_original {
+                            deslocamento_em(a, pagina, campo.area.y)
+                        } else {
+                            0.0
+                        },
+                    )
                     .sobreposicao(&ret)
                     > 0.0
         })
@@ -382,6 +391,7 @@ pub(in super::super) fn comecar_arrasto(
                         .contem(x, y)
             }) || a.estado.blocos.iter().any(|b| {
                 b.pagina == pagina
+                    && !b.apagado()
                     && Retangulo::new(
                         b.area.x + b.deslocamento.0 - 2.0,
                         b.area.y + b.deslocamento.1 - 2.0,
@@ -495,6 +505,7 @@ pub(in super::super) fn comecar_arrasto(
         && !a.editando_bloco
         && let Some(bloco) = a.estado.blocos.get(i)
         && bloco.pagina == pagina
+        && !bloco.apagado()
     {
         let deslocamentos = deslocamentos_blocos(&a);
         let desloc = deslocamentos.get(&i).copied().unwrap_or(0.0);

@@ -106,6 +106,7 @@ pub(super) fn underscores(
             if let Some(rotulo) = rotulo {
                 campos.push(Campo {
                     pagina,
+                    pagina_original: pagina,
                     rotulo,
                     area,
                     texto: String::new(),
@@ -500,6 +501,7 @@ pub(super) fn vetorial(
             }
             campos.push(Campo {
                 pagina,
+                pagina_original: pagina,
                 rotulo: rotulo.texto,
                 area: area_campo,
                 texto: String::new(),
@@ -619,6 +621,7 @@ pub(super) fn vetorial(
         }
         campos.push(Campo {
             pagina,
+            pagina_original: pagina,
             rotulo: rotulo.texto,
             area: Retangulo::new(
                 celula.x + 1.0,

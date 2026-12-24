@@ -49,6 +49,7 @@ fn vetorial_abaixo_desce_junto() {
     let mut estado = Estado::default();
     estado.blocos.push(Bloco {
         pagina: 0,
+        pagina_original: 0,
         area: Retangulo::new(56.0, 108.0, 483.0, 36.0),
         texto_original: paragrafo.into(),
         texto: format!("{} {} {}", paragrafo, paragrafo, paragrafo),
@@ -107,6 +108,7 @@ fn vetorial_estoura_pra_pagina_nova_sem_duplicar() {
     let mut estado = Estado::default();
     estado.blocos.push(Bloco {
         pagina: 0,
+        pagina_original: 0,
         area: Retangulo::new(56.0, 108.0, 483.0, 36.0),
         texto_original: paragrafo.into(),
         texto: paragrafo.repeat(70),
@@ -162,6 +164,7 @@ fn fonte_original_embutida_e_reutilizada() {
     let mut estado = Estado::default();
     estado.blocos.push(Bloco {
         pagina: 0,
+        pagina_original: 0,
         area: Retangulo::new(56.0, 128.0, 483.0, 40.0),
         texto_original: "Declaração com fonte embutida e acentuação: coração, açúcar,".into(),
         texto: "Declaração refeita com coração, açúcar, informações, serviço e ação.".into(),
@@ -204,6 +207,7 @@ fn fonte_do_sistema_e_embutida_quando_precisa() {
     let mut estado = Estado::default();
     estado.blocos.push(Bloco {
         pagina: 0,
+        pagina_original: 0,
         area: Retangulo::new(56.0, 398.0, 483.0, 48.0),
         texto_original: "Declaro que as informações prestadas nesta ficha são verdadeiras".into(),
         texto: "Declaro, com coração e açúcar, que as informações são verdadeiras.".into(),
@@ -414,6 +418,7 @@ fn imagem_original_move_pelo_objeto_sem_raster() {
         rgba: std::sync::Arc::from([] as [u8; 0]),
         original: Some(orig),
         cobrir_original: None,
+        cobrir_pagina: None,
         substituir: false,
         apagada: false,
         rotacao: 0,
@@ -467,6 +472,7 @@ fn imagem_original_apaga_e_substitui_pelo_objeto() {
         rgba: std::sync::Arc::from([] as [u8; 0]),
         original: Some(orig.clone()),
         cobrir_original: None,
+        cobrir_pagina: None,
         substituir: false,
         apagada: true,
         rotacao: 0,
@@ -500,6 +506,7 @@ fn imagem_original_apaga_e_substitui_pelo_objeto() {
         rgba: [255, 0, 0, 255].repeat(4).into(),
         original: Some(orig.clone()),
         cobrir_original: None,
+        cobrir_pagina: None,
         substituir: true,
         apagada: false,
         rotacao: 0,

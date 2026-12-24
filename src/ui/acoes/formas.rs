@@ -159,7 +159,9 @@ pub(in super::super) fn cancelar_inserir_caixa_texto(app: &Compartilhado, widget
 /// do documento ou caixa inserida. Caixa sai da lista; bloco
 /// original fica como lápide vazia (texto apagado, original
 /// guardado): a cópia omite o texto do fluxo, sem fantasma, e
-/// o desfazer traz de volta. Antes só existia "excluir texto
+/// o desfazer traz de volta. Na tela some de vez, área junto:
+/// sem clique, hover, moldura nem retângulo (ver
+/// `Bloco::apagado`). Antes só existia "excluir texto
 /// editado" (que na verdade restaurava o original) e bloco
 /// intacto não tinha como excluir.
 pub(in super::super) fn apagar_bloco(app: &Compartilhado, widgets: &Tela) {

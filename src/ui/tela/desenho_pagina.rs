@@ -94,8 +94,16 @@ pub(in super::super) fn desenhar_pagina(
         .blocos
         .iter()
         .enumerate()
-        .filter(|(_, b)| b.pagina == pagina)
-        .map(|(i, b)| (i, deslocamento_deltas(&deltas, b.area.y, Some(i))))
+        .filter(|(_, b)| b.pagina == pagina || b.pagina_original == pagina)
+        .map(|(i, b)| {
+            // No destino de outra página, sem refluxo da origem.
+            let desloc = if b.pagina == pagina && b.pagina != b.pagina_original {
+                0.0
+            } else {
+                deslocamento_deltas(&deltas, b.area.y, Some(i))
+            };
+            (i, desloc)
+        })
         .collect();
     let delta_proprio: HashMap<usize, f64> = deltas.iter().map(|d| (d.indice, d.delta)).collect();
     let limite = (altura - MARGEM_BAIXO).max(0.0);
@@ -166,11 +174,16 @@ pub(in super::super) fn desenhar_pagina(
             .estado
             .blocos
             .iter()
-            .filter(|b| b.pagina == pagina && !b.foi_editado())
+            .filter(|b| b.pagina_original == pagina && !b.foi_editado())
         {
             considerar(bloco.area);
         }
-        for campo in a.estado.campos.iter().filter(|c| c.pagina == pagina) {
+        for campo in a
+            .estado
+            .campos
+            .iter()
+            .filter(|c| c.pagina_original == pagina)
+        {
             considerar(campo.area);
         }
         for (_i, caixa) in a
@@ -193,7 +206,7 @@ pub(in super::super) fn desenhar_pagina(
         .iter()
         .enumerate()
         .filter(|(i, b)| {
-            b.pagina == pagina
+            b.pagina_original == pagina
                 && (b.foi_editado() || (a.selecao == Selecao::Bloco(*i) && a.editando_bloco))
         })
         .map(|(i, b)| (i, b.area.y, b.area.baixo()))
@@ -203,10 +216,26 @@ pub(in super::super) fn desenhar_pagina(
         .imagens
         .iter()
         .enumerate()
-        .filter(|(_, img)| img.pagina == pagina)
+        .filter(|(_, img)| {
+            img.cobrir_pagina
+                .map(|p| p == pagina)
+                .unwrap_or(img.pagina == pagina)
+        })
         .filter_map(|(i, img)| img.cobrir_original.map(|o| (i, o.y, o.baixo())))
         .collect();
 
+    let apagadas: Vec<Retangulo> = a
+        .estado
+        .blocos
+        .iter()
+        .enumerate()
+        .filter(|(i, b)| {
+            b.pagina_original == pagina
+                && b.apagado()
+                && !(a.editando_bloco && a.selecao == Selecao::Bloco(*i))
+        })
+        .map(|(_, b)| b.area)
+        .collect();
     // Sombra + página renderizada (em faixas deslocadas quando
     // há parágrafo editado empurrando o resto).
     let (previa, cores_bloco, cores_imagem) = match a.cache.get_mut(&chave) {
@@ -214,7 +243,7 @@ pub(in super::super) fn desenhar_pagina(
             let previa = if cortes.is_empty() {
                 None
             } else {
-                Some(preparar_previa(superficie, &cortes, altura, zoom))
+                Some(preparar_previa(superficie, &cortes, altura, zoom, apagadas))
             };
             let cores = |areas: &[(usize, f64, f64)],
                          superficie: &mut cairo::ImageSurface|
@@ -290,16 +319,28 @@ pub(in super::super) fn desenhar_pagina(
     // redesenhar duplicaria o texto dele.
     {
         for (i, bloco) in a.estado.blocos.iter().enumerate() {
-            if bloco.pagina != pagina {
+            // Cobertura é na página de origem, mesmo com o
+            // bloco arrastado pra outra.
+            if bloco.pagina_original != pagina {
                 continue;
             }
             let desloc = deslocamentos.get(&i).copied().unwrap_or(0.0);
-            let selecionado = a.selecao == Selecao::Bloco(i) && a.editando_bloco;
+            let selecionado =
+                a.selecao == Selecao::Bloco(i) && a.editando_bloco && bloco.pagina == pagina;
             if bloco.eh_inserido() {
                 // Caixa de texto nova: nada embaixo pra cobrir.
                 continue;
             }
             if !bloco.foi_editado() && !selecionado {
+                continue;
+            }
+            // Apagado e fora de edição: cobertura zero de
+            // verdade. Sem isto sobrava a faixinha do respiro
+            // (+4) pintada onde a área era, por cima do
+            // vizinho que subiu pro lugar. Editando ele, a
+            // cobertura inteira continua (vizinho não vaza
+            // pra dentro do editor).
+            if bloco.apagado() && !selecionado {
                 continue;
             }
             // Cobre o texto original onde ele está no fundo: na
@@ -317,13 +358,7 @@ pub(in super::super) fn desenhar_pagina(
             // cópia.
             let delta = delta_proprio.get(&i).copied().unwrap_or(0.0);
             let (x_cobrir, largura_cobrir, altura_cobrir) = if selecionado {
-                let altura_editor = reflow::altura_editor(
-                    &bloco.texto,
-                    reflow::largura_bloco(bloco),
-                    &bloco.formato,
-                    bloco.area.altura,
-                    bloco.foi_editado(),
-                );
+                let altura_editor = altura_editor_bloco(&a, i, bloco);
                 let x = bloco.area.x.min(bloco.area.x + bloco.deslocamento.0);
                 let direita = bloco
                     .area
@@ -357,7 +392,12 @@ pub(in super::super) fn desenhar_pagina(
     }
     {
         // Cobertura de campo com valor mudado (original some).
-        for campo in a.estado.campos.iter().filter(|c| c.pagina == pagina) {
+        for campo in a
+            .estado
+            .campos
+            .iter()
+            .filter(|c| c.pagina_original == pagina)
+        {
             if campo.texto == campo.texto_original {
                 continue;
             }
@@ -392,7 +432,21 @@ pub(in super::super) fn desenhar_pagina(
         .filter(|o| o.pagina == pagina && !imagem_original_mexida(&a, o))
         .map(|o| o.area.deslocado(0.0, desloc_em(o.area.y)))
         .collect();
-    for (i, imagem) in &imagens_pagina {
+    // Cobertura na página de origem, mesmo com a imagem
+    // arrastada pra outra (senão o original reaparecia lá).
+    let imagens_cobrir: Vec<(usize, Imagem)> = a
+        .estado
+        .imagens
+        .iter()
+        .enumerate()
+        .filter(|(_, img)| {
+            img.cobrir_pagina
+                .map(|p| p == pagina)
+                .unwrap_or(img.pagina == pagina)
+        })
+        .map(|(i, img)| (i, img.clone()))
+        .collect();
+    for (i, imagem) in &imagens_cobrir {
         // Só cobre o original se tem pixel pra desenhar por
         // cima (ou apagou): cobertura sem desenho = imagem
         // branca na tela.
@@ -461,7 +515,9 @@ pub(in super::super) fn desenhar_pagina(
         // fundo — bem diferente do fundo azul do preencher,
         // pra olhar e saber o que é o quê.
         for (i, bloco) in a.estado.blocos.iter().enumerate() {
-            if bloco.pagina != pagina {
+            // Apagado: nem moldura de hover/seleção — a área
+            // sumiu junto com o texto.
+            if bloco.pagina != pagina || bloco.apagado() {
                 continue;
             }
             let selecionado = a.selecao == Selecao::Bloco(i);
@@ -544,12 +600,13 @@ pub(in super::super) fn desenhar_pagina(
     // Linha do documento mexida/apagada: cobre só as faixas
     // dos segmentos originais no fundo (cobrir a caixa
     // inteira apagaria o texto dentro de uma moldura).
-    for forma in a
-        .estado
-        .formas
-        .iter()
-        .filter(|f| f.pagina == pagina && f.original_mexida())
-    {
+    for forma in a.estado.formas.iter().filter(|f| {
+        f.original
+            .as_ref()
+            .map(|o| o.pagina == pagina)
+            .unwrap_or(false)
+            && f.original_mexida()
+    }) {
         if let Some(original) = &forma.original {
             contexto.set_source_rgb(fundo.0, fundo.1, fundo.2);
             for &(x1, y1, x2, y2) in &original.segmentos {
@@ -575,7 +632,11 @@ pub(in super::super) fn desenhar_pagina(
                 continue;
             }
             let selecionado = a.selecao == Selecao::Campo(i);
-            let desloc = desloc_em(campo.area.y);
+            let desloc = if campo.pagina == campo.pagina_original {
+                desloc_em(campo.area.y)
+            } else {
+                0.0
+            };
             let campo_area = campo.area.deslocado(0.0, desloc);
             // Texto arrastado: demarcação e texto acompanham a
             // nova posição; a linha impressa fica onde estava.
@@ -896,11 +957,22 @@ pub(in super::super) fn desenhar_pagina(
         }
         contexto.set_source_rgba(0.95, 0.55, 0.1, 0.85);
         contexto.set_line_width(1.2 / zoom.max(0.1));
+        // Destaque onde o item está na prévia (com refluxo),
+        // não na área original: senão restava contorno laranja
+        // fantasma abaixo do vizinho que subiu.
         for &i in &sel.blocos {
-            if let Some(b) = a.estado.blocos.get(i) {
+            if let Some(b) = a.estado.blocos.get(i)
+                && !b.apagado()
+                && b.pagina == pagina
+            {
+                let refluxo = if b.pagina == b.pagina_original {
+                    desloc_em(b.area.y)
+                } else {
+                    0.0
+                };
                 contexto.rectangle(
                     b.area.x + b.deslocamento.0,
-                    b.area.y + b.deslocamento.1,
+                    b.area.y + b.deslocamento.1 + refluxo,
                     b.largura_atual(),
                     b.area.altura,
                 );
@@ -908,26 +980,42 @@ pub(in super::super) fn desenhar_pagina(
             }
         }
         for &i in &sel.campos {
-            if let Some(c) = a.estado.campos.get(i) {
-                let area = c.area_texto();
+            if let Some(c) = a.estado.campos.get(i)
+                && c.pagina == pagina
+            {
+                let refluxo = if c.pagina == c.pagina_original {
+                    desloc_em(c.area.y)
+                } else {
+                    0.0
+                };
+                let area = c.area_texto().deslocado(0.0, refluxo);
                 contexto.rectangle(area.x, area.y, area.largura, area.altura);
                 let _ = contexto.stroke();
             }
         }
         for &i in &sel.imagens {
-            if let Some(img) = a.estado.imagens.get(i) {
-                contexto.rectangle(img.area.x, img.area.y, img.area.largura, img.area.altura);
+            if let Some(img) = a.estado.imagens.get(i)
+                && img.pagina == pagina
+            {
+                let area = img.area.deslocado(0.0, desloc_em(img.area.y));
+                contexto.rectangle(area.x, area.y, area.largura, area.altura);
                 let _ = contexto.stroke();
             }
         }
         for &i in &sel.originais {
-            if let Some(o) = a.imagens_originais.get(i) {
-                contexto.rectangle(o.area.x, o.area.y, o.area.largura, o.area.altura);
+            if let Some(o) = a.imagens_originais.get(i)
+                && o.pagina == pagina
+            {
+                let area = o.area.deslocado(0.0, desloc_em(o.area.y));
+                contexto.rectangle(area.x, area.y, area.largura, area.altura);
                 let _ = contexto.stroke();
             }
         }
         for &i in &sel.formas {
-            if let Some(forma) = a.estado.formas.get(i) {
+            if let Some(forma) = a.estado.formas.get(i)
+                && !forma.apagada
+                && forma.pagina == pagina
+            {
                 let area = forma.area.deslocado(0.0, desloc_em(forma.area.y));
                 contexto.rectangle(area.x, area.y, area.largura, area.altura);
                 let _ = contexto.stroke();

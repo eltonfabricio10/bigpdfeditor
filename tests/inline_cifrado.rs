@@ -307,6 +307,7 @@ fn estado_imagem(original: ImagemOriginal, area: Retangulo) -> Estado {
             rgba: std::sync::Arc::from([] as [u8; 0]),
             original: Some(original),
             cobrir_original: None,
+            cobrir_pagina: None,
             substituir: false,
             apagada: false,
             rotacao: 0,
@@ -461,6 +462,7 @@ fn inline_desce_com_bloco_editado_e_overlay_preserva() {
     let estado = Estado {
         campos: vec![Campo {
             pagina: 0,
+            pagina_original: 0,
             rotulo: "Nome:".to_string(),
             area: Retangulo::new(150.0, 300.0, 300.0, 14.0),
             texto: "Fulano de Tal".to_string(),
@@ -487,6 +489,7 @@ fn inline_desce_com_bloco_editado_e_overlay_preserva() {
     let estado = Estado {
         blocos: vec![Bloco {
             pagina: 0,
+            pagina_original: 0,
             area: Retangulo::new(56.0, 100.0, 483.0, 14.0),
             texto_original: "Paragrafo curto ficticio.".to_string(),
             texto: "Paragrafo bem mais longo que o original, com texto suficiente \
@@ -577,6 +580,7 @@ fn estado_preencher() -> Estado {
     Estado {
         campos: vec![Campo {
             pagina: 0,
+            pagina_original: 0,
             rotulo: "Nome:".to_string(),
             area: Retangulo::new(152.0, 118.0, 380.0, 14.0),
             texto: "Fulano de Tal".to_string(),
@@ -596,6 +600,7 @@ fn estado_editar() -> Estado {
     Estado {
         blocos: vec![Bloco {
             pagina: 0,
+            pagina_original: 0,
             area: Retangulo::new(56.0, 398.0, 483.0, 48.0),
             texto_original: "Declaro que as informações prestadas nesta ficha são verdadeiras e que\n\
                              autorizo o contato pelos meios informados acima para tratar do serviço\n\
@@ -1581,6 +1586,7 @@ fn inline_estoura_pra_pagina_extra() {
     let estado = Estado {
         blocos: vec![Bloco {
             pagina: 0,
+            pagina_original: 0,
             area: Retangulo::new(56.0, 100.0, 483.0, 14.0),
             texto_original: "Paragrafo curto.".to_string(),
             texto: texto_longo,

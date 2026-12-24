@@ -132,6 +132,11 @@ pub(super) struct App {
     /// Bloco em edição de texto (2 cliques). 1 clique só
     /// seleciona pra mover/esticar, sem abrir o editor.
     pub(super) editando_bloco: bool,
+    /// (bloco, delta, altura) ao começar a editar: apagar a
+    /// última letra apaga a quebra de linha e o vizinho subia
+    /// por trás do editor. Congela até fechar; crescer ainda
+    /// empurra ao vivo.
+    pub(super) edicao_congelada: Option<(usize, f64, f64)>,
     /// Campo em digitação (2 cliques ou Tab). 1 clique só
     /// seleciona pra mover. Caixinha marca em 1 clique.
     pub(super) editando_campo: bool,

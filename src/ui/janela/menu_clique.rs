@@ -112,6 +112,7 @@ pub(in super::super) fn colar_area_transferencia(app: &Compartilhado, widgets: &
                         let formato_padrao = a.config.formato_padrao.clone();
                         a.estado.campos.push(Campo {
                             pagina,
+                            pagina_original: pagina,
                             area: Retangulo::new(
                                 margens.esquerda,
                                 altura_pag / 2.0,
@@ -206,10 +207,35 @@ pub(in super::super) fn apagar_selecao(app: &Compartilhado, widgets: &Tela) {
         return;
     }
     a.registrar();
+    // Caixa inserida sai da lista; bloco do documento vira
+    // lápide (cópia omite, desfazer volta) mas a área some
+    // de vez da tela — igual ao Excluir bloco.
+    let mut inseridas: Vec<usize> = sel
+        .blocos
+        .iter()
+        .copied()
+        .filter(|&i| {
+            a.estado
+                .blocos
+                .get(i)
+                .map(|b| b.eh_inserido())
+                .unwrap_or(false)
+        })
+        .collect();
+    inseridas.sort_unstable_by(|x, y| y.cmp(x));
     for &i in &sel.blocos {
-        if let Some(b) = a.estado.blocos.get_mut(i) {
+        if let Some(b) = a.estado.blocos.get_mut(i)
+            && !b.eh_inserido()
+        {
             b.texto = String::new();
             b.trechos.clear();
+            b.deslocamento = (0.0, 0.0);
+            b.largura_extra = 0.0;
+        }
+    }
+    for i in inseridas {
+        if i < a.estado.blocos.len() {
+            a.estado.blocos.remove(i);
         }
     }
     for &i in &sel.campos {
@@ -237,6 +263,7 @@ pub(in super::super) fn apagar_selecao(app: &Compartilhado, widgets: &Tela) {
                 rgba: std::sync::Arc::from([] as [u8; 0]),
                 original: Some(original.clone()),
                 cobrir_original: Some(original.area),
+                cobrir_pagina: Some(original.pagina),
                 substituir: false,
                 apagada: true,
                 rotacao: 0,

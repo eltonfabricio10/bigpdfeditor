@@ -26,12 +26,14 @@ pub(in super::super) fn deslocar_indices(
     };
     for campo in &mut a.estado.campos {
         ajustar(&mut campo.pagina);
+        ajustar(&mut campo.pagina_original);
     }
     for caixinha in &mut a.estado.caixinhas {
         ajustar(&mut caixinha.pagina);
     }
     for bloco in &mut a.estado.blocos {
         ajustar(&mut bloco.pagina);
+        ajustar(&mut bloco.pagina_original);
     }
     for imagem in &mut a.estado.imagens {
         ajustar(&mut imagem.pagina);
@@ -41,6 +43,9 @@ pub(in super::super) fn deslocar_indices(
     }
     for forma in &mut a.estado.formas {
         ajustar(&mut forma.pagina);
+        if let Some(original) = &mut forma.original {
+            ajustar(&mut original.pagina);
+        }
     }
     for original in &mut a.imagens_originais {
         ajustar(&mut original.pagina);

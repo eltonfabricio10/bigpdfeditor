@@ -66,6 +66,7 @@ fn saslprep_nfkc_autentica_equivalente() {
     let mut estado = Estado::default();
     estado.campos.push(Campo {
         pagina: 0,
+        pagina_original: 0,
         rotulo: "Nome".into(),
         area: Retangulo::new(130.0, 115.0, 200.0, 18.0),
         texto: "Maria Fictícia".into(),

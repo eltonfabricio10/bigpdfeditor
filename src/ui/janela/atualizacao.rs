@@ -28,6 +28,43 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 pub(in super::super) fn atualizar(app: &Compartilhado, widgets: &Tela) {
+    // Bloco apagado não fica selecionado nem na lateral:
+    // sumiu de vez, área junto. Editando ele (texto apagado
+    // digitando) mantém, pra digitar de volta sem sair.
+    {
+        let mut a = app.borrow_mut();
+        if let Selecao::Bloco(i) = a.selecao
+            && !a.editando_bloco
+            && a.estado.blocos.get(i).map(|b| b.apagado()).unwrap_or(false)
+        {
+            a.selecao = Selecao::Nenhuma;
+            if a.hover == Some((2, i)) {
+                a.hover = None;
+            }
+        }
+        // Congela delta/altura ao começar a editar: apagar a
+        // última letra apaga a quebra e o vizinho subia por
+        // trás do editor. Só vale ao fechar.
+        if a.editando_bloco
+            && let Selecao::Bloco(i) = a.selecao
+        {
+            if a.edicao_congelada.map(|(j, _, _)| j) != Some(i)
+                && let Some(bloco) = a.estado.blocos.get(i)
+            {
+                let delta = super::super::tela::delta_bruto_bloco(bloco);
+                let altura = reflow::altura_editor(
+                    &bloco.texto,
+                    reflow::largura_bloco(bloco),
+                    &bloco.formato,
+                    bloco.area.altura,
+                    bloco.foi_editado(),
+                );
+                a.edicao_congelada = Some((i, delta, altura));
+            }
+        } else {
+            a.edicao_congelada = None;
+        }
+    }
     resolver_fonte_tela(app, widgets);
     // Barra de título: nome do arquivo junto do programa
     // (• = edição não salva). Sem documento, só o programa.

@@ -422,6 +422,7 @@ fn acroform(
             }),
             Some("Tx") | None => campos.push(Campo {
                 pagina,
+                pagina_original: pagina,
                 rotulo,
                 area,
                 texto_original: valor.clone().unwrap_or_default(),

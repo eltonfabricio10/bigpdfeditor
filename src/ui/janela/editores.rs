@@ -374,13 +374,7 @@ pub(in super::super) fn posicionar_editores(app: &Compartilhado, widgets: &Tela)
                     // demarcado: abre do tamanho do bloco
                     // original; só cresce com linha nova de
                     // verdade no texto editado.
-                    let altura_editor = reflow::altura_editor(
-                        &bloco.texto,
-                        reflow::largura_bloco(bloco),
-                        &bloco.formato,
-                        bloco.area.altura,
-                        bloco.foi_editado(),
-                    );
+                    let altura_editor = super::super::tela::altura_editor_bloco(&a, i, bloco);
                     // Linha única (célula de tabela): a caixa do
                     // trecho é a largura exata do texto e a fonte
                     // da tela pode ser um fio mais larga — sem

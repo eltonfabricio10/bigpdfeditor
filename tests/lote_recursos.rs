@@ -35,6 +35,7 @@ fn conteudo_pagina(doc: &Document, numero: u32) -> String {
 fn bloco(pagina: usize, y: f64, texto: &str, formato: Formatacao) -> Bloco {
     Bloco {
         pagina,
+        pagina_original: pagina,
         area: Retangulo::new(56.0, y, 483.0, formato.altura_linha_simples() * 2.0),
         texto_original: texto.to_string(),
         texto: texto.to_string(),
@@ -64,6 +65,7 @@ fn campo_italico_sublinhado_e_centralizado_na_copia() {
     let estado = Estado {
         campos: vec![Campo {
             pagina: 0,
+            pagina_original: 0,
             rotulo: "Nome".into(),
             area: Retangulo::new(56.0, 200.0, 300.0, 18.0),
             texto: "Elton".into(),
@@ -216,6 +218,7 @@ fn imagem_colocada_girada_e_tamanho_cm_na_copia() {
             rgba: vec![255, 0, 0, 255, 0, 0, 255, 255].into(),
             original: None,
             cobrir_original: None,
+            cobrir_pagina: None,
             substituir: false,
             apagada: false,
             rotacao: 90,
@@ -263,6 +266,7 @@ fn imagem_original_girada_pelo_objeto_sem_raster() {
                 ocorrencia: 0,
             }),
             cobrir_original: None,
+            cobrir_pagina: None,
             substituir: false,
             apagada: false,
             rotacao: 90,
@@ -307,6 +311,7 @@ fn paginas_girar_apagar_inserir_na_copia() {
     let mut estado = Estado {
         campos: vec![Campo {
             pagina: 0,
+            pagina_original: 0,
             rotulo: "Nome".into(),
             area: Retangulo::new(150.0, 110.0, 200.0, 18.0),
             texto: "Elton".into(),
@@ -358,6 +363,7 @@ fn paginas_girar_apagar_inserir_na_copia() {
             rgba: vec![0, 128, 0, 255].into(),
             original: None,
             cobrir_original: None,
+            cobrir_pagina: None,
             substituir: false,
             apagada: false,
             rotacao: 0,
@@ -402,6 +408,7 @@ fn duplicar_pagina_na_copia_com_edits_proprios() {
     // cópia; página 3 original deslocada.
     let campo = |pagina: usize, texto: &str| Campo {
         pagina,
+        pagina_original: pagina,
         rotulo: "Nome".into(),
         area: Retangulo::new(150.0, 110.0, 200.0, 18.0),
         texto: texto.into(),
@@ -723,6 +730,7 @@ fn ajustes_corte_sombra_na_copia() {
             .into(),
         original: None,
         cobrir_original: None,
+        cobrir_pagina: None,
         substituir: false,
         apagada: false,
         rotacao: 0,
@@ -917,6 +925,7 @@ fn campo_apagado_sem_fantasma_e_largura_inteira() {
     let mut estado = Estado::default();
     estado.campos.push(Campo {
         pagina: 0,
+        pagina_original: 0,
         rotulo: "Nome".into(),
         area: Retangulo::new(150.0, 118.0, 389.0, 18.0),
         texto: String::new(),
@@ -954,6 +963,7 @@ fn fonte_do_sistema_escolhida_pelo_nome_embute_na_copia() {
     let estado = Estado {
         campos: vec![Campo {
             pagina: 0,
+            pagina_original: 0,
             rotulo: "Nome".into(),
             area: Retangulo::new(56.0, 200.0, 300.0, 18.0),
             texto: "Elton".into(),
@@ -1057,6 +1067,7 @@ fn linha_do_documento_e_caixa_texto_na_copia() {
         caminho.cor_borda,
         caminho.espessura,
         OriginalForma {
+            pagina: caminho.pagina,
             ocorrencia: caminho.ocorrencia,
             area,
             cor_borda: caminho.cor_borda,

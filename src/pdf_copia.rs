@@ -492,23 +492,34 @@ pub fn salvar_copia_opcoes(
         };
         let mut nomes_imagens: Vec<(String, ObjectId)> = Vec::new();
 
+        // Bloco vale nas duas páginas quando arrastado entre
+        // elas: na de origem omite o original e reflui; na de
+        // destino só desenha (sem duplicar).
         let blocos_pagina: Vec<(usize, &crate::modelo::Bloco)> = estado
             .blocos
             .iter()
             .enumerate()
-            .filter(|(_, b)| b.pagina == indice)
+            .filter(|(_, b)| b.pagina == indice || b.pagina_original == indice)
             .collect();
         let editados: Vec<usize> = blocos_pagina
             .iter()
             .filter(|(_, b)| b.foi_editado())
             .map(|(i, _)| *i)
             .collect();
-        relatorio.blocos_editados += editados.len();
+        relatorio.blocos_editados += editados
+            .iter()
+            .filter(|&&i| estado.blocos[i].pagina_original == indice)
+            .count();
 
         let imagens_originais: Vec<&crate::modelo::Imagem> = estado
             .imagens
             .iter()
-            .filter(|i| i.pagina == indice && i.original.is_some())
+            .filter(|i| {
+                i.original
+                    .as_ref()
+                    .map(|o| o.pagina == indice)
+                    .unwrap_or(false)
+            })
             .collect();
         // Linha do documento mexida/apagada também reconstrói:
         // o grupo original sai do fluxo e a forma redesenha
@@ -516,7 +527,13 @@ pub fn salvar_copia_opcoes(
         let formas_mexidas: Vec<usize> = estado
             .formas
             .iter()
-            .filter(|f| f.pagina == indice && f.original_mexida())
+            .filter(|f| {
+                f.original
+                    .as_ref()
+                    .map(|o| o.pagina == indice)
+                    .unwrap_or(false)
+                    && f.original_mexida()
+            })
             .filter_map(|f| f.original.as_ref().map(|o| o.ocorrencia))
             .collect();
         // Campo que veio preenchido e mudou: reconstrói pra
@@ -527,7 +544,9 @@ pub fn salvar_copia_opcoes(
             .campos
             .iter()
             .filter(|c| {
-                c.pagina == indice && c.texto != c.texto_original && !c.texto_original.is_empty()
+                c.pagina_original == indice
+                    && c.texto != c.texto_original
+                    && !c.texto_original.is_empty()
             })
             .collect();
         let reconstruir = !editados.is_empty()
@@ -653,7 +672,11 @@ pub fn salvar_copia_opcoes(
             let altura_linha = bloco.formato.altura_linha();
             let altura_original = bloco.formato_original.altura_linha_simples();
             let linhas_originais = (bloco.area.altura / altura_original).round().max(1.0);
-            let delta = if bloco.eh_inserido() {
+            let delta = if bloco.pagina == indice && bloco.pagina_original != indice {
+                // Chegando de outra página: desenha aqui sem
+                // empurrar o conteúdo desta página.
+                0.0
+            } else if bloco.eh_inserido() {
                 // Caixa de texto nova não empurra a página.
                 0.0
             } else if bloco.texto.trim().is_empty() {
@@ -810,15 +833,22 @@ pub fn salvar_copia_opcoes(
                     let bloco = &estado.blocos[e.indice];
                     // Caixa inserida não é dona de texto nenhum:
                     // o que está embaixo dela continua na cópia.
+                    // Bloco chegando de outra página também não
+                    // é dono do texto daqui.
                     !bloco.eh_inserido()
+                        && bloco.pagina_original == indice
                         && grupo.tipo == Tipo::Texto
                         && grupo_da_area(grupo, &bloco.area)
                 });
                 if let Some(info) = dono {
                     if !inseriu_redesenho.contains(&info.indice) {
                         inseriu_redesenho.push(info.indice);
-                        let ops = redesenhar(info, &mut fontes, &mut itens_extra);
-                        ops_base.extend(ops);
+                        // Arrastado pra outra página: aqui só
+                        // omite; quem desenha é a página destino.
+                        if estado.blocos[info.indice].pagina == indice {
+                            let ops = redesenhar(info, &mut fontes, &mut itens_extra);
+                            ops_base.extend(ops);
+                        }
                     }
                     continue;
                 }
@@ -829,8 +859,11 @@ pub fn salvar_copia_opcoes(
                 {
                     imagens_tratadas.push(grupo.ordem);
                     relatorio.imagens_originais += 1;
-                    if imagem.apagada {
-                        continue; // some a invocação, objeto fica órfão
+                    if imagem.apagada || imagem.pagina != indice {
+                        // Apagada ou arrastada pra outra página:
+                        // some a invocação aqui; quem desenha é
+                        // a página destino (sem cópia).
+                        continue;
                     }
                     let mut ops = grupo.ops.clone();
                     if imagem.substituir && !imagem.rgba.is_empty() {
@@ -897,18 +930,23 @@ pub fn salvar_copia_opcoes(
             for info in &editado_info {
                 if !inseriu_redesenho.contains(&info.indice) {
                     let bloco = &estado.blocos[info.indice];
-                    if !bloco.eh_inserido() {
+                    if !bloco.eh_inserido() && bloco.pagina_original == indice {
                         let mut cobertura = Tela::new(altura_pag);
                         cobertura.cobrir(bloco.area);
                         ops_base.extend(cobertura.ops);
                     }
-                    let ops = redesenhar(info, &mut fontes, &mut itens_extra);
-                    ops_base.extend(ops);
+                    if bloco.pagina == indice {
+                        let ops = redesenhar(info, &mut fontes, &mut itens_extra);
+                        ops_base.extend(ops);
+                    }
                 }
             }
             // Imagem original não encontrada no fluxo: reserva antiga
             // (cobrir + raster, quando há pixels).
             for imagem in &imagens_originais {
+                if imagem.pagina != indice {
+                    continue;
+                }
                 let ocorrencia = imagem.original.as_ref().map(|o| o.ocorrencia);
                 if ocorrencia
                     .map(|o| imagens_tratadas.contains(&o))
@@ -962,7 +1000,9 @@ pub fn salvar_copia_opcoes(
         // Campo apagado/mudado que veio preenchido: cobre o
         // valor original (sem fantasma na cópia).
         for campo in estado.campos.iter().filter(|c| {
-            c.pagina == indice && c.texto != c.texto_original && !c.texto_original.is_empty()
+            c.pagina_original == indice
+                && c.texto != c.texto_original
+                && !c.texto_original.is_empty()
         }) {
             let y = campo.area.y + desloc_overlay(campo.area.y);
             let area = campo.area;
@@ -985,8 +1025,14 @@ pub fn salvar_copia_opcoes(
             relatorio.campos_preenchidos += 1;
             let fonte = fontes.para_campo(&mut doc, &campo.formato, &campo.texto);
             // Texto arrastado sai na posição nova; a linha
-            // impressa do formulário fica onde estava.
-            let y = campo.area.y + campo.deslocamento.1 + desloc_overlay(campo.area.y);
+            // impressa do formulário fica onde estava. Em
+            // outra página, sem refluxo da origem.
+            let desloc_campo = if campo.pagina == campo.pagina_original {
+                desloc_overlay(campo.area.y)
+            } else {
+                0.0
+            };
+            let y = campo.area.y + campo.deslocamento.1 + desloc_campo;
             // Texto longo encolhe até caber na linha (sem vazar da
             // margem); quebras de linha viram espaço no campo.
             let texto_limpo = campo.texto.replace(['\n', '\r', '\t'], " ");
@@ -1003,8 +1049,7 @@ pub fn salvar_copia_opcoes(
             );
             // Base assentada na linha impressa, igual à tela:
             // o topo que o desenho espera é base - 0,9*tamanho.
-            let y_topo_campo =
-                campo.base_texto() + desloc_overlay(campo.area.y) - campo.formato.tamanho * 0.9;
+            let y_topo_campo = campo.base_texto() + desloc_campo - campo.formato.tamanho * 0.9;
             rotear(
                 y,
                 campo.area.altura,
@@ -1060,22 +1105,73 @@ pub fn salvar_copia_opcoes(
                 &mut itens_extra,
             );
         }
-        // --- Imagens novas (assinatura, inseridas) ---
+        // Cobertura do original (inline) na página de
+        // origem, mesmo com a imagem em outra página.
+        for imagem in estado
+            .imagens
+            .iter()
+            .filter(|i| i.cobrir_pagina.map(|p| p == indice).unwrap_or(false) && i.pagina != indice)
+        {
+            if let Some(original_area) = imagem.cobrir_original
+                && (!imagem.rgba.is_empty() || imagem.apagada)
+            {
+                tela.cobrir(original_area.deslocado(0.0, desloc_overlay(original_area.y)));
+            }
+        }
+        // --- Imagens novas (assinatura, inseridas) e original
+        // arrastada de outra página (desenha aqui, uma vez) ---
         for (n, imagem) in estado
             .imagens
             .iter()
-            .filter(|i| i.pagina == indice && i.original.is_none())
+            .filter(|i| {
+                i.pagina == indice
+                    && (i.original.is_none()
+                        || i.original
+                            .as_ref()
+                            .map(|o| o.pagina != indice)
+                            .unwrap_or(false))
+            })
             .enumerate()
         {
-            if let Some(original_area) = imagem.cobrir_original {
+            if let Some(original_area) = imagem.cobrir_original
+                && imagem.cobrir_pagina.map(|p| p == indice).unwrap_or(true)
+            {
                 tela.cobrir(original_area.deslocado(0.0, desloc_overlay(original_area.y)));
             }
             if imagem.apagada {
                 continue;
             }
             let nome = nome_livre(&mut nomes_ocupados, &format!("BPEIMG{indice}_{n}"));
-            let Some(id) = adicionar_imagem(&mut doc, imagem) else {
-                continue;
+            // Sem pixels (original de outra página): reaproveita
+            // o objeto XObject da página de origem, registrado
+            // nos recursos desta — mover, não duplicar nem sumir.
+            let id = match adicionar_imagem(&mut doc, imagem) {
+                Some(id) => id,
+                None => {
+                    let Some(original) = &imagem.original else {
+                        continue;
+                    };
+                    if original.recurso.is_empty() {
+                        continue;
+                    }
+                    let Some(origem_doc) = finais.get(original.pagina).and_then(|p| p.origem)
+                    else {
+                        continue;
+                    };
+                    let Some(origem_id) = paginas.get(&((origem_doc + 1) as u32)) else {
+                        continue;
+                    };
+                    let recursos_origem = conteudo::recursos_pagina(&doc, *origem_id);
+                    let Ok(xobjects) = recursos_origem.get(b"XObject") else {
+                        continue;
+                    };
+                    let xobjects = conteudo::dicionario(&doc, xobjects);
+                    let Ok(Object::Reference(id)) = xobjects.get(original.recurso.as_bytes())
+                    else {
+                        continue;
+                    };
+                    *id
+                }
             };
             nomes_imagens.push((nome.clone(), id));
             let area = imagem.area.deslocado(0.0, desloc_overlay(imagem.area.y));

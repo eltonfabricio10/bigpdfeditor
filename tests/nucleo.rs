@@ -54,6 +54,7 @@ fn historico_desfaz_e_refaz() {
     historico.registrar(&estado);
     estado.campos.push(Campo {
         pagina: 0,
+        pagina_original: 0,
         rotulo: "Nome".into(),
         area: Retangulo::new(0.0, 0.0, 100.0, 14.0),
         texto: "Fulano".into(),
@@ -177,6 +178,7 @@ fn copia_preenchida_sem_tocar_original() {
     let mut estado = Estado::default();
     estado.campos.push(Campo {
         pagina: 0,
+        pagina_original: 0,
         rotulo: "Nome".into(),
         area: Retangulo::new(150.0, 124.0, 389.0, 18.0),
         texto: "Fulano de Tal".into(),
@@ -227,6 +229,7 @@ fn editar_empurra_e_estoura_pra_pagina_nova() {
     let mut estado = Estado::default();
     estado.blocos.push(Bloco {
         pagina: 0,
+        pagina_original: 0,
         area: Retangulo::new(56.0, 398.0, 483.0, 48.0),
         texto_original: declaracao.into(),
         texto: format!("{} {}", declaracao.repeat(30), "palavragigante".repeat(30)),
@@ -241,6 +244,7 @@ fn editar_empurra_e_estoura_pra_pagina_nova() {
     });
     estado.blocos.push(Bloco {
         pagina: 0,
+        pagina_original: 0,
         area: Retangulo::new(56.0, 466.0, 483.0, 48.0),
         texto_original: "Este parágrafo vem depois e deve ser empurrado.".into(),
         texto: "Este parágrafo vem depois e deve ser empurrado.".into(),
@@ -278,6 +282,7 @@ fn largura_minima_bloco_nao_espreme_texto() {
     let formato = formato();
     let bloco = |texto: &str, altura: f64| Bloco {
         pagina: 0,
+        pagina_original: 0,
         area: Retangulo::new(56.0, 100.0, 400.0, altura),
         texto_original: texto.into(),
         texto: texto.into(),
@@ -324,6 +329,7 @@ fn clicar_mover_nao_requebra_frase_nem_paragrafo() {
     let formato = formato();
     let bloco = |texto: &str, largura: f64, altura: f64| Bloco {
         pagina: 0,
+        pagina_original: 0,
         area: Retangulo::new(56.0, 100.0, largura, altura),
         texto_original: texto.into(),
         texto: texto.into(),

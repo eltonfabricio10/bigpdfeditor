@@ -12,6 +12,41 @@ use bigpdfeditor::modelo::*;
 use bigpdfeditor::reflow;
 use gtk4::prelude::*;
 
+/// Alvo de mover entre páginas (dois sentidos): a página
+/// sob o topo visual do objeto e a área já nas coordenadas
+/// dela, presa dentro da folha. Mesma conta pra imagem,
+/// bloco, campo, forma e seleção — subir pra página
+/// anterior vale igual a descer pra seguinte.
+fn alvo_entre_paginas(
+    a: &mut App,
+    pagina_inicial: usize,
+    inicial: Retangulo,
+    dx: f64,
+    dy: f64,
+) -> (usize, Retangulo) {
+    let y_visual = inicial.y + deslocamento_em(a, pagina_inicial, inicial.y) + dy;
+    let origem = a.origem_pagina(pagina_inicial);
+    let y_conteudo = origem.1 + y_visual * a.zoom;
+    let pagina_alvo = a.pagina_em_y(y_conteudo);
+    let origem_alvo = a.origem_pagina(pagina_alvo);
+    let y_alvo = (y_conteudo - origem_alvo.1) / a.zoom;
+    let (larg_alvo, alt_alvo) = a
+        .tamanhos
+        .get(pagina_alvo)
+        .copied()
+        .unwrap_or((595.0, 842.0));
+    let mut nova = Retangulo::new(
+        (inicial.x + dx).clamp(0.0, (larg_alvo - inicial.largura).max(0.0)),
+        y_alvo.clamp(0.0, (alt_alvo - inicial.altura).max(0.0)),
+        inicial.largura,
+        inicial.altura,
+    );
+    let (x, y) = encaixar(a, pagina_alvo, nova);
+    nova.x = x;
+    nova.y = y;
+    (pagina_alvo, nova)
+}
+
 pub(in super::super) fn atualizar_arrasto(
     app: &Compartilhado,
     widgets: &Tela,
@@ -150,42 +185,29 @@ pub(in super::super) fn atualizar_arrasto(
             atualizar(app, widgets);
         }
         super::super::janela::TipoArrasto::Bloco(i) => {
-            let mut nova = Retangulo::new(
-                (inicial.x + dx).clamp(0.0, (largura_pag - inicial.largura).max(0.0)),
-                inicial.y + dy,
-                inicial.largura,
-                inicial.altura,
-            );
-            let (x, y) = encaixar(&mut a, pagina_inicial, nova);
-            nova.x = x;
-            nova.y = y;
+            // Entre páginas nos dois sentidos: a página do
+            // bloco vira a do destino; a de origem fica em
+            // `pagina_original` pra cópia omitir o original
+            // lá (sem criar cópia) e o desfazer voltar.
+            let (pagina_alvo, nova) = alvo_entre_paginas(&mut a, pagina_inicial, inicial, dx, dy);
             if let Some(bloco) = a.estado.blocos.get_mut(i) {
-                bloco.deslocamento = (
-                    desloc_inicial.0 + (nova.x - inicial.x),
-                    desloc_inicial.1 + (nova.y - inicial.y),
-                );
+                bloco.pagina = pagina_alvo;
+                bloco.deslocamento = (nova.x - bloco.area.x, nova.y - bloco.area.y);
             }
-            a.pagina = pagina_inicial;
+            a.pagina = pagina_alvo;
             drop(a);
             atualizar(app, widgets);
         }
         super::super::janela::TipoArrasto::Campo(i) => {
-            let mut nova = Retangulo::new(
-                (inicial.x + dx).clamp(0.0, (largura_pag - inicial.largura).max(0.0)),
-                inicial.y + dy,
-                inicial.largura,
-                inicial.altura,
-            );
-            let (x, y) = encaixar(&mut a, pagina_inicial, nova);
-            nova.x = x;
-            nova.y = y;
+            // Texto preenchido entre páginas nos dois
+            // sentidos; a linha impressa fica na página de
+            // origem (`pagina_original`).
+            let (pagina_alvo, nova) = alvo_entre_paginas(&mut a, pagina_inicial, inicial, dx, dy);
             if let Some(campo) = a.estado.campos.get_mut(i) {
-                campo.deslocamento = (
-                    desloc_inicial.0 + (nova.x - inicial.x),
-                    desloc_inicial.1 + (nova.y - inicial.y),
-                );
+                campo.pagina = pagina_alvo;
+                campo.deslocamento = (nova.x - campo.area.x, nova.y - campo.area.y);
             }
-            a.pagina = pagina_inicial;
+            a.pagina = pagina_alvo;
             drop(a);
             atualizar(app, widgets);
         }
@@ -222,28 +244,10 @@ pub(in super::super) fn atualizar_arrasto(
                     super::prender_na_pagina(nova, inicial, alca, (largura_pag, altura_pag))
                 }
             } else {
-                // Mover: pode atravessar pra página seguinte/
+                // Mover: atravessa pra página seguinte ou
                 // anterior na rolagem contínua.
-                let y_visual = inicial.y + deslocamento_em(&a, pagina_inicial, inicial.y) + dy;
-                let origem = a.origem_pagina(pagina_inicial);
-                let y_conteudo = origem.1 + y_visual * a.zoom;
-                let pagina_alvo = a.pagina_em_y(y_conteudo);
-                let origem_alvo = a.origem_pagina(pagina_alvo);
-                let y_alvo = (y_conteudo - origem_alvo.1) / a.zoom;
-                let (larg_alvo, alt_alvo) = a
-                    .tamanhos
-                    .get(pagina_alvo)
-                    .copied()
-                    .unwrap_or((595.0, 842.0));
-                let mut nova = Retangulo::new(
-                    (inicial.x + dx).clamp(0.0, (larg_alvo - inicial.largura).max(0.0)),
-                    y_alvo.clamp(0.0, (alt_alvo - inicial.altura).max(0.0)),
-                    inicial.largura,
-                    inicial.altura,
-                );
-                let (x, y) = encaixar(&mut a, pagina_alvo, nova);
-                nova.x = x;
-                nova.y = y;
+                let (pagina_alvo, nova) =
+                    alvo_entre_paginas(&mut a, pagina_inicial, inicial, dx, dy);
                 a.pagina = pagina_alvo;
                 nova
             };
@@ -332,6 +336,7 @@ pub(in super::super) fn atualizar_arrasto(
                                 rgba: std::sync::Arc::from([] as [u8; 0]),
                                 original: Some(original.clone()),
                                 cobrir_original: None,
+                                cobrir_pagina: None,
                                 substituir: false,
                                 apagada: false,
                                 rotacao: 0,
@@ -376,15 +381,11 @@ pub(in super::super) fn atualizar_arrasto(
                 };
                 super::prender_na_pagina(nova, inicial, alca, (largura_pag, altura_pag))
             } else {
-                let mut nova = Retangulo::new(
-                    (inicial.x + dx).clamp(0.0, (largura_pag - inicial.largura).max(0.0)),
-                    (inicial.y + dy).clamp(0.0, (altura_pag - inicial.altura).max(0.0)),
-                    inicial.largura,
-                    inicial.altura,
-                );
-                let (x, y) = encaixar(&mut a, pagina_inicial, nova);
-                nova.x = x;
-                nova.y = y;
+                // Entre páginas nos dois sentidos, igual aos
+                // outros objetos (antes prendia na página).
+                let (pagina_alvo, nova) =
+                    alvo_entre_paginas(&mut a, pagina_inicial, inicial, dx, dy);
+                a.pagina = pagina_alvo;
                 nova
             };
             if redimensionando {
@@ -392,10 +393,16 @@ pub(in super::super) fn atualizar_arrasto(
                     .area
                     .set_cursor_from_name(super::cursor_alca(alca.0 as i32, alca.1 as i32));
             }
+            let pagina_forma = a.pagina;
             if let Some(forma) = a.estado.formas.get_mut(i) {
                 forma.area = nova;
+                if !redimensionando {
+                    forma.pagina = pagina_forma;
+                }
             }
-            a.pagina = pagina_inicial;
+            if redimensionando {
+                a.pagina = pagina_inicial;
+            }
             drop(a);
             widgets.area.queue_draw();
         }
@@ -429,36 +436,36 @@ pub(in super::super) fn atualizar_arrasto(
             atualizar(app, widgets);
         }
         super::super::janela::TipoArrasto::MoverSelecao => {
-            let mut nova = Retangulo::new(
-                (inicial.x + dx).clamp(0.0, (largura_pag - inicial.largura).max(0.0)),
-                (inicial.y + dy).clamp(0.0, (altura_pag - inicial.altura).max(0.0)),
-                inicial.largura,
-                inicial.altura,
-            );
-            let (x, y) = encaixar(&mut a, pagina_inicial, nova);
-            nova.x = x;
-            nova.y = y;
+            // Seleção inteira entre páginas nos dois
+            // sentidos: cada item muda pra página do destino
+            // (origem guardada no item, sem duplicar).
+            let (pagina_alvo, nova) = alvo_entre_paginas(&mut a, pagina_inicial, inicial, dx, dy);
             let (ddx, ddy) = (nova.x - inicial.x, nova.y - inicial.y);
+            a.pagina = pagina_alvo;
             for (tipo_item, i, ix, iy) in &mover_inicial {
                 match tipo_item {
                     0 => {
                         if let Some(b) = a.estado.blocos.get_mut(*i) {
+                            b.pagina = pagina_alvo;
                             b.deslocamento = (ix + ddx, iy + ddy);
                         }
                     }
                     1 => {
                         if let Some(c) = a.estado.campos.get_mut(*i) {
+                            c.pagina = pagina_alvo;
                             c.deslocamento = (ix + ddx, iy + ddy);
                         }
                     }
                     2 => {
                         if let Some(img) = a.estado.imagens.get_mut(*i) {
+                            img.pagina = pagina_alvo;
                             img.area.x = ix + ddx;
                             img.area.y = iy + ddy;
                         }
                     }
                     _ => {
                         if let Some(forma) = a.estado.formas.get_mut(*i) {
+                            forma.pagina = pagina_alvo;
                             forma.area.x = ix + ddx;
                             forma.area.y = iy + ddy;
                         }
@@ -467,6 +474,7 @@ pub(in super::super) fn atualizar_arrasto(
             }
             if let Some(sel) = &mut a.selecao_area {
                 sel.retangulo = nova;
+                sel.pagina = pagina_alvo;
             }
             drop(a);
             atualizar(app, widgets);
@@ -525,6 +533,7 @@ pub(in super::super) fn recortar_imagem_original(
             rgba: rgba.into(),
             original: None,
             cobrir_original: Some(area_original),
+            cobrir_pagina: Some(pagina),
             substituir: false,
             apagada: false,
             rotacao: 0,
@@ -581,6 +590,7 @@ pub(in super::super) fn recortar_imagem_original(
         rgba: rgba.into(),
         original: None,
         cobrir_original: Some(area_original),
+        cobrir_pagina: Some(pagina),
         substituir: false,
         apagada: false,
         rotacao: 0,

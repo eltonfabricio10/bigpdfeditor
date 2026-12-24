@@ -78,6 +78,7 @@ pub fn construir(
         zoom_previa: false,
         selecao: Selecao::Nenhuma,
         editando_bloco: false,
+        edicao_congelada: None,
         editando_campo: false,
         paginas_detectadas: HashSet::new(),
         detectando: HashSet::new(),

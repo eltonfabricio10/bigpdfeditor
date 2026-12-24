@@ -104,6 +104,7 @@ fn muitas_paginas_salva_campo_na_ultima() {
     let mut estado = Estado::default();
     estado.campos.push(Campo {
         pagina: 299,
+        pagina_original: 299,
         rotulo: "Nome".into(),
         area: Retangulo::new(150.0, 112.0, 389.0, 18.0),
         texto: "Pessoa Fictícia".into(),
@@ -150,6 +151,7 @@ fn historico_longo_desfaz_e_refaz() {
         historico.registrar(&estado);
         estado.campos.push(Campo {
             pagina: 0,
+            pagina_original: 0,
             rotulo: format!("Campo {i}"),
             area: Retangulo::new(0.0, 0.0, 10.0, 10.0),
             texto: String::new(),
@@ -227,6 +229,7 @@ fn pagina_rotacionada_salva_campo_no_lugar() {
     let mut estado = Estado::default();
     estado.campos.push(Campo {
         pagina: 0,
+        pagina_original: 0,
         rotulo: "Nome".into(),
         area: Retangulo::new(150.0, 60.0, 300.0, 18.0),
         texto: "Pessoa Fictícia".into(),
@@ -288,6 +291,7 @@ fn fluxo_ilegivell_nao_apaga_pagina_ao_editar() {
     let mut estado = Estado::default();
     estado.blocos.push(Bloco {
         pagina: 0,
+        pagina_original: 0,
         area: Retangulo::new(56.0, 400.0, 483.0, 48.0),
         texto_original: "x".into(),
         texto: "texto editado".into(),
@@ -312,6 +316,7 @@ fn reeditar_a_propria_copia_nao_colide_recurso() {
     pdf_teste::criar_ficha(&original).unwrap();
     let campo = |texto: &str, y: f64| Campo {
         pagina: 0,
+        pagina_original: 0,
         rotulo: "Nome".into(),
         area: Retangulo::new(150.0, y, 389.0, 18.0),
         texto: texto.into(),
@@ -344,6 +349,7 @@ fn corrigir_letra_sem_mudar_linhas_nao_empurra_resto() {
     let mut estado = Estado::default();
     estado.blocos.push(Bloco {
         pagina: 0,
+        pagina_original: 0,
         area: Retangulo::new(56.0, 108.0, 483.0, 36.0),
         texto_original: paragrafo.into(),
         texto: paragrafo.replace("editado", "corrigido"),
@@ -433,6 +439,7 @@ fn copia_da_copia_campo_alterado_nao_duplica_valor_antigo() {
     pdf_teste::criar_ficha(&original).unwrap();
     let campo = |texto: &str, texto_original: &str| Campo {
         pagina: 0,
+        pagina_original: 0,
         rotulo: "Nome".into(),
         area: Retangulo::new(150.0, 112.0, 389.0, 18.0),
         texto: texto.into(),
@@ -474,6 +481,7 @@ fn copia_da_copia_bloco_editado_nao_duplica_original() {
     pdf_teste::criar_ficha(&original).unwrap();
     let bloco = |texto: &str, texto_original: &str| Bloco {
         pagina: 0,
+        pagina_original: 0,
         area: Retangulo::new(56.0, 398.0, 483.0, 48.0),
         texto_original: texto_original.into(),
         texto: texto.into(),
@@ -524,6 +532,7 @@ fn bloco_excluido_some_da_copia_sem_fantasma() {
     let mut estado = Estado::default();
     estado.blocos.push(Bloco {
         pagina: 0,
+        pagina_original: 0,
         area: Retangulo::new(56.0, 398.0, 483.0, 48.0),
         texto_original: "Declaro que as informações prestadas nesta ficha são verdadeiras e que autorizo o contato pelos meios informados acima para tratar do serviço solicitado, sem compromisso de contratação imediata.".into(),
         texto: String::new(),
@@ -545,4 +554,152 @@ fn bloco_excluido_some_da_copia_sem_fantasma() {
         texto.contains("Ficha de atendimento"),
         "vizinho sumiu: {texto}"
     );
+}
+
+#[test]
+fn bloco_apagado_area_some_e_editor_vazio_mantem_altura() {
+    // Elton: apagar bloco some de vez, texto e área; e apagar
+    // todo o texto editando não revela o vizinho subindo por
+    // trás do editor (caixa mantém a altura até fechar).
+    let mut bloco = Bloco {
+        pagina: 0,
+        pagina_original: 0,
+        area: Retangulo::new(56.0, 398.0, 483.0, 48.0),
+        texto_original: "Declaro que sim.".into(),
+        texto: String::new(),
+        formato: Formatacao::default(),
+        formato_original: Formatacao::default(),
+        fonte_original: None,
+        fonte_recurso: None,
+        trechos: Vec::new(),
+        trechos_originais: Vec::new(),
+        deslocamento: (0.0, 0.0),
+        largura_extra: 0.0,
+    };
+    assert!(bloco.apagado(), "lápide tem que ser apagado");
+    bloco.texto = "Declaro que sim.".into();
+    assert!(!bloco.apagado());
+    // Caixa inserida vazia está nascendo, não apagada.
+    bloco.texto_original = String::new();
+    bloco.texto = String::new();
+    assert!(!bloco.apagado());
+    let altura = reflow::altura_editor("", 483.0, &Formatacao::default(), 48.0, true);
+    assert_eq!(altura, 48.0, "editor vazio encolheu e revelou o vizinho");
+}
+
+#[test]
+fn objetos_entre_paginas_sem_duplicar_na_copia() {
+    // Elton: objeto vai pra outra página e arrastar de volta
+    // criava cópias em vez de mover; e não subia de página.
+    // Bloco e campo da página 1 na página 2: somem da 1,
+    // aparecem uma vez na 2.
+    let pasta = pasta("entre-paginas");
+    let original = pasta.join("duas.pdf");
+    pdf_teste::criar_muitas_paginas(&original, 2).unwrap();
+    let mut estado = Estado::default();
+    estado.blocos.push(Bloco {
+        pagina: 1,
+        pagina_original: 0,
+        area: Retangulo::new(56.0, 66.0, 300.0, 18.0),
+        texto_original: "Página fictícia 1 de 2".into(),
+        texto: "Página fictícia 1 de 2".into(),
+        formato: Formatacao {
+            tamanho: 14.0,
+            ..Formatacao::default()
+        },
+        formato_original: Formatacao {
+            tamanho: 14.0,
+            ..Formatacao::default()
+        },
+        fonte_original: None,
+        fonte_recurso: None,
+        trechos: Vec::new(),
+        trechos_originais: Vec::new(),
+        deslocamento: (0.0, 200.0),
+        largura_extra: 0.0,
+    });
+    estado.campos.push(Campo {
+        pagina: 1,
+        pagina_original: 0,
+        rotulo: "Nome".into(),
+        area: Retangulo::new(150.0, 118.0, 389.0, 18.0),
+        texto: "Maria Entre Páginas".into(),
+        texto_original: String::new(),
+        formato: Formatacao::default(),
+        deslocamento: (0.0, 300.0),
+    });
+    let copia = pasta.join("copia.pdf");
+    pdf_copia::salvar_copia(&original, &copia, &estado).unwrap();
+    let doc = lopdf::Document::load(&copia).unwrap();
+    let p1 = doc.extract_text(&[1]).unwrap_or_default();
+    let p2 = doc.extract_text(&[2]).unwrap_or_default();
+    assert!(!p1.contains("fictícia 1"), "bloco duplicou na origem: {p1}");
+    assert!(p2.contains("fictícia 1"), "bloco não foi pro destino: {p2}");
+    assert!(
+        !p1.contains("Maria Entre"),
+        "campo duplicou na origem: {p1}"
+    );
+    assert!(
+        p2.contains("Maria Entre"),
+        "campo não foi pro destino: {p2}"
+    );
+    assert!(p1.contains("Nome"), "linha/rótulo da origem sumiu: {p1}");
+}
+
+#[test]
+fn imagem_original_entre_paginas_sem_duplicar_na_copia() {
+    // Imagem original arrastada pra página nova: invocação
+    // some da origem e o objeto desenha uma vez no destino,
+    // mesmo sem pixels materializados.
+    let pasta = pasta("imagem-entre-paginas");
+    let original = pasta.join("ficha.pdf");
+    pdf_teste::criar_ficha(&original).unwrap();
+    let mut estado = Estado {
+        paginas: vec![
+            PaginaDoc::original(0, 595.0, 842.0),
+            PaginaDoc::em_branco(595.0, 842.0),
+        ],
+        ..Estado::default()
+    };
+    estado.imagens.push(Imagem {
+        pagina: 1,
+        area: Retangulo::new(56.0, 56.0, 128.0, 96.0),
+        largura_px: 0,
+        altura_px: 0,
+        rgba: std::sync::Arc::from([] as [u8; 0]),
+        original: Some(ImagemOriginal {
+            pagina: 0,
+            area: Retangulo::new(411.0, 604.0, 128.0, 96.0),
+            recurso: "IMG1".into(),
+            ocorrencia: 0,
+        }),
+        cobrir_original: None,
+        cobrir_pagina: None,
+        substituir: false,
+        apagada: false,
+        rotacao: 0,
+        brilho: 0.0,
+        contraste: 0.0,
+        saturacao: 1.0,
+        preto_branco: false,
+        transparencia: 0.0,
+        corte: None,
+        sombra: 0.0,
+        sombra_distancia: 8.0,
+        sombra_direcao: 45.0,
+        sombra_suavidade: 0.0,
+    });
+    let copia = pasta.join("copia.pdf");
+    pdf_copia::salvar_copia(&original, &copia, &estado).unwrap();
+    let doc = lopdf::Document::load(&copia).unwrap();
+    let paginas: Vec<_> = doc.get_pages().into_values().collect();
+    assert_eq!(paginas.len(), 2);
+    let conteudo = |id| {
+        let bytes = doc.get_page_content(id);
+        String::from_utf8_lossy(&bytes).to_string()
+    };
+    let c1 = conteudo(paginas[0]);
+    let c2 = conteudo(paginas[1]);
+    assert!(!c1.contains("IMG1"), "imagem duplicou na origem: {c1}");
+    assert!(c2.contains("Do"), "imagem não desenhou no destino: {c2}");
 }

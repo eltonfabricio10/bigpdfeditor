@@ -150,6 +150,7 @@ pub(super) fn inserir_assinatura(app: &Compartilhado, widgets: &Tela) {
                 rgba: rgba.into(),
                 original: None,
                 cobrir_original: None,
+                cobrir_pagina: None,
                 substituir: false,
                 apagada: false,
                 rotacao: 0,
@@ -293,7 +294,7 @@ pub(super) fn inserir_pixels(
             let mut a = app.borrow_mut();
             a.registrar();
             // Se uma imagem estava selecionada, esta substitui ela.
-            let (area, cobrir, original, substituir) = match a.selecao {
+            let (area, cobrir, cobrir_pagina, original, substituir) = match a.selecao {
                 Selecao::Imagem(i) => {
                     let antiga = a.estado.imagens[i].clone();
                     a.estado.imagens[i].apagada = true;
@@ -301,6 +302,7 @@ pub(super) fn inserir_pixels(
                     (
                         antiga.area,
                         antiga.cobrir_original,
+                        antiga.cobrir_pagina,
                         antiga.original,
                         substituir,
                     )
@@ -308,12 +310,13 @@ pub(super) fn inserir_pixels(
                 Selecao::ImagemOriginal(i) => {
                     let original = a.imagens_originais[i].clone();
                     let area = original.area;
+                    let pagina_original = original.pagina;
                     let original = if original.recurso.is_empty() {
                         None
                     } else {
                         Some(original)
                     };
-                    (area, Some(area), original, true)
+                    (area, Some(area), Some(pagina_original), original, true)
                 }
                 _ => (
                     {
@@ -333,6 +336,7 @@ pub(super) fn inserir_pixels(
                     },
                     None,
                     None,
+                    None,
                     false,
                 ),
             };
@@ -350,6 +354,7 @@ pub(super) fn inserir_pixels(
                 rgba: rgba.into(),
                 original,
                 cobrir_original: cobrir,
+                cobrir_pagina,
                 substituir,
                 apagada: false,
                 rotacao: 0,
@@ -390,6 +395,7 @@ pub(super) fn apagar_imagem(app: &Compartilhado, widgets: &Tela) {
         Selecao::ImagemOriginal(i) => {
             if let Some(original) = a.imagens_originais.get(i).cloned() {
                 let area = original.area;
+                let pagina_original = original.pagina;
                 a.estado.imagens.push(Imagem {
                     pagina: original.pagina,
                     area,
@@ -402,6 +408,7 @@ pub(super) fn apagar_imagem(app: &Compartilhado, widgets: &Tela) {
                         Some(original)
                     },
                     cobrir_original: Some(area),
+                    cobrir_pagina: Some(pagina_original),
                     substituir: false,
                     apagada: true,
                     rotacao: 0,
@@ -441,18 +448,17 @@ fn imagem_selecionada(a: &mut super::janela::App) -> Option<usize> {
             let original = a.imagens_originais.get(i).cloned()?;
             // Já materializada antes? Reusa.
             if let Some(pos) = a.estado.imagens.iter().position(|img| {
-                img.pagina == original.pagina
-                    && img
-                        .original
-                        .as_ref()
-                        .map(|o| o.ocorrencia == original.ocorrencia)
-                        .unwrap_or(false)
+                img.original
+                    .as_ref()
+                    .map(|o| o.pagina == original.pagina && o.ocorrencia == original.ocorrencia)
+                    .unwrap_or(false)
                     && !img.apagada
             }) {
                 a.selecao = Selecao::Imagem(pos);
                 return Some(pos);
             }
             let area = original.area;
+            let pagina_original = original.pagina;
             let recorte = super::clique::recortar_imagem_original(a, original.pagina, area, area);
             let (largura_px, altura_px, rgba) = match &recorte {
                 Some(img) => (img.largura_px, img.altura_px, img.rgba.clone()),
@@ -472,6 +478,7 @@ fn imagem_selecionada(a: &mut super::janela::App) -> Option<usize> {
                 // Sem pixel não cobre: cobrir de branco sem
                 // desenhar por cima apagava a imagem da tela.
                 cobrir_original: recorte.map(|_| area),
+                cobrir_pagina: Some(pagina_original),
                 substituir: false,
                 apagada: false,
                 rotacao: 0,

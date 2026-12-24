@@ -108,6 +108,7 @@ pub(super) fn selecionar_caminho(a: &mut App, indice: usize) -> Option<usize> {
         caminho.cor_borda,
         caminho.espessura,
         OriginalForma {
+            pagina: caminho.pagina,
             ocorrencia: caminho.ocorrencia,
             area,
             cor_borda: caminho.cor_borda,
@@ -123,23 +124,29 @@ pub(super) fn selecionar_caminho(a: &mut App, indice: usize) -> Option<usize> {
 /// atual dela: clicar onde foi cortado/movido não pode
 /// reselecionar o original inteiro e desfazer o corte.
 pub(super) fn original_ja_mexida(a: &App, original: &ImagemOriginal) -> bool {
+    // Identidade é a página de ORIGEM do original: imagem
+    // arrastada pra outra página (ou apagada) continua
+    // mexida aqui — senão o original voltava a ser clicável
+    // e cada arrasto criava outra cópia em vez de mover.
     a.estado.imagens.iter().any(|imagem| {
-        imagem.pagina == original.pagina
-            && !imagem.apagada
-            && (imagem
-                .original
-                .as_ref()
-                .map(|o| o.ocorrencia == original.ocorrencia)
+        imagem
+            .original
+            .as_ref()
+            .map(|o| o.pagina == original.pagina && o.ocorrencia == original.ocorrencia)
+            .unwrap_or(false)
+            || (imagem
+                .cobrir_original
+                .map(|cobrir| {
+                    (cobrir.x - original.area.x).abs() < 1.0
+                        && (cobrir.y - original.area.y).abs() < 1.0
+                        && (cobrir.largura - original.area.largura).abs() < 1.0
+                        && (cobrir.altura - original.area.altura).abs() < 1.0
+                })
                 .unwrap_or(false)
-                || imagem
-                    .cobrir_original
-                    .map(|cobrir| {
-                        (cobrir.x - original.area.x).abs() < 1.0
-                            && (cobrir.y - original.area.y).abs() < 1.0
-                            && (cobrir.largura - original.area.largura).abs() < 1.0
-                            && (cobrir.altura - original.area.altura).abs() < 1.0
-                    })
-                    .unwrap_or(false))
+                && imagem
+                    .cobrir_pagina
+                    .map(|p| p == original.pagina)
+                    .unwrap_or(imagem.pagina == original.pagina))
     })
 }
 
@@ -261,6 +268,14 @@ fn bloco_no_ponto(a: &App, pagina: usize, x: f64, y: f64) -> Option<usize> {
     let deslocamentos = deslocamentos_blocos(a);
     let contem = |(i, bloco): &(usize, &Bloco)| {
         if bloco.pagina != pagina {
+            return false;
+        }
+        // Bloco apagado some de vez, área junto: não rouba
+        // clique/hover do vizinho que subiu pro lugar dele.
+        // Só continua alvo enquanto o próprio editor dele
+        // está aberto (apagou o texto digitando, ainda pode
+        // digitar de volta sem sair).
+        if bloco.apagado() && !(a.selecao == Selecao::Bloco(*i) && a.editando_bloco) {
             return false;
         }
         let desloc = deslocamentos.get(i).copied().unwrap_or(0.0);
@@ -482,6 +497,7 @@ pub(super) fn clicar_folha(
     if let Selecao::Bloco(i) = a.selecao
         && let Some(bloco) = a.estado.blocos.get(i)
         && bloco.pagina == pagina
+        && !bloco.apagado()
     {
         let deslocamentos = deslocamentos_blocos(&a);
         let desloc = deslocamentos.get(&i).copied().unwrap_or(0.0);
@@ -950,6 +966,7 @@ pub(super) fn atualizar_hover(app: &Compartilhado, widgets: &Tela, x_tela: f64, 
         && !a.editando_bloco
         && let Some(bloco) = a.estado.blocos.get(i)
         && bloco.pagina == pagina
+        && !bloco.apagado()
     {
         let desloc = deslocamentos_blocos(&a).get(&i).copied().unwrap_or(0.0);
         let altura = if bloco.foi_editado() {

@@ -76,6 +76,31 @@ struct DeltaBloco {
     delta: f64,
 }
 
+pub(super) fn delta_bruto_bloco(bloco: &Bloco) -> f64 {
+    delta_bloco(bloco)
+}
+
+/// Altura do editor preservando a quebra de quando abriu:
+/// apagar a última letra não encolhe a caixa editando.
+pub(super) fn altura_editor_bloco(a: &App, indice: usize, bloco: &Bloco) -> f64 {
+    let altura = reflow::altura_editor(
+        &bloco.texto,
+        reflow::largura_bloco(bloco),
+        &bloco.formato,
+        bloco.area.altura,
+        bloco.foi_editado(),
+    );
+    if a.editando_bloco
+        && a.selecao == super::janela::Selecao::Bloco(indice)
+        && let Some((i, _, congelada)) = a.edicao_congelada
+        && i == indice
+    {
+        altura.max(congelada)
+    } else {
+        altura
+    }
+}
+
 fn deltas_editados(a: &App) -> Vec<DeltaBloco> {
     deltas_editados_em(a, None)
 }
@@ -91,14 +116,28 @@ fn deltas_editados_em(a: &App, pagina: Option<usize>) -> Vec<DeltaBloco> {
         .blocos
         .iter()
         .enumerate()
-        .filter(|(_, bloco)| pagina.map(|p| bloco.pagina == p).unwrap_or(true))
+        .filter(|(_, bloco)| pagina.map(|p| bloco.pagina_original == p).unwrap_or(true))
         .filter_map(|(indice, bloco)| {
-            let delta = delta_bloco(bloco);
+            let mut delta = delta_bloco(bloco);
+            // Editando e encolheu (apagar a última letra
+            // apaga a quebra de linha): o vizinho não sobe
+            // por trás do editor. Delta congela no valor de
+            // quando abriu e só vale ao fechar; crescer
+            // continua empurrando ao vivo.
+            if a.editando_bloco && a.selecao == super::janela::Selecao::Bloco(indice) {
+                let piso = match a.edicao_congelada {
+                    Some((j, congelado, _)) if j == indice => congelado,
+                    _ => 0.0,
+                };
+                delta = delta.max(piso);
+            }
             // Abaixo de meio ponto a cópia também não desloca o
             // desenho; a tela fica consistente com o fundo.
             (delta.abs() > 0.5).then_some(DeltaBloco {
                 indice,
-                pagina: bloco.pagina,
+                // Refluxo é na página de origem, mesmo se o
+                // bloco foi arrastado pra outra.
+                pagina: bloco.pagina_original,
                 baixo: bloco.area.baixo(),
                 delta,
             })
@@ -205,6 +244,10 @@ struct Restauracao {
 /// Tudo que a pintura do fundo precisa quando há prévia ativa.
 struct Previa {
     segmentos: Vec<Segmento>,
+    /// Áreas de bloco apagado na página original: a faixa não
+    /// pinta essa fonte (senão dois apagados seguidos deixavam
+    /// pontinhos do texto do vizinho apagado na tela).
+    apagadas: Vec<Retangulo>,
     /// Cor de fundo dominante perto dos cortes (pro vão sem
     /// faixa limpa, pro pé da folha ao encolher e pras coberturas
     /// por cima do fundo deslocado).
@@ -402,10 +445,12 @@ fn preparar_previa(
     cortes: &[Corte],
     altura_pagina: f64,
     zoom: f64,
+    apagadas: Vec<Retangulo>,
 ) -> Previa {
     let segmentos = segmentos_de(cortes, altura_pagina);
     let mut previa = Previa {
         segmentos,
+        apagadas,
         fundo: (1.0, 1.0, 1.0),
         faixas: Vec::new(),
     };
@@ -558,6 +603,10 @@ fn pintar_fundo(
     // velha — sem repintar a folha inteira por baixo.
     let limite = altura - MARGEM_BAIXO;
     contexto.set_source_rgb(previa.fundo.0, previa.fundo.1, previa.fundo.2);
+    // Fundo inteiro primeiro: recorte de bloco apagado nas
+    // faixas mostra fundo da folha, não o cinza de trás.
+    contexto.rectangle(MARGEM_FOLHA, MARGEM_FOLHA, largura * zoom, altura * zoom);
+    let _ = contexto.fill();
     let mut coberto_ate = 0.0f64;
     for segmento in &previa.segmentos {
         let topo = (segmento.y0 + segmento.desloc).clamp(0.0, altura);
@@ -616,7 +665,25 @@ fn pintar_fundo(
         }
         contexto.save().ok();
         contexto.rectangle(MARGEM_FOLHA, topo, largura * zoom, pe - topo);
+        // Recorta a fonte de bloco apagado desta faixa.
+        let mut recortou = false;
+        for area in &previa.apagadas {
+            if area.baixo() > segmento.y0 && area.y < segmento.y1 {
+                // Folga: topo/descida de letra passa da caixa.
+                contexto.rectangle(
+                    MARGEM_FOLHA + (area.x - 4.0) * zoom,
+                    y_tela(area.y - 16.0 + segmento.desloc),
+                    (area.largura + 8.0) * zoom,
+                    (area.altura + 32.0) * zoom,
+                );
+                recortou = true;
+            }
+        }
+        if recortou {
+            contexto.set_fill_rule(cairo::FillRule::EvenOdd);
+        }
         contexto.clip();
+        contexto.set_fill_rule(cairo::FillRule::Winding);
         // Origem da superfície no pixel inteiro: origem
         // fracionária reamostra a faixa e deixa fio de cabelo
         // na costura entre segmentos.
