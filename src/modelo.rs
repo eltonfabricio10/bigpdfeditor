@@ -216,6 +216,21 @@ impl Campo {
         self.area
             .deslocado(self.deslocamento.0, self.deslocamento.1)
     }
+
+    /// Linha de base do texto preenchido: assentada na linha
+    /// impressa (o pé da área reconhecida), não flutuando
+    /// acima dela. Mesma conta digitando, na tela depois de
+    /// sair e na cópia — sem pulo no Tab nem ao clicar fora.
+    pub fn base_texto(&self) -> f64 {
+        base_campo(self.area_texto(), self.formato.tamanho)
+    }
+}
+
+/// Base do campo a partir da área: 2pt acima do pé da área
+/// (a linha impressa), nunca acima do assentamento natural
+/// da fonte em área baixa demais pra ela.
+pub fn base_campo(area: Retangulo, tamanho: f64) -> f64 {
+    (area.baixo() - 2.0).max(area.y + tamanho * 0.9)
 }
 
 /// Caixinha de marcar X.
@@ -225,6 +240,34 @@ pub struct Caixinha {
     pub rotulo: String,
     pub area: Retangulo,
     pub marcada: bool,
+}
+
+/// Caixa do X dentro do vão da caixinha: centrada, com
+/// respiro pra ponta do traço não tocar no
+/// colchete/parêntese. Vão estreito e alto não estica o X
+/// na vertical (diagonal em pé, espremido) nem encolhe ele
+/// a um borrão: proporção presa, ocupando o vão.
+/// Mesma conta na tela e na cópia. Devolve (área, espessura).
+pub fn area_x_caixinha(area: Retangulo) -> (Retangulo, f64) {
+    let menor = area.largura.min(area.altura).max(1.0);
+    let espessura = (menor * 0.18).clamp(0.9, 2.2);
+    // Respiro curto: vão de [ ] tem ~5pt, respiro grande
+    // encolhia o X a um borrão. Um fio basta pra não tocar.
+    let respiro = (menor * 0.08).clamp(0.35, 1.2);
+    // Ocupa o vão sem tocar, com a proporção da diagonal
+    // presa em 1,35: quadrado puro no vão estreito virava
+    // um borrãozinho perdido; altura cheia espremia.
+    let mut largura = (area.largura - respiro * 2.0).max(1.0);
+    let mut altura = (area.altura - respiro * 2.0).max(1.0);
+    if altura > largura * 1.35 {
+        altura = largura * 1.35;
+    }
+    if largura > altura * 1.35 {
+        largura = altura * 1.35;
+    }
+    let x = area.x + (area.largura - largura) / 2.0;
+    let y = area.y + (area.altura - altura) / 2.0;
+    (Retangulo::new(x, y, largura, altura), espessura)
 }
 
 /// Trecho com estilo próprio dentro do parágrafo (negrito/

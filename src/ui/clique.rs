@@ -4,7 +4,7 @@
 
 use super::janela::{
     App, Compartilhado, Selecao, Tela, atualizar, cursor_no_clique, flush_editor, focar_selecao,
-    status,
+    focar_selecao_rolando, status,
 };
 use super::tela::{deslocamento_em, deslocamentos_blocos};
 use bigpdfeditor::modelo::*;
@@ -824,6 +824,51 @@ pub(super) fn encaixar_borda_pagina(
     (Retangulo::new(x, y, largura, altura), guia_x, guia_y)
 }
 
+/// Redimensionar nunca ultrapassa a folha: a borda que anda
+/// para na borda da página, a oposta fica onde estava.
+/// Canto encolhe os dois eixos juntos (proporção não quebra
+/// encostando num lado só).
+pub(super) fn prender_na_pagina(
+    nova: Retangulo,
+    inicial: Retangulo,
+    alca: (i8, i8),
+    pagina: (f64, f64),
+) -> Retangulo {
+    let (mut x, mut y) = (nova.x, nova.y);
+    let (mut largura, mut altura) = (nova.largura, nova.altura);
+    let disp_largura = if alca.0 == -1 {
+        inicial.direita()
+    } else {
+        pagina.0 - inicial.x
+    }
+    .max(16.0);
+    let disp_altura = if alca.1 == -1 {
+        inicial.baixo()
+    } else {
+        pagina.1 - inicial.y
+    }
+    .max(8.0);
+    if alca.0 != 0 && alca.1 != 0 && (largura > disp_largura || altura > disp_altura) {
+        let escala = (disp_largura / largura).min(disp_altura / altura).min(1.0);
+        largura = (largura * escala).max(16.0).min(disp_largura);
+        altura = (altura * escala).max(8.0).min(disp_altura);
+    } else {
+        if alca.0 != 0 {
+            largura = largura.min(disp_largura);
+        }
+        if alca.1 != 0 {
+            altura = altura.min(disp_altura);
+        }
+    }
+    if alca.0 == -1 {
+        x = inicial.direita() - largura;
+    }
+    if alca.1 == -1 {
+        y = inicial.baixo() - altura;
+    }
+    Retangulo::new(x.max(0.0), y.max(0.0), largura, altura)
+}
+
 pub(super) fn cursor_alca(dir_x: i32, dir_y: i32) -> Option<&'static str> {
     match (dir_x, dir_y) {
         (-1, -1) | (1, 1) => Some("nwse-resize"),
@@ -834,8 +879,34 @@ pub(super) fn cursor_alca(dir_x: i32, dir_y: i32) -> Option<&'static str> {
     }
 }
 
+/// Ponteiro do hover, na prioridade do que o clique faz:
+/// alça redimensiona (seta dupla), imagem/forma/linha move
+/// (mão), caixinha marca (pointer), campo/texto edita
+/// (I-beam) e branco volta ao normal. Pura e testável.
+fn cursor_hover(
+    alca: Option<&'static str>,
+    movel: bool,
+    caixinha: bool,
+    editavel: bool,
+) -> Option<&'static str> {
+    if alca.is_some() {
+        alca
+    } else if movel {
+        Some("grab")
+    } else if caixinha {
+        Some("pointer")
+    } else if editavel {
+        Some("text")
+    } else {
+        None
+    }
+}
+
 /// Hover da folha: mesmo alvo do clique, sem selecionar.
 /// Só muda (e redesenha) quando o alvo troca — sem piscar.
+/// O ponteiro acompanha o alvo: texto/campo editável vira
+/// I-beam, alça vira seta dupla, elemento que move vira
+/// mão e branco volta à seta normal.
 pub(super) fn atualizar_hover(app: &Compartilhado, widgets: &Tela, x_tela: f64, y_tela: f64) {
     let mut a = app.borrow_mut();
     if a.documento.is_none() || a.arrasto.is_some() {
@@ -854,62 +925,112 @@ pub(super) fn atualizar_hover(app: &Compartilhado, widgets: &Tela, x_tela: f64, 
         widgets.area.set_cursor_from_name(Some(cursor));
         return;
     }
+    // Espaço segurado: arrastar rola a folha, mãozinha.
+    if a.espaco {
+        drop(a);
+        widgets.area.set_cursor_from_name(Some("grab"));
+        return;
+    }
     let (pagina, x, y) = para_pdf(&a, x_tela, y_tela);
-    // Alças de redimensionar/cortar: seta dupla na direção.
-    let area_alcas = match a.selecao {
+    let alcance = 12.0 / a.zoom.max(0.1);
+    // Alças de redimensionar/cortar do elemento selecionado
+    // (imagem, forma/linha convertida): seta dupla na
+    // direção; dentro dele, mão de mover.
+    let area_selecionada = match a.selecao {
         Selecao::Imagem(i) => a
-            .cortando
-            .or_else(|| a.estado.imagens.get(i).map(|img| img.area)),
-        Selecao::ImagemOriginal(i) => a.imagens_originais.get(i).map(|o| o.area),
+            .estado
+            .imagens
+            .get(i)
+            .and_then(|img| (img.pagina == pagina).then(|| a.cortando.unwrap_or(img.area))),
+        Selecao::ImagemOriginal(i) => a
+            .imagens_originais
+            .get(i)
+            .and_then(|o| (o.pagina == pagina).then_some(o.area)),
+        Selecao::Forma(i) => a
+            .estado
+            .formas
+            .get(i)
+            .and_then(|f| (f.pagina == pagina && !f.apagada).then_some(f.area)),
         _ => None,
     };
-    if let Some(area) = area_alcas {
+    if let Some(area) = area_selecionada {
         let na_tela = area.deslocado(0.0, deslocamento_em(&a, pagina, area.y));
-        let alcance = 12.0 / a.zoom.max(0.1);
-        let dir_x = if (x - na_tela.x).abs() < alcance {
-            -1
-        } else if (x - na_tela.direita()).abs() < alcance {
-            1
-        } else {
-            0
-        };
-        let dir_y = if (y - na_tela.y).abs() < alcance {
-            -1
-        } else if (y - na_tela.baixo()).abs() < alcance {
-            1
-        } else {
-            0
-        };
-        let dentro = x >= na_tela.x - alcance
-            && x <= na_tela.direita() + alcance
-            && y >= na_tela.y - alcance
-            && y <= na_tela.baixo() + alcance;
-        if dentro {
-            let cursor = cursor_alca(dir_x, dir_y);
+        if na_tela.expandido(alcance).contem(x, y) {
+            let (dir_x, dir_y) = direcao_alca(na_tela, x, y, alcance);
+            let cursor = cursor_hover(cursor_alca(dir_x as i32, dir_y as i32), true, false, false);
             drop(a);
             widgets.area.set_cursor_from_name(cursor);
+            return;
+        }
+    }
+    // Alças de largura do bloco selecionado: seta dupla
+    // horizontal no meio das laterais (mesmo alvo do arrasto).
+    if let Selecao::Bloco(i) = a.selecao
+        && !a.editando_bloco
+        && let Some(bloco) = a.estado.blocos.get(i)
+        && bloco.pagina == pagina
+    {
+        let desloc = deslocamentos_blocos(&a).get(&i).copied().unwrap_or(0.0);
+        let altura = if bloco.foi_editado() {
+            reflow::altura(&bloco.texto, reflow::largura_bloco(bloco), &bloco.formato)
+        } else {
+            bloco.area.altura
+        };
+        let area = Retangulo::new(
+            bloco.area.x + bloco.deslocamento.0,
+            bloco.area.y + bloco.deslocamento.1 + desloc,
+            reflow::largura_bloco(bloco),
+            altura,
+        );
+        let na_lateral =
+            (x - (area.x - 2.0)).abs() < alcance || (x - (area.direita() + 2.0)).abs() < alcance;
+        if na_lateral && (y - (area.y + altura / 2.0)).abs() < alcance + 6.0 {
+            drop(a);
+            widgets.area.set_cursor_from_name(Some("ew-resize"));
             return;
         }
     }
     if a.mostrar_margens {
         let tamanho = a.tamanhos.get(pagina).copied().unwrap_or((595.0, 842.0));
         let nova = margem_sob_cursor(a.estado.margens, tamanho, x, y, 5.0 / a.zoom.max(0.1));
-        if nova != a.margem_hover {
-            a.margem_hover = nova;
-            let cursor = match nova {
-                Some(0) | Some(1) => Some("ns-resize"),
-                Some(_) => Some("ew-resize"),
-                None => None,
-            };
+        let mudou_margem = nova != a.margem_hover;
+        a.margem_hover = nova;
+        if let Some(qual) = nova {
+            let cursor = if qual <= 1 { "ns-resize" } else { "ew-resize" };
             drop(a);
-            widgets.area.set_cursor_from_name(cursor);
-            widgets.area.queue_draw();
+            widgets.area.set_cursor_from_name(Some(cursor));
+            if mudou_margem {
+                widgets.area.queue_draw();
+            }
             return;
         }
-        if nova.is_some() {
-            return;
+        if mudou_margem {
+            widgets.area.queue_draw();
         }
     }
+    // Alvos na prioridade do clique: imagem por cima de
+    // texto/campo move (mão), forma inserida também;
+    // linha do documento só depois de campo/caixinha/texto.
+    let imagem_sob = a.estado.imagens.iter().any(|imagem| {
+        imagem.pagina == pagina
+            && !imagem.apagada
+            && imagem
+                .area
+                .deslocado(0.0, deslocamento_em(&a, pagina, imagem.area.y))
+                .contem(x, y)
+    }) || a.imagens_originais.iter().any(|original| {
+        original.pagina == pagina
+            && !original_ja_mexida(&a, original)
+            && original
+                .area
+                .deslocado(0.0, deslocamento_em(&a, pagina, original.area.y))
+                .contem(x, y)
+    });
+    let forma_sob = forma_no_ponto(&a, pagina, x, y);
+    let forma_inserida_sob = forma_sob
+        .and_then(|i| a.estado.formas.get(i))
+        .map(|f| f.original.is_none())
+        .unwrap_or(false);
     let caixinha = a
         .estado
         .caixinhas
@@ -932,15 +1053,34 @@ pub(super) fn atualizar_hover(app: &Compartilhado, widgets: &Tela, x_tela: f64, 
         })
         .map(|(i, _)| (0u8, i));
     let paragrafo = bloco_no_ponto(&a, pagina, x, y).map(|i| (2u8, i));
-    let novo = caixinha.or(campo).or(paragrafo);
-    // Fora da alça/imagem (e da linha de margem): cursor normal.
-    // Sem isto a seta dupla ficava grudada ao sair da imagem.
-    // Durante arrasto ativo nem chega aqui (retorno no topo),
-    // então redimensionar mantém a seta até soltar.
+    let editavel = campo.is_some() || paragrafo.is_some();
+    // Linha do documento (convertida ou não) e retângulo de
+    // seleção movem: mão, sem roubar campo/texto por cima.
+    let linha_sob = forma_sob.is_some() || caminho_no_ponto(&a, pagina, x, y).is_some();
+    let selecao_sob = a
+        .selecao_area
+        .as_ref()
+        .map(|sel| sel.pagina == pagina && sel.retangulo.contem(x, y) && !sel.vazia())
+        .unwrap_or(false);
+    let cursor = cursor_hover(
+        None,
+        imagem_sob
+            || forma_inserida_sob
+            || (!editavel && caixinha.is_none() && (linha_sob || selecao_sob)),
+        caixinha.is_some(),
+        editavel,
+    );
+    // Demarcação de hover só onde o clique edita/marca:
+    // imagem/forma por cima não demarca o texto de baixo.
+    let novo = if imagem_sob || forma_inserida_sob {
+        None
+    } else {
+        caixinha.or(campo).or(paragrafo)
+    };
     let mudou = novo != a.hover;
     a.hover = novo;
     drop(a);
-    widgets.area.set_cursor_from_name(None);
+    widgets.area.set_cursor_from_name(cursor);
     if mudou {
         widgets.area.queue_draw();
     }
@@ -989,5 +1129,5 @@ pub(super) fn proximo_campo(app: &Compartilhado, widgets: &Tela, voltar: bool) {
     a.retrato_pendente = false;
     drop(a);
     atualizar(app, widgets);
-    focar_selecao(app, widgets);
+    focar_selecao_rolando(app, widgets);
 }

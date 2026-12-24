@@ -382,3 +382,37 @@ fn clicar_mover_nao_requebra_frase_nem_paragrafo() {
         "parágrafo editado não quebrou"
     );
 }
+
+#[test]
+fn x_caixinha_proporcional_no_vao_sem_tocar_nem_espremer() {
+    // Vão estreito e alto ([X] da foto): X quadrado centrado,
+    // sem tocar nas laterais e sem diagonal em pé.
+    let vao = Retangulo::new(60.0, 100.0, 7.0, 12.0);
+    let (x, espessura) = area_x_caixinha(vao);
+    assert!(x.altura <= x.largura * 1.36, "X espremido: {x:?}");
+    assert!(x.largura > 4.5, "X borrãozinho: {x:?}");
+    assert!(x.x > vao.x && x.direita() < vao.direita(), "tocou: {x:?}");
+    assert!(x.y > vao.y && x.baixo() < vao.baixo(), "tocou: {x:?}");
+    // Centro do vão.
+    assert!((x.x + x.largura / 2.0 - (vao.x + vao.largura / 2.0)).abs() < 0.01);
+    assert!((x.y + x.altura / 2.0 - (vao.y + vao.altura / 2.0)).abs() < 0.01);
+    assert!((0.9..=2.2).contains(&espessura));
+    // Vão largo (( )): continua quadrado, grande, sem tocar.
+    let vao = Retangulo::new(60.0, 100.0, 14.0, 12.0);
+    let (x, _) = area_x_caixinha(vao);
+    assert!(x.largura <= x.altura * 1.36, "X deitado: {x:?}");
+    assert!(x.altura > 8.0, "X pequeno demais: {x:?}");
+    assert!(x.x > vao.x && x.direita() < vao.direita());
+    assert!(x.y > vao.y && x.baixo() < vao.baixo());
+}
+
+#[test]
+fn base_campo_assentada_na_linha_impressa() {
+    // Campo vetorial: área de 18pt terminando na linha
+    // impressa; base 2pt acima dela, não flutuando 8pt acima.
+    let area = Retangulo::new(100.0, 200.0, 300.0, 18.0);
+    assert_eq!(base_campo(area, 11.0), 216.0);
+    // Área baixa demais pra fonte: assentamento natural.
+    let baixa = Retangulo::new(100.0, 200.0, 300.0, 10.0);
+    assert!((base_campo(baixa, 11.0) - 209.9).abs() < 0.01);
+}

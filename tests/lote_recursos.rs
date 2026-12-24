@@ -866,9 +866,9 @@ fn caixinha_parenteses_x_no_vao() {
     let doc = Document::load(&copia).unwrap();
     let conteudo = conteudo_pagina(&doc, 1);
     // X dentro do vão sem tocar nas bordas: área 60..66,
-    // traço recuado (61.5..64.5), centrado.
-    assert!(conteudo.contains("61.5"), "X tocando o vão: {conteudo}");
-    assert!(conteudo.contains("64.5"), "X tocando o vão: {conteudo}");
+    // traço recuado (60.48..65.52), centrado.
+    assert!(conteudo.contains("60.4"), "X tocando o vão: {conteudo}");
+    assert!(conteudo.contains("65.5"), "X tocando o vão: {conteudo}");
 }
 
 #[test]

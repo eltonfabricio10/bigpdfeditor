@@ -31,6 +31,9 @@ pub(in super::super) fn css_editor(
     formato: &Formatacao,
     zoom: f64,
     fonte_tela: Option<&bigpdfeditor::fonte_tela::FonteTela>,
+    // Campo: quanto a base assentada na linha impressa fica
+    // abaixo do assentamento antigo (0 no bloco).
+    base_extra: f64,
 ) -> String {
     // Prioridade é do PDF: fonte embutida/exata primeiro,
     // equivalente de reserva pro caractere sem glifo.
@@ -59,7 +62,7 @@ pub(in super::super) fn css_editor(
          font-family: {}, {}; line-height: {}px; \
          color: {}; font-weight: {}; font-style: {}; \
          text-decoration: {}; padding: 0; min-height: 0; background-color: {}; }} \
-         .campo-folha {{ padding-bottom: {}px; }}",
+         .campo-folha {{ padding-top: {}px; padding-bottom: {}px; }}",
         familias,
         reserva,
         (formato.altura_linha() * zoom).max(1.0),
@@ -79,11 +82,12 @@ pub(in super::super) fn css_editor(
         } else {
             "transparent"
         },
-        // Entry centra o texto na caixa; padding-bottom
-        // dobra o deslocamento pra cima que antes era da
-        // caixa inteira (base digitando = base final, sem
-        // pulo ao sair, borda no fundo reconhecido).
-        ((formato.tamanho * 0.29 + 1.0) * 2.0 * zoom).max(0.0),
+        // Entry centra o texto na caixa; o padding desloca
+        // metade do valor. Base digitando = base final
+        // assentada na linha impressa, sem pulo ao sair/Tab,
+        // borda no fundo reconhecido.
+        (2.0 * (base_extra - (formato.tamanho * 0.29 + 1.0)) * zoom).max(0.0),
+        (2.0 * ((formato.tamanho * 0.29 + 1.0) - base_extra) * zoom).max(0.0),
     )
 }
 
@@ -343,7 +347,17 @@ pub(in super::super) fn posicionar_editores(app: &Compartilhado, widgets: &Tela)
                     Foto::Campo {
                         pos: posicao_editor(a.origem_pagina(campo.pagina), (ox, oy), area, a.zoom),
                         texto: campo.texto.clone(),
-                        css: css_editor(&campo.formato, a.zoom, None),
+                        css: css_editor(
+                            &campo.formato,
+                            a.zoom,
+                            None,
+                            // -2px: o Entry assenta o glifo 2px
+                            // abaixo do desenho final (medido
+                            // em screenshot, digitando x final).
+                            campo.base_texto()
+                                - (campo.area_texto().y + campo.formato.tamanho * 0.9)
+                                - 2.0 / a.zoom,
+                        ),
                         tamanho_px: (campo.formato.tamanho * a.zoom).max(1.0),
                         alinhamento: match campo.formato.alinhamento {
                             Alinhamento::Centro => 0.5,
@@ -406,6 +420,7 @@ pub(in super::super) fn posicionar_editores(app: &Compartilhado, widgets: &Tela)
                                 .fonte_original
                                 .as_ref()
                                 .and_then(|nome| a.fontes_tela.get(nome)),
+                            0.0,
                         ),
                         recuo_px: (bloco.formato.recuo_primeira_linha * a.zoom).round() as i32,
                         justificacao: match bloco.formato.alinhamento {
@@ -608,7 +623,7 @@ pub(in super::super) fn cursor_no_clique(
             let posicao = texto[..(indice.max(0) as usize).min(texto.len())]
                 .chars()
                 .count() as i32;
-            widgets.entrada.grab_focus();
+            focar_preservando_rolagem(widgets, widgets.entrada.upcast_ref());
             gtk4::prelude::EditableExt::set_position(&widgets.entrada, posicao);
         }
         Selecao::Bloco(_) => {
@@ -625,14 +640,41 @@ pub(in super::super) fn cursor_no_clique(
             if let Some(iter) = widgets.texto.iter_at_location(local.0, local.1) {
                 let buffer = widgets.texto.buffer();
                 buffer.place_cursor(&iter);
-                widgets.texto.grab_focus();
+                focar_preservando_rolagem(widgets, widgets.texto.upcast_ref());
             }
         }
         _ => {}
     }
 }
 
+/// Foco sem rolar a folha: o grab_focus do GTK pode pedir
+/// rolagem até o editor e a página pula (menu direito >
+/// Preencher pulava pra cima). Guarda os ajustes e devolve.
+fn focar_preservando_rolagem(widgets: &Tela, editor: &gtk4::Widget) {
+    let (h, v) = (
+        widgets.rolagem.hadjustment().value(),
+        widgets.rolagem.vadjustment().value(),
+    );
+    editor.grab_focus();
+    if (widgets.rolagem.hadjustment().value() - h).abs() > 0.5 {
+        widgets.rolagem.hadjustment().set_value(h);
+    }
+    if (widgets.rolagem.vadjustment().value() - v).abs() > 0.5 {
+        widgets.rolagem.vadjustment().set_value(v);
+    }
+}
+
 pub(in super::super) fn focar_selecao(app: &Compartilhado, widgets: &Tela) {
+    focar_selecao_interno(app, widgets, false);
+}
+
+/// Só o Tab (campo seguinte pode estar fora da vista) rola
+/// até o editor; clique e menu direito nunca rolam.
+pub(in super::super) fn focar_selecao_rolando(app: &Compartilhado, widgets: &Tela) {
+    focar_selecao_interno(app, widgets, true);
+}
+
+fn focar_selecao_interno(app: &Compartilhado, widgets: &Tela, rolar: bool) {
     // Depois do clique/layout: focar na hora pode perder pro gesto
     // que ainda está terminando, e a digitação cai no vazio.
     let app = app.clone();
@@ -659,7 +701,8 @@ pub(in super::super) fn focar_selecao(app: &Compartilhado, widgets: &Tela) {
         // rolado (`fixo`) devolvia a posição no documento
         // inteiro, e qualquer clique abaixo da primeira tela
         // mandava a página pular pra baixo.
-        if let Some(editor) = editor
+        if rolar
+            && let Some(editor) = editor
             && let Some((x, y)) = editor.translate_coordinates(&widgets.camada, 0.0, 0.0)
         {
             let (largura, altura) = (editor.width() as f64, editor.height() as f64);
@@ -688,11 +731,11 @@ pub(in super::super) fn focar_selecao(app: &Compartilhado, widgets: &Tela) {
             // seleção, pra continuar de onde parou. Clicar
             // dentro do editor já focado reposiciona normal.
             Selecao::Campo(_) if editando_campo && !widgets.entrada.has_focus() => {
-                widgets.entrada.grab_focus();
+                focar_preservando_rolagem(&widgets, widgets.entrada.upcast_ref());
                 gtk4::prelude::EditableExt::set_position(&widgets.entrada, -1);
             }
             Selecao::Bloco(_) if editando_bloco && !widgets.texto.has_focus() => {
-                widgets.texto.grab_focus();
+                focar_preservando_rolagem(&widgets, widgets.texto.upcast_ref());
             }
             _ => {}
         }

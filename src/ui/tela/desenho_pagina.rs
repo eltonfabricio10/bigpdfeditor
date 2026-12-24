@@ -306,18 +306,50 @@ pub(in super::super) fn desenhar_pagina(
             // posição deslocada pelos editados acima. Ao
             // encolher, cobre só até onde o bloco novo alcança —
             // abaixo disso o conteúdo que subiu já está no fundo
-            // e não pode ser apagado pela cobertura.
+            // e não pode ser apagado pela cobertura. Mas
+            // enquanto ESTE bloco está em edição, a cobertura é
+            // a área original inteira (união com a caixa do
+            // editor): apagar tudo puxa o vizinho de baixo pra
+            // dentro da caixa transparente do editor e ele
+            // vazava por baixo do texto apagado (foto do
+            // Elton). Fechou o editor, a cobertura volta ao
+            // encolhido e o vizinho aparece subido, igual à
+            // cópia.
             let delta = delta_proprio.get(&i).copied().unwrap_or(0.0);
-            let altura_cobrir = (bloco.area.altura + delta.min(0.0)).max(0.0);
+            let (x_cobrir, largura_cobrir, altura_cobrir) = if selecionado {
+                let altura_editor = reflow::altura_editor(
+                    &bloco.texto,
+                    reflow::largura_bloco(bloco),
+                    &bloco.formato,
+                    bloco.area.altura,
+                    bloco.foi_editado(),
+                );
+                let x = bloco.area.x.min(bloco.area.x + bloco.deslocamento.0);
+                let direita = bloco
+                    .area
+                    .direita()
+                    .max(bloco.area.x + bloco.deslocamento.0 + reflow::largura_bloco(bloco));
+                (
+                    x,
+                    direita - x,
+                    bloco.area.altura.max(bloco.deslocamento.1 + altura_editor),
+                )
+            } else {
+                (
+                    bloco.area.x,
+                    bloco.area.largura,
+                    (bloco.area.altura + delta.min(0.0)).max(0.0),
+                )
+            };
             let cor_cobertura = cores_bloco.get(&i).copied().unwrap_or(fundo);
             contexto.set_source_rgb(cor_cobertura.0, cor_cobertura.1, cor_cobertura.2);
             // Bordas encaixadas no pixel da tela: borda
             // fracionária de máscara branca vira fio de cabelo.
             let encaixe = |v: f64| (v * zoom).round() / zoom;
             contexto.rectangle(
-                encaixe(bloco.area.x - 2.0),
+                encaixe(x_cobrir - 2.0),
                 encaixe(bloco.area.y + desloc - 2.0),
-                encaixe(bloco.area.largura + 4.0),
+                encaixe(largura_cobrir + 4.0),
                 encaixe(altura_cobrir + 4.0),
             );
             let _ = contexto.fill();
@@ -576,7 +608,9 @@ pub(in super::super) fn desenhar_pagina(
                 desenhar_linha_texto(
                     contexto,
                     texto_area.x + 2.0,
-                    texto_area.y,
+                    // Base assentada na linha impressa (pé da
+                    // área), igual digitando e na cópia.
+                    campo.base_texto() + desloc - campo.formato.tamanho * 0.9,
                     texto_area.largura,
                     &campo.texto,
                     &campo.formato,
@@ -606,18 +640,14 @@ pub(in super::super) fn desenhar_pagina(
                 continue;
             }
             contexto.set_source_rgb(Cor::AZUL_CANETA.r, Cor::AZUL_CANETA.g, Cor::AZUL_CANETA.b);
-            // Recuo inclui metade do traço: sem isso a ponta
-            // do X passa da borda do vão e monta no colchete.
-            let espessura = (ar.largura.min(ar.altura) * 0.18).clamp(1.2, 2.4);
-            // Recuo por eixo: na largura prende o traço dentro
-            // do vão; na altura fica curto pro X seguir grande.
-            let folga_x = (espessura / 2.0 + 0.9).max(ar.largura * 0.18);
-            let folga_y = (ar.altura * 0.14).max(0.9);
+            // X quadrado e centrado no vão: nem tocando no
+            // colchete, nem espremido na vertical.
+            let (x_area, espessura) = bigpdfeditor::modelo::area_x_caixinha(ar);
             contexto.set_line_width(espessura);
-            contexto.move_to(ar.x + folga_x, ar.y + folga_y);
-            contexto.line_to(ar.direita() - folga_x, ar.baixo() - folga_y);
-            contexto.move_to(ar.x + folga_x, ar.baixo() - folga_y);
-            contexto.line_to(ar.direita() - folga_x, ar.y + folga_y);
+            contexto.move_to(x_area.x, x_area.y);
+            contexto.line_to(x_area.direita(), x_area.baixo());
+            contexto.move_to(x_area.x, x_area.baixo());
+            contexto.line_to(x_area.direita(), x_area.y);
             let _ = contexto.stroke();
         }
     }

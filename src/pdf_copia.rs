@@ -976,13 +976,17 @@ pub fn salvar_copia_opcoes(
                 texto_limpo,
                 formato,
             );
+            // Base assentada na linha impressa, igual à tela:
+            // o topo que o desenho espera é base - 0,9*tamanho.
+            let y_topo_campo =
+                campo.base_texto() + desloc_overlay(campo.area.y) - campo.formato.tamanho * 0.9;
             rotear(
                 y,
                 campo.area.altura,
                 &|t: &mut Tela, y_destino: f64| {
                     t.texto(&LinhaDesenho {
                         x,
-                        y_topo: y_destino,
+                        y_topo: y_destino + (y_topo_campo - y),
                         largura,
                         linha: &texto,
                         formato: &formato,
@@ -1008,22 +1012,21 @@ pub fn salvar_copia_opcoes(
                 &|t: &mut Tela, y_destino: f64| {
                     let a = Retangulo::new(area.x, y_destino, area.largura, area.altura);
                     let cor = crate::modelo::Cor::AZUL_CANETA;
-                    let espessura = (a.largura.min(a.altura) * 0.18).clamp(1.2, 2.4);
-                    let folga_x = (espessura / 2.0 + 0.9).max(a.largura * 0.18);
-                    let folga_y = (a.altura * 0.14).max(0.9);
+                    // Mesmo X quadrado da tela.
+                    let (x_area, espessura) = crate::modelo::area_x_caixinha(a);
                     t.linha(
-                        a.x + folga_x,
-                        a.y + folga_y,
-                        a.direita() - folga_x,
-                        a.baixo() - folga_y,
+                        x_area.x,
+                        x_area.y,
+                        x_area.direita(),
+                        x_area.baixo(),
                         cor,
                         espessura,
                     );
                     t.linha(
-                        a.x + folga_x,
-                        a.baixo() - folga_y,
-                        a.direita() - folga_x,
-                        a.y + folga_y,
+                        x_area.x,
+                        x_area.baixo(),
+                        x_area.direita(),
+                        x_area.y,
                         cor,
                         espessura,
                     );

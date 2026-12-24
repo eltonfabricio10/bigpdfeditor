@@ -97,6 +97,17 @@ pub(in super::super) fn atualizar_arrasto(
         widgets.area.queue_draw();
         return;
     }
+    // Ponteiro do arrasto: mover é mão fechada,
+    // redimensionar mantém a seta dupla da alça e margem
+    // mantém a seta do eixo dela.
+    let cursor_arrasto = if redimensionando {
+        super::cursor_alca(alca.0 as i32, alca.1 as i32)
+    } else if let super::super::janela::TipoArrasto::Margem(qual) = tipo {
+        Some(if qual <= 1 { "ns-resize" } else { "ew-resize" })
+    } else {
+        Some("grabbing")
+    };
+    widgets.area.set_cursor_from_name(cursor_arrasto);
     let (largura_pag, altura_pag) = a
         .tamanhos
         .get(pagina_inicial)
@@ -208,7 +219,7 @@ pub(in super::super) fn atualizar_arrasto(
                     } else {
                         None
                     };
-                    nova
+                    super::prender_na_pagina(nova, inicial, alca, (largura_pag, altura_pag))
                 }
             } else {
                 // Mover: pode atravessar pra página seguinte/
@@ -363,7 +374,7 @@ pub(in super::super) fn atualizar_arrasto(
                 } else {
                     None
                 };
-                nova
+                super::prender_na_pagina(nova, inicial, alca, (largura_pag, altura_pag))
             } else {
                 let mut nova = Retangulo::new(
                     (inicial.x + dx).clamp(0.0, (largura_pag - inicial.largura).max(0.0)),
@@ -781,6 +792,26 @@ mod testes_clique {
         assert_eq!(super::super::cursor_alca(1, -1), Some("nesw-resize"));
         assert_eq!(super::super::cursor_alca(-1, 0), Some("ew-resize"));
         assert_eq!(super::super::cursor_alca(0, 1), Some("ns-resize"));
+        // Ponteiro do hover: alça ganha de tudo, mover é mão,
+        // caixinha é pointer, campo/texto é I-beam e branco
+        // volta ao normal.
+        assert_eq!(
+            super::super::cursor_hover(Some("ew-resize"), true, true, true),
+            Some("ew-resize")
+        );
+        assert_eq!(
+            super::super::cursor_hover(None, true, false, true),
+            Some("grab")
+        );
+        assert_eq!(
+            super::super::cursor_hover(None, false, true, true),
+            Some("pointer")
+        );
+        assert_eq!(
+            super::super::cursor_hover(None, false, false, true),
+            Some("text")
+        );
+        assert_eq!(super::super::cursor_hover(None, false, false, false), None);
     }
 
     #[test]
@@ -833,5 +864,30 @@ mod testes_clique {
         let n = super::super::redimensionar_area(ini, (1, 0), 92.0, 0.0, false);
         let (n, _, guia_y) = super::super::encaixar_borda_pagina(n, ini, (1, 0), pagina, 5.0);
         assert_eq!((n.baixo(), guia_y), (839.0, None));
+    }
+    #[test]
+    fn redimensionar_nao_ultrapassa_a_folha() {
+        use bigpdfeditor::modelo::Retangulo;
+        let pagina = (595.0, 842.0);
+        // Canto inferior direito arrastado pra fora: para na
+        // borda, canto oposto parado, proporção mantida.
+        let ini = Retangulo::new(400.0, 700.0, 100.0, 50.0);
+        let n = super::super::redimensionar_area(ini, (1, 1), 500.0, 500.0, true);
+        let n = super::super::prender_na_pagina(n, ini, (1, 1), pagina);
+        assert!(n.direita() <= 595.0 && n.baixo() <= 842.0, "{n:?}");
+        assert_eq!((n.x, n.y), (400.0, 700.0));
+        assert!((n.largura / n.altura - 2.0).abs() < 0.01, "{n:?}");
+        // Canto superior esquerdo pra fora: dentro da folha,
+        // direita/baixo parados, proporção mantida.
+        let ini = Retangulo::new(100.0, 100.0, 200.0, 100.0);
+        let n = super::super::redimensionar_area(ini, (-1, -1), -500.0, -500.0, false);
+        let n = super::super::prender_na_pagina(n, ini, (-1, -1), pagina);
+        assert!(n.x >= 0.0 && n.y >= 0.0, "{n:?}");
+        assert_eq!((n.direita(), n.baixo()), (300.0, 200.0));
+        assert!((n.largura / n.altura - 7.0 / 6.0).abs() < 0.01, "{n:?}");
+        // Lado direito pra fora: só largura para na borda.
+        let n = super::super::redimensionar_area(ini, (1, 0), 900.0, 0.0, false);
+        let n = super::super::prender_na_pagina(n, ini, (1, 0), pagina);
+        assert_eq!((n.direita(), n.altura), (595.0, 100.0));
     }
 }

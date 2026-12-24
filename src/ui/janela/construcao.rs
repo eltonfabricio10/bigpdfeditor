@@ -217,10 +217,13 @@ pub fn construir(
     let entrada = gtk4::Entry::new();
     entrada.set_enable_undo(false);
     entrada.add_css_class("campo-folha");
+    // Campo de edição: ponteiro vira cursor de texto.
+    entrada.set_cursor_from_name(Some("text"));
     entrada.set_visible(false);
     let texto = gtk4::TextView::new();
     texto.buffer().set_enable_undo(false);
     texto.add_css_class("bloco-folha");
+    texto.set_cursor_from_name(Some("text"));
     texto.set_wrap_mode(gtk4::WrapMode::WordChar);
     texto.set_pixels_below_lines(0);
     texto.set_pixels_above_lines(0);
