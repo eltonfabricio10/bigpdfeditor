@@ -61,16 +61,6 @@ jobs:
         with:
           components: rustfmt, clippy
 
-      - name: Cache do Cargo
-        uses: actions/cache@v6
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            target
-          key: cargo-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
-          restore-keys: cargo-${{ runner.os }}-
-
       - name: Subir a versão, commitar e taguear
         id: bump
         run: |

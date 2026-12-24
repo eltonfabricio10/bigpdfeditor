@@ -43,16 +43,6 @@ jobs:
         with:
           components: rustfmt, clippy
 
-      - name: Cache do Cargo
-        uses: actions/cache@v6
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            target
-          key: cargo-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
-          restore-keys: cargo-${{ runner.os }}-
-
       - name: Traduções (msgfmt nos 12 idiomas)
         run: |
           for po in po/*.po; do msgfmt --check -o /dev/null "$po"; done
