@@ -54,8 +54,15 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             libgtk-4-dev libadwaita-1-dev \
-            libcairo2-dev pkg-config gettext librsvg2-bin \
-            fonts-noto-cjk fonts-noto-color-emoji fonts-noto-core
+            libcairo2-dev pkg-config gettext librsvg2-bin
+          # Fontes Noto só pros testes, quando for conferir
+          # (manual, ou ponta da main à frente do commit que a
+          # CI testou). Lançamento automático comum não testa.
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] || \
+             [ "$(git rev-parse HEAD)" != "${{ github.event.workflow_run.head_sha }}" ]; then
+            sudo apt-get install -y --no-install-recommends \
+              fonts-noto-cjk fonts-noto-color-emoji fonts-noto-core
+          fi
 
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -66,7 +73,18 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          bash scripts/bump-version.sh "${{ inputs.bump || 'patch' }}" --check
+          # Automático roda depois de CI verde: se a ponta da
+          # main é o commit que a CI testou, repetir
+          # fmt/clippy/testes compilava tudo de novo à toa num
+          # runner zerado. Confere (--check) só no manual, que
+          # não tem CI antes, ou se outro push entrou enquanto
+          # a CI rodava e a ponta ainda não foi testada.
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] || \
+             [ "$(git rev-parse HEAD)" != "${{ github.event.workflow_run.head_sha }}" ]; then
+            bash scripts/bump-version.sh "${{ inputs.bump || 'patch' }}" --check
+          else
+            bash scripts/bump-version.sh "${{ inputs.bump || 'patch' }}"
+          fi
           version="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
           echo "version=$version" >> "$GITHUB_OUTPUT"
           git commit -am "Lançamento v$version"
