@@ -17,7 +17,10 @@ pkgdesc="Editor de PDF enxuto para Linux: preencher formulários, reescrever par
 arch=('x86_64')
 url="https://github.com/eltonfabricio10/bigpdfeditor"
 license=('GPL-2.0-or-later' 'BSD-3-Clause')
-depends=('gtk4' 'libadwaita')
+# adwaita-fonts: fonte da interface do libadwaita/GNOME; sem ela
+# o Pango avisa que AdwaitaSans-Regular não foi encontrada e cai
+# pra outra fonte do sistema.
+depends=('gtk4' 'libadwaita' 'adwaita-fonts')
 # Binário já stripado no lançamento; makepkg não mexe nele.
 options=('!strip' '!debug')
 source=("$pkgname-$pkgver.tar.gz::https://github.com/eltonfabricio10/bigpdfeditor/releases/download/v$pkgver/bigpdfeditor-$pkgver-linux-x86_64.tar.gz")

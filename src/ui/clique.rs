@@ -849,23 +849,28 @@ pub(super) fn cursor_alca(dir_x: i32, dir_y: i32) -> Option<&'static str> {
 }
 
 /// Ponteiro do hover, na prioridade do que o clique faz:
-/// alça redimensiona (seta dupla), imagem/forma/linha move
-/// (mão), caixinha marca (pointer), campo/texto edita
-/// (I-beam) e branco volta ao normal. Pura e testável.
+/// alça redimensiona (seta dupla), campo/texto só vira
+/// I-beam enquanto está editando, imagem/forma/linha move
+/// (mão), caixinha marca (pointer), campo/texto apenas
+/// selecionado move (mão) e o resto volta ao normal.
+/// Pura e testável.
 fn cursor_hover(
     alca: Option<&'static str>,
     movel: bool,
     caixinha: bool,
-    editavel: bool,
+    editando: bool,
+    selecionado_movel: bool,
 ) -> Option<&'static str> {
     if alca.is_some() {
         alca
+    } else if editando {
+        Some("text")
     } else if movel {
         Some("grab")
     } else if caixinha {
         Some("pointer")
-    } else if editavel {
-        Some("text")
+    } else if selecionado_movel {
+        Some("grab")
     } else {
         None
     }
@@ -873,9 +878,10 @@ fn cursor_hover(
 
 /// Hover da folha: mesmo alvo do clique, sem selecionar.
 /// Só muda (e redesenha) quando o alvo troca — sem piscar.
-/// O ponteiro acompanha o alvo: texto/campo editável vira
-/// I-beam, alça vira seta dupla, elemento que move vira
-/// mão e branco volta à seta normal.
+/// O ponteiro acompanha o estado: texto/campo só vira
+/// I-beam editando; selecionado sem editar vira mão de
+/// mover; sem selecionar fica normal. Alça vira seta
+/// dupla e branco volta à seta normal.
 pub(super) fn atualizar_hover(app: &Compartilhado, widgets: &Tela, x_tela: f64, y_tela: f64) {
     let mut a = app.borrow_mut();
     if a.documento.is_none() || a.arrasto.is_some() {
@@ -926,7 +932,13 @@ pub(super) fn atualizar_hover(app: &Compartilhado, widgets: &Tela, x_tela: f64, 
         let na_tela = area.deslocado(0.0, deslocamento_em(&a, pagina, area.y));
         if na_tela.expandido(alcance).contem(x, y) {
             let (dir_x, dir_y) = direcao_alca(na_tela, x, y, alcance);
-            let cursor = cursor_hover(cursor_alca(dir_x as i32, dir_y as i32), true, false, false);
+            let cursor = cursor_hover(
+                cursor_alca(dir_x as i32, dir_y as i32),
+                true,
+                false,
+                false,
+                false,
+            );
             drop(a);
             widgets.area.set_cursor_from_name(cursor);
             return;
@@ -1024,7 +1036,26 @@ pub(super) fn atualizar_hover(app: &Compartilhado, widgets: &Tela, x_tela: f64, 
         })
         .map(|(i, _)| (0u8, i));
     let paragrafo = bloco_no_ponto(&a, pagina, x, y).map(|i| (2u8, i));
-    let editavel = campo.is_some() || paragrafo.is_some();
+    let alvo_texto = campo.is_some() || paragrafo.is_some();
+    // I-beam só no alvo que já está editando. O mesmo alvo
+    // apenas selecionado (1 clique) move: mão. Campo/texto
+    // sem selecionar mantém o ponteiro normal.
+    let editando_sob = !imagem_sob
+        && !forma_inserida_sob
+        && caixinha.is_none()
+        && (campo
+            .map(|(_, i)| a.selecao == Selecao::Campo(i) && a.editando_campo)
+            .unwrap_or(false)
+            || paragrafo
+                .map(|(_, i)| a.selecao == Selecao::Bloco(i) && a.editando_bloco)
+                .unwrap_or(false));
+    let selecionado_movel_sob = !editando_sob
+        && (campo
+            .map(|(_, i)| a.selecao == Selecao::Campo(i))
+            .unwrap_or(false)
+            || paragrafo
+                .map(|(_, i)| a.selecao == Selecao::Bloco(i))
+                .unwrap_or(false));
     // Linha já mexida e retângulo de seleção movem: mão,
     // sem roubar campo/texto por cima. Linha intacta não.
     let linha_sob = forma_sob.is_some();
@@ -1037,9 +1068,10 @@ pub(super) fn atualizar_hover(app: &Compartilhado, widgets: &Tela, x_tela: f64, 
         None,
         imagem_sob
             || forma_inserida_sob
-            || (!editavel && caixinha.is_none() && (linha_sob || selecao_sob)),
+            || (!alvo_texto && caixinha.is_none() && (linha_sob || selecao_sob)),
         caixinha.is_some(),
-        editavel,
+        editando_sob,
+        selecionado_movel_sob,
     );
     // Demarcação de hover só onde o clique edita/marca:
     // imagem/forma por cima não demarca o texto de baixo.

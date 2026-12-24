@@ -11,8 +11,9 @@ seguem `bigpdfeditor` minúsculo):
   BSD-3-Clause) vem embutido no tarball e é instalado em
   `/usr/lib/bigpdfeditor/` — não há pacote dele nos repositórios
   oficiais do Arch, e o `poppler-glib` não é mais dependência.
-  Instalado, o conjunto fica em ~11 MB; dependências só `gtk4` e
-  `libadwaita`.
+  Instalado, o conjunto fica em ~11 MB; dependências `gtk4`,
+  `libadwaita` e `adwaita-fonts` (a fonte da interface; sem ela o
+  Pango avisa que `AdwaitaSans-Regular` não foi encontrada).
 
 Instalação:
 

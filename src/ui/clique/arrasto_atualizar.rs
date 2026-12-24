@@ -787,26 +787,34 @@ mod testes_clique {
         assert_eq!(super::super::cursor_alca(1, -1), Some("nesw-resize"));
         assert_eq!(super::super::cursor_alca(-1, 0), Some("ew-resize"));
         assert_eq!(super::super::cursor_alca(0, 1), Some("ns-resize"));
-        // Ponteiro do hover: alça ganha de tudo, mover é mão,
-        // caixinha é pointer, campo/texto é I-beam e branco
-        // volta ao normal.
+        // Ponteiro do hover: alça ganha de tudo; campo/texto
+        // só é I-beam editando; selecionado sem editar move
+        // com mão; sem selecionar fica normal. Mover é mão e
+        // caixinha é pointer.
         assert_eq!(
-            super::super::cursor_hover(Some("ew-resize"), true, true, true),
+            super::super::cursor_hover(Some("ew-resize"), true, true, true, true),
             Some("ew-resize")
         );
         assert_eq!(
-            super::super::cursor_hover(None, true, false, true),
+            super::super::cursor_hover(None, false, false, true, false),
+            Some("text")
+        );
+        assert_eq!(
+            super::super::cursor_hover(None, false, false, false, true),
             Some("grab")
         );
         assert_eq!(
-            super::super::cursor_hover(None, false, true, true),
-            Some("pointer")
+            super::super::cursor_hover(None, false, false, false, false),
+            None
         );
         assert_eq!(
-            super::super::cursor_hover(None, false, false, true),
-            Some("text")
+            super::super::cursor_hover(None, true, false, false, false),
+            Some("grab")
         );
-        assert_eq!(super::super::cursor_hover(None, false, false, false), None);
+        assert_eq!(
+            super::super::cursor_hover(None, false, true, false, true),
+            Some("pointer")
+        );
     }
 
     #[test]

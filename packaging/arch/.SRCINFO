@@ -8,6 +8,7 @@ pkgbase = bigpdfeditor
 	license = BSD-3-Clause
 	depends = gtk4
 	depends = libadwaita
+	depends = adwaita-fonts
 	options = !strip
 	options = !debug
 	source = bigpdfeditor-1.0.17.tar.gz::https://github.com/eltonfabricio10/bigpdfeditor/releases/download/v1.0.17/bigpdfeditor-1.0.17-linux-x86_64.tar.gz

@@ -167,7 +167,7 @@ mesma cópia pinada (versão e sha256 conferidos) com um script —
 o binário não mora no repositório:
 
 ```bash
-sudo pacman -S --needed rust gtk4 libadwaita librsvg gettext curl
+sudo pacman -S --needed rust gtk4 libadwaita adwaita-fonts librsvg gettext curl
 git clone https://github.com/eltonfabricio10/bigpdfeditor.git
 cd bigpdfeditor
 scripts/baixar-pdfium.sh        # baixa pra pdfium/ (fora do git)
@@ -277,6 +277,12 @@ relação com o documento:
 - `Gdk-WARNING **: ... gdk_frame_timings_presented() ...` no
   Wayland — ruído conhecido do GTK com o compositor; aparece até
   em programas oficiais do GNOME. Não afeta o documento.
+- `Pango-WARNING **: ... AdwaitaSans-Regular ...` com arquivo não
+  encontrado é outra coisa: falta a fonte da interface
+  (`adwaita-fonts` no Arch) ou o cache do fontconfig está
+  quebrado. O app cai pra outra fonte do sistema, mas o aviso não
+  é escondido; instalar/reinstalar o pacote e atualizar o cache
+  (`fc-cache -f`) resolve na origem.
 - Enxurrada de `Gtk-WARNING **: Can't handle >16bit keyvals` /
   `Can't handle Unicode codepoint ...` na abertura — é o GTK
   lendo a tabela de compose (acentos) do sistema pela primeira
@@ -319,7 +325,7 @@ at runtime; since Arch has no official PDFium package, the
 release tarball embeds `libpdfium.so` (~8 MB) under
 `lib/bigpdfeditor/`, for an installed size of ~11 MB. Build on
 Arch Linux with
-`sudo pacman -S --needed rust gtk4 libadwaita librsvg gettext curl`,
+`sudo pacman -S --needed rust gtk4 libadwaita adwaita-fonts librsvg gettext curl`,
 then `scripts/baixar-pdfium.sh` (pinned version, sha256 checked;
 the binary is not committed) and
 `BIGPDFEDITOR_PDFIUM=$PWD/pdfium/libpdfium.so cargo run --release`.
