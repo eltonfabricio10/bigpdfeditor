@@ -54,6 +54,10 @@ pub struct Grupo {
     /// página (inversa da parte linear da CTM). (dx, dy) em
     /// coordenadas do PDF (y pra cima).
     pub passo_usuario: (f64, f64),
+    /// CTM vigente antes das ops do grupo: pra transformar o
+    /// grupo em coordenadas da página (mover imagem original
+    /// sob flip/escala do Skia saía de cabeça pra baixo).
+    pub ctm: Matriz,
     pub ordem: usize,
     /// Imagem inline (`BI…ID…EI`) extraída do fluxo: o grupo invoca
     /// o nome gerado (`BPEINLINE{n}`) e quem salva materializa o
@@ -79,6 +83,11 @@ impl Grupo {
             // Texto, imagem, formulário e resto: envolve em
             // q + translação + Q. O objeto original é reutilizado.
             _ => {
+                // Translação no espaço do grupo: sob CTM com
+                // flip/escala (Skia), `0 -dy` deslocava pra
+                // cima e na escala errada. O passo é a inversa
+                // da CTM vigente no grupo.
+                let (ux, uy) = self.passo_usuario;
                 let mut ops = Vec::with_capacity(self.ops.len() + 3);
                 ops.push(Operation::new("q", vec![]));
                 ops.push(Operation::new(
@@ -88,12 +97,33 @@ impl Grupo {
                         real(0.0),
                         real(0.0),
                         real(1.0),
-                        real(0.0),
-                        real(-dy),
+                        real(ux * -dy),
+                        real(uy * -dy),
                     ],
                 ));
                 ops.extend(self.ops.iter().cloned());
                 ops.push(Operation::new("Q", vec![]));
+                // Grupo que abre escopo (primeiro glifo do
+                // parágrafo: `q cm ...` sem Q, o Q vem num
+                // grupo depois): o Q do embrulho fecharia o
+                // escopo dele e o resto do parágrafo perderia
+                // escala/origem. Reemite q/cm pra reabrir.
+                let abertos = self.ops.iter().filter(|o| o.operator == "q").count() as i64
+                    - self.ops.iter().filter(|o| o.operator == "Q").count() as i64;
+                if abertos > 0 {
+                    let mut reabrir = abertos;
+                    for op in &self.ops {
+                        if reabrir == 0 {
+                            break;
+                        }
+                        if op.operator == "q" {
+                            reabrir -= 1;
+                            ops.push(op.clone());
+                        } else if op.operator == "cm" {
+                            ops.push(op.clone());
+                        }
+                    }
+                }
                 ops
             }
         }
@@ -323,15 +353,15 @@ impl CaixaPagina {
 }
 
 // Matriz [a b c d e f] do PDF: x' = a·x + c·y + e, y' = b·x + d·y + f.
-type Matriz = [f64; 6];
-const IDENTIDADE: Matriz = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
+pub(crate) type Matriz = [f64; 6];
+pub(crate) const IDENTIDADE: Matriz = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
 
 fn aplicar(m: &Matriz, x: f64, y: f64) -> (f64, f64) {
     (m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5])
 }
 
 /// `externa ∘ interna`: aplica a interna primeiro, depois a externa.
-fn compor(externa: &Matriz, interna: &Matriz) -> Matriz {
+pub(crate) fn compor(externa: &Matriz, interna: &Matriz) -> Matriz {
     [
         externa[0] * interna[0] + externa[2] * interna[1],
         externa[1] * interna[0] + externa[3] * interna[1],
@@ -342,7 +372,47 @@ fn compor(externa: &Matriz, interna: &Matriz) -> Matriz {
     ]
 }
 
-fn matriz_de(op: &Operation) -> Matriz {
+/// CTM vigente ao fim de uma lista de operações (q/Q/cm).
+/// Google Docs (Skia) abre o fluxo com `1 0 0 -1 0 792 cm`
+/// sem restaurar: overlay anexado depois herdava o flip e
+/// o X salvo caía espelhado na página.
+pub(crate) fn ctm_final_ops(operacoes: &[Operation]) -> [f64; 6] {
+    let mut ctm = IDENTIDADE;
+    let mut pilha: Vec<Matriz> = Vec::new();
+    for op in operacoes {
+        match op.operator.as_str() {
+            "q" => pilha.push(ctm),
+            "Q" => {
+                if let Some(anterior) = pilha.pop() {
+                    ctm = anterior;
+                }
+            }
+            "cm" => ctm = compor(&ctm, &matriz_de(op)),
+            _ => {}
+        }
+    }
+    ctm
+}
+
+/// Inversa de uma matriz do PDF, pra neutralizar a CTM
+/// herdada antes de desenhar o overlay em coordenadas da
+/// página. `None` se a matriz não tem inversa.
+pub(crate) fn inversa_matriz(m: &[f64; 6]) -> Option<[f64; 6]> {
+    let det = m[0] * m[3] - m[1] * m[2];
+    if det.abs() < 1e-12 {
+        return None;
+    }
+    Some([
+        m[3] / det,
+        -m[1] / det,
+        -m[2] / det,
+        m[0] / det,
+        (m[2] * m[5] - m[3] * m[4]) / det,
+        (m[1] * m[4] - m[0] * m[5]) / det,
+    ])
+}
+
+pub(crate) fn matriz_de(op: &Operation) -> Matriz {
     let mut m = IDENTIDADE;
     for (i, o) in op.operands.iter().take(6).enumerate() {
         m[i] = numero(o);
@@ -352,7 +422,7 @@ fn matriz_de(op: &Operation) -> Matriz {
 
 /// Passo nos operandos pra deslocar 1 ponto pra cima na página
 /// (y do PDF), dada a CTM vigente nos pontos do caminho.
-fn passo_usuario(ctm: &Matriz) -> (f64, f64) {
+pub(crate) fn passo_usuario(ctm: &Matriz) -> (f64, f64) {
     let det = ctm[0] * ctm[3] - ctm[1] * ctm[2];
     if det.abs() < 1e-9 {
         return (0.0, 1.0);
@@ -439,6 +509,23 @@ fn grupos_de_texto(
             vec![Object::Name(nome.as_bytes().to_vec()), real(tamanho)],
         ));
     }
+    // Passo de deslocamento: o primeiro grupo carrega o
+    // prefixo (q/cm) nas próprias ops, então o embrulho de
+    // deslocamento entra antes dele, sob a CTM de fora; os
+    // seguintes já estão sob a CTM do prefixo. Passo fixo
+    // (0,1) deslocava pra cima sob o flip do Skia.
+    let mut ctm_prefixo = *ctm;
+    let mut pilha_prefixo: Vec<Matriz> = Vec::new();
+    for op in &prefixo {
+        match op.operator.as_str() {
+            "q" => pilha_prefixo.push(ctm_prefixo),
+            "Q" => ctm_prefixo = pilha_prefixo.pop().unwrap_or(*ctm),
+            "cm" => ctm_prefixo = compor(&ctm_prefixo, &matriz_de(op)),
+            _ => {}
+        }
+    }
+    let passo_fora = passo_usuario(ctm);
+    let passo_dentro = passo_usuario(&ctm_prefixo);
     let mut matriz_texto = IDENTIDADE;
     let mut matriz_linha = IDENTIDADE;
     let mut entrelinha = 0.0f64;
@@ -516,6 +603,11 @@ fn grupos_de_texto(
                 let y_topo = altura - y_pdf - tamanho_pagina * 0.85;
                 let area = Retangulo::new(x, y_topo, largura.max(1.0), tamanho_pagina * 1.15);
 
+                let passo_grupo = if prefixo.is_empty() {
+                    passo_dentro
+                } else {
+                    passo_fora
+                };
                 let mut ops = std::mem::take(&mut prefixo);
                 ops.push(Operation::new("BT", vec![]));
                 ops.extend(estado.iter().cloned());
@@ -540,7 +632,8 @@ fn grupos_de_texto(
                     tamanho_fonte: tamanho_pagina,
                     cor: cor_do_estado(&estado),
                     segmentos: Vec::new(),
-                    passo_usuario: (0.0, 1.0),
+                    passo_usuario: passo_grupo,
+                    ctm: *ctm,
                     ordem: ordem_base + grupos.len(),
                     inline: None,
                 });

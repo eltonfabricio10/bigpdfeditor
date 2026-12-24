@@ -17,6 +17,7 @@
 
 use crate::conteudo::{self, Tipo};
 use crate::deteccao::{self, Colunas};
+use crate::memoria_padroes::MemoriaPadroes;
 use crate::modelo::{Caixinha, Campo, Formatacao, LinhaTexto, Retangulo};
 use lopdf::{Dictionary, Document, Object, ObjectId};
 use std::path::Path;
@@ -137,8 +138,37 @@ pub fn detectar_completo(
     formato_padrao: Formatacao,
     blocos: &mut [crate::modelo::Bloco],
 ) -> Detectados {
-    let (mut campos, mut caixinhas) =
-        crate::deteccao::campos_e_caixinhas(pagina, linhas, largura_pagina, formato_padrao.clone());
+    detectar_completo_com_padroes(
+        caminho,
+        senha,
+        pagina,
+        linhas,
+        largura_pagina,
+        formato_padrao,
+        blocos,
+        &MemoriaPadroes::default(),
+    )
+}
+
+/// Igual, reaproveitando padrões aprendidos de outros arquivos.
+#[allow(clippy::too_many_arguments)]
+pub fn detectar_completo_com_padroes(
+    caminho: &Path,
+    senha: Option<&str>,
+    pagina: usize,
+    linhas: &[LinhaTexto],
+    largura_pagina: f64,
+    formato_padrao: Formatacao,
+    blocos: &mut [crate::modelo::Bloco],
+    padroes: &MemoriaPadroes,
+) -> Detectados {
+    let (mut campos, mut caixinhas) = crate::deteccao::campos_e_caixinhas_com_padroes(
+        pagina,
+        linhas,
+        largura_pagina,
+        formato_padrao.clone(),
+        padroes,
+    );
     let Some((doc, cifrado)) = carregar(caminho, senha) else {
         return Detectados::so_texto(campos, caixinhas);
     };
@@ -419,6 +449,8 @@ fn acroform(
                 rotulo,
                 area,
                 marcada: valor.as_deref().map(|v| v != "Off").unwrap_or(false),
+                texto: String::new(),
+                largura_vao: 0.0,
             }),
             Some("Tx") | None => campos.push(Campo {
                 pagina,

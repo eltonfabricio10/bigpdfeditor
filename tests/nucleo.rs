@@ -191,6 +191,8 @@ fn copia_preenchida_sem_tocar_original() {
         rotulo: "Elétrica".into(),
         area: Retangulo::new(56.0, 340.0, 12.0, 12.0),
         marcada: true,
+        texto: String::new(),
+        largura_vao: 0.0,
     });
 
     let relatorio = pdf_copia::salvar_copia(&original, &copia, &estado).unwrap();
@@ -409,7 +411,7 @@ fn x_caixinha_grande_e_proporcional() {
     // altura quase a do colchete, proporção de X de caneta
     // — não o borrãozinho espremido dentro do vão.
     let vao = Retangulo::new(60.0, 100.0, 7.0, 12.0);
-    let (x, espessura) = area_x_caixinha(vao);
+    let (x, espessura) = area_x_caixinha(vao, 0.0);
     assert!(x.altura > vao.altura * 0.9, "X pequeno: {x:?}");
     let proporcao = x.largura / x.altura;
     assert!((0.75..=0.95).contains(&proporcao), "X espremido: {x:?}");
@@ -421,10 +423,17 @@ fn x_caixinha_grande_e_proporcional() {
     assert!((1.1..=2.4).contains(&espessura));
     // Vão largo (( )): mesmo X grande e proporcional.
     let vao = Retangulo::new(60.0, 100.0, 14.0, 12.0);
-    let (x, _) = area_x_caixinha(vao);
+    let (x, _) = area_x_caixinha(vao, 0.0);
     assert!(x.altura > vao.altura * 0.9, "X pequeno: {x:?}");
     let proporcao = x.largura / x.altura;
     assert!((0.75..=0.95).contains(&proporcao), "X deitado: {x:?}");
+    // "()" apertado com vão livre de 4pt (PDF real): X cabe
+    // no vão sem encostar nos parênteses.
+    let vao = Retangulo::new(112.0, 662.0, 5.2, 13.4);
+    let (x, _) = area_x_caixinha(vao, 4.0);
+    assert!(x.largura <= 4.0 * 0.92 + 0.01, "X encostou: {x:?}");
+    assert!(x.altura > x.largura, "X achatado: {x:?}");
+    assert!((x.x + x.largura / 2.0 - (vao.x + vao.largura / 2.0)).abs() < 0.01);
 }
 #[test]
 fn base_campo_assentada_na_linha_impressa() {

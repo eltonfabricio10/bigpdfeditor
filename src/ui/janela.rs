@@ -543,11 +543,12 @@ fn aplicar_barra(app: &Compartilhado, widgets: &Tela, acao: AcaoBarra) {
                 if a.estado
                     .caixinhas
                     .get(i)
-                    .map(|c| c.marcada)
+                    .map(|c| c.marcada || !c.texto.is_empty())
                     .unwrap_or(false)
                 {
                     a.registrar();
                     a.estado.caixinhas[i].marcada = false;
+                    a.estado.caixinhas[i].texto.clear();
                     a.retrato_pendente = false;
                 }
                 drop(a);

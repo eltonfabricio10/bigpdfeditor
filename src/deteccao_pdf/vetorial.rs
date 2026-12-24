@@ -550,6 +550,8 @@ pub(super) fn vetorial(
                     rotulo,
                     area: area_grupo,
                     marcada: false,
+                    texto: String::new(),
+                    largura_vao: 0.0,
                 });
             }
         }

@@ -745,18 +745,38 @@ impl Fontes {
     pub(crate) fn para_trecho(
         &mut self,
         doc: &mut Document,
+        recursos: &Dictionary,
+        recurso_original: Option<&str>,
         bloco: &crate::modelo::Bloco,
         formato: &Formatacao,
+        texto_trecho: &str,
     ) -> FontePronta {
         let mut copia = bloco.clone();
         copia.formato = formato.clone();
+        // Fonte original do próprio trecho (ex.: Garamond-Bold
+        // subset da página) reutilizada quando cobre o texto:
+        // equivalente do sistema sumia com o segmento.
+        if formato.nome_fonte.is_none()
+            && let Some(nome) = recurso_original
+            && let Some(original) = fonte::analisar_original(doc, recursos, nome)
+            && original.negrito == formato.negrito
+            && original.italico == formato.italico
+            && let Some(mut pronta) =
+                original.reutilizavel_para(texto_trecho, &bloco.texto_original)
+        {
+            pronta.apelido = nome.to_string();
+            if !self.descricoes.contains(&pronta.descricao) {
+                self.descricoes.push(pronta.descricao.clone());
+            }
+            return pronta;
+        }
         if formato.nome_fonte.is_none()
             && let Some(nome) = &bloco.fonte_original
         {
             let mut exato = formato.clone();
             exato.nome_fonte = Some(crate::fonte_tela::familia_candidata(nome));
-            if let Some(pronta) = self.embutida_texto(doc, &exato, &copia.texto)
-                && pronta.codificador.cobre(&copia.texto)
+            if let Some(pronta) = self.embutida_texto(doc, &exato, texto_trecho)
+                && pronta.codificador.cobre(texto_trecho)
             {
                 return pronta;
             }

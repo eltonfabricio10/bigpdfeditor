@@ -17,6 +17,7 @@ use super::{icones, motor};
 use bigpdfeditor::config::Config;
 use bigpdfeditor::historico::Historico;
 use bigpdfeditor::idioma::{Idioma, Textos, preencher};
+use bigpdfeditor::memoria_padroes::MemoriaPadroes;
 use bigpdfeditor::modelo::*;
 use bigpdfeditor::{deteccao, deteccao_pdf, reflow};
 use gtk4::cairo;
@@ -325,6 +326,13 @@ pub(in super::super) fn detectar_pagina_em(
             a.senha.as_ref().map(|s| s.copia()),
         )
     };
+    // Memória de padrões: aprende com a repetição desta
+    // página (só o tipo do padrão, sem conteúdo) e já
+    // reaproveita na detecção dela e dos próximos arquivos.
+    let mut padroes = MemoriaPadroes::carregar();
+    for padrao in deteccao::padroes_confirmados(&linhas) {
+        padroes.registrar(padrao);
+    }
     let grande = caminho
         .as_ref()
         .and_then(|c| std::fs::metadata(c).ok())
@@ -335,14 +343,15 @@ pub(in super::super) fn detectar_pagina_em(
         && let (Some(caminho), Some(widgets)) = (caminho.clone(), widgets)
     {
         app.borrow_mut().detectando.insert(pagina);
+        let padroes = padroes.clone();
         let (envia, recebe) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
             let mut senha = senha;
             let senha_texto = senha
                 .as_ref()
                 .and_then(|b| std::str::from_utf8(b).ok().map(|s| s.to_string()));
-            let mut blocos = deteccao::blocos(origem, &linhas);
-            let mut detectados = deteccao_pdf::detectar_completo(
+            let mut blocos = deteccao::blocos_com_padroes(origem, &linhas, &padroes);
+            let mut detectados = deteccao_pdf::detectar_completo_com_padroes(
                 &caminho,
                 senha_texto.as_deref(),
                 origem,
@@ -350,8 +359,10 @@ pub(in super::super) fn detectar_pagina_em(
                 largura,
                 formato,
                 &mut blocos,
+                &padroes,
             );
             bigpdfeditor::pdfium::aplicar_fonte_real(&mut blocos, &trechos);
+            bigpdfeditor::pdfium::ajustar_caixinhas(&mut detectados.caixinhas, &trechos);
             transformar_deteccao(
                 &mut detectados,
                 &mut blocos,
@@ -414,8 +425,8 @@ pub(in super::super) fn detectar_pagina_em(
         .and_then(|b| std::str::from_utf8(b).ok().map(|s| s.to_string()));
     let (detectados, blocos) = match &caminho {
         Some(caminho) => {
-            let mut blocos = deteccao::blocos(origem, &linhas);
-            let mut detectados = deteccao_pdf::detectar_completo(
+            let mut blocos = deteccao::blocos_com_padroes(origem, &linhas, &padroes);
+            let mut detectados = deteccao_pdf::detectar_completo_com_padroes(
                 caminho,
                 senha_texto.as_deref(),
                 origem,
@@ -423,8 +434,10 @@ pub(in super::super) fn detectar_pagina_em(
                 largura,
                 formato,
                 &mut blocos,
+                &padroes,
             );
             bigpdfeditor::pdfium::aplicar_fonte_real(&mut blocos, &trechos);
+            bigpdfeditor::pdfium::ajustar_caixinhas(&mut detectados.caixinhas, &trechos);
             transformar_deteccao(
                 &mut detectados,
                 &mut blocos,
@@ -435,8 +448,9 @@ pub(in super::super) fn detectar_pagina_em(
             (detectados, blocos)
         }
         None => {
-            let (campos, caixinhas) =
-                deteccao::campos_e_caixinhas(origem, &linhas, largura, formato);
+            let (campos, caixinhas) = deteccao::campos_e_caixinhas_com_padroes(
+                origem, &linhas, largura, formato, &padroes,
+            );
             (
                 deteccao_pdf::Detectados {
                     campos,
@@ -445,7 +459,7 @@ pub(in super::super) fn detectar_pagina_em(
                     caminhos: Vec::new(),
                     cifrado: false,
                 },
-                deteccao::blocos(origem, &linhas),
+                deteccao::blocos_com_padroes(origem, &linhas, &padroes),
             )
         }
     };
@@ -576,6 +590,7 @@ pub(in super::super) fn aplicar_deteccao(
                 area: *area,
                 recurso: String::new(),
                 ocorrencia: usize::MAX,
+                cobertura_opaca: 1.0,
             });
         }
     } else {

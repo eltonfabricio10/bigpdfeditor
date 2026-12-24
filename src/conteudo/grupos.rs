@@ -63,18 +63,68 @@ pub fn imagens_da_pagina(
     pagina: usize,
 ) -> Vec<ImagemOriginal> {
     let caixa = caixa_pagina(doc, pagina_id);
+    let recursos = recursos_pagina(doc, pagina_id);
+    let xobjects = recursos
+        .get(b"XObject")
+        .map(|x| dicionario(doc, x))
+        .unwrap_or_default();
     grupos_da_pagina(doc, pagina_id)
         .into_iter()
         .filter(|g| g.tipo == Tipo::Imagem)
         .filter_map(|g| {
+            let recurso = g.recurso?;
             Some(ImagemOriginal {
                 pagina,
                 area: caixa.para_tela(g.area?),
-                recurso: g.recurso?,
+                cobertura_opaca: cobertura_opaca(doc, &xobjects, &recurso),
+                recurso,
                 ocorrencia: g.ordem,
             })
         })
         .collect()
+}
+
+/// Fração opaca do SMask da imagem (amostragem): moldura
+/// decorativa transparente fica perto de zero; foto sem
+/// máscara é 1.
+fn cobertura_opaca(doc: &Document, xobjects: &Dictionary, recurso: &str) -> f64 {
+    let Ok(objeto) = xobjects.get(recurso.as_bytes()) else {
+        return 1.0;
+    };
+    // O dicionário da imagem mora no stream, não num Dict.
+    let dict = match resolver(doc, objeto) {
+        Object::Stream(fluxo) => fluxo.dict.clone(),
+        outro => dicionario(doc, outro),
+    };
+    let Ok(smask) = dict.get(b"SMask") else {
+        return 1.0;
+    };
+    let Ok(fluxo) = resolver(doc, smask).as_stream() else {
+        return 1.0;
+    };
+    // Carga leve descarta o conteúdo da imagem e deixa a
+    // cobertura medida no dicionário.
+    if let Ok(Object::Real(cobertura)) = fluxo.dict.get(b"BPECobertura") {
+        return *cobertura;
+    }
+    let Ok(bytes) = fluxo.decompressed_content() else {
+        return 1.0;
+    };
+    if bytes.is_empty() {
+        return 1.0;
+    }
+    let passo = (bytes.len() / 4096).max(1);
+    let mut total = 0usize;
+    let mut opacos = 0usize;
+    let mut i = 0;
+    while i < bytes.len() {
+        total += 1;
+        if bytes[i] > 32 {
+            opacos += 1;
+        }
+        i += passo;
+    }
+    opacos as f64 / total.max(1) as f64
 }
 
 pub(super) fn agrupar(
@@ -124,6 +174,7 @@ pub(super) fn agrupar(
             cor: None,
             segmentos: std::mem::take(segmentos),
             passo_usuario: passo,
+            ctm: IDENTIDADE,
             ordem,
             inline,
         });
@@ -142,6 +193,7 @@ pub(super) fn agrupar(
             }
             "Q" => {
                 ctm = pilha.pop().unwrap_or(IDENTIDADE);
+                passo = passo_usuario(&ctm);
                 if let Some((cores_salvas, fonte_salva)) = pilha_estado.pop() {
                     cores = cores_salvas;
                     fonte_texto = fonte_salva;
@@ -176,6 +228,7 @@ pub(super) fn agrupar(
             }
             "cm" => {
                 ctm = compor(&ctm, &matriz_de(op));
+                passo = passo_usuario(&ctm);
                 atual.push(op.clone());
             }
             _ if CORES.contains(&nome) => {
@@ -403,6 +456,26 @@ pub(super) fn agrupar(
         passo,
         None,
     );
+    // CTM antes de cada grupo, replayando q/Q/cm em ordem.
+    let mut ctm_corrente = IDENTIDADE;
+    let mut pilha_replay: Vec<Matriz> = Vec::new();
+    for grupo in &mut grupos {
+        grupo.ctm = ctm_corrente;
+        for op in &grupo.ops {
+            match op.operator.as_str() {
+                "q" => pilha_replay.push(ctm_corrente),
+                "Q" => {
+                    if let Some(anterior) = pilha_replay.pop() {
+                        ctm_corrente = anterior;
+                    }
+                }
+                "cm" => {
+                    ctm_corrente = compor(&ctm_corrente, &matriz_de(op));
+                }
+                _ => {}
+            }
+        }
+    }
     grupos
 }
 

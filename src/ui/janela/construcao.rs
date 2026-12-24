@@ -217,6 +217,9 @@ pub fn construir(
 
     // --- Folha ---
     let area = gtk4::DrawingArea::new();
+    // Focável pra digitar número na caixinha selecionada e
+    // atalhos depois de clicar na folha.
+    area.set_focusable(true);
     let entrada = gtk4::Entry::new();
     entrada.set_enable_undo(false);
     entrada.add_css_class("campo-folha");

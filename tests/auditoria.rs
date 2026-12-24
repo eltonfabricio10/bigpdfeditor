@@ -672,6 +672,7 @@ fn imagem_original_entre_paginas_sem_duplicar_na_copia() {
             area: Retangulo::new(411.0, 604.0, 128.0, 96.0),
             recurso: "IMG1".into(),
             ocorrencia: 0,
+            cobertura_opaca: 1.0,
         }),
         cobrir_original: None,
         cobrir_pagina: None,

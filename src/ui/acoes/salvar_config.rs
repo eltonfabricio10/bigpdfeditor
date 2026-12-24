@@ -914,6 +914,28 @@ pub(in super::super) fn abrir_configuracoes(app: &Compartilhado, widgets: &Tela)
     grade.attach(&barra_classica, 0, linha.get(), 2, 1);
     linha.set(linha.get() + 1);
 
+    // Memória de padrões: só tipos de detecção aprendidos,
+    // sem conteúdo de documento; apagar é um clique.
+    let etiqueta_memoria = gtk4::Label::new(Some(textos.memoria_padroes));
+    etiqueta_memoria.set_xalign(0.0);
+    etiqueta_memoria.set_wrap(true);
+    grade.attach(&etiqueta_memoria, 0, linha.get(), 1, 1);
+    let apagar_memoria = gtk4::Button::with_label(textos.apagar_memoria_padroes);
+    apagar_memoria
+        .set_sensitive(!bigpdfeditor::memoria_padroes::MemoriaPadroes::carregar().vazia());
+    grade.attach(&apagar_memoria, 1, linha.get(), 1, 1);
+    linha.set(linha.get() + 1);
+    {
+        let widgets_memoria = widgets.clone();
+        let textos_memoria = textos;
+        apagar_memoria.connect_clicked(move |botao| {
+            if bigpdfeditor::memoria_padroes::MemoriaPadroes::apagar().is_ok() {
+                botao.set_sensitive(false);
+                status(&widgets_memoria, textos_memoria.memoria_padroes_apagada);
+            }
+        });
+    }
+
     let salvar = gtk4::Button::with_label(textos.salvar_configuracoes);
     salvar.add_css_class("suggested-action");
     grade.attach(&salvar, 0, linha.get(), 2, 1);

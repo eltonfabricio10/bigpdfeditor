@@ -148,6 +148,39 @@ pub struct FonteOriginal {
 }
 
 impl FonteOriginal {
+    /// Decodifica bytes mostrados (Tj/TJ) de volta pra texto,
+    /// pelo mapa inverso do codificador (ToUnicode/Differences).
+    /// Glifo por objeto (Skia) só localiza o trecho no bloco
+    /// assim; WinAnsi em bytes CID é lixo.
+    pub fn decodificar(&self, bytes: &[u8]) -> Option<String> {
+        match &self.codificador {
+            Some(Codificador::Mapa(mapa)) => {
+                let inverso: HashMap<&[u8], char> = mapa
+                    .iter()
+                    .map(|(c, codigo)| (codigo.as_slice(), *c))
+                    .collect();
+                let mut texto = String::new();
+                let mut i = 0;
+                while i < bytes.len() {
+                    if i + 2 <= bytes.len()
+                        && let Some(c) = inverso.get(&bytes[i..i + 2])
+                    {
+                        texto.push(*c);
+                        i += 2;
+                    } else {
+                        let c = inverso.get(&bytes[i..i + 1])?;
+                        texto.push(*c);
+                        i += 1;
+                    }
+                }
+                Some(texto)
+            }
+            _ => None,
+        }
+    }
+}
+
+impl FonteOriginal {
     /// Dá pra redesenhar `texto_novo` com essa fonte sem quebrar?
     /// `texto_original` é o que já estava no bloco: numa fonte
     /// subset, só os caracteres que já existiam têm glifo garantido.

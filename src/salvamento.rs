@@ -56,7 +56,10 @@ pub enum CaminhoSalvar {
 fn edicoes_simples(estado: &Estado) -> Option<Vec<usize>> {
     if !estado.paginas.is_empty()
         || !estado.imagens.is_empty()
-        || estado.caixinhas.iter().any(|c| c.marcada)
+        || estado
+            .caixinhas
+            .iter()
+            .any(|c| c.marcada || !c.texto.is_empty())
         || estado
             .campos
             .iter()

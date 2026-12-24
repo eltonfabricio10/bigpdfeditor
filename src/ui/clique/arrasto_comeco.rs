@@ -329,18 +329,40 @@ pub(in super::super) fn comecar_arrasto(
     if let Some(i) = sob_cursor {
         a.selecao = Selecao::Imagem(i);
     } else {
+        // Moldura transparente sobre texto não rouba o
+        // arrasto/clique do texto de dentro (borda dela sim).
+        let tem_texto_embaixo = super::bloco_no_ponto(&a, pagina, x, y).is_some()
+            || a.estado.campos.iter().any(|campo| {
+                campo.pagina == pagina
+                    && super::campo_contem(campo, deslocamento_em(&a, pagina, campo.area.y), x, y)
+            })
+            || a.estado.caixinhas.iter().any(|caixa| {
+                caixa.pagina == pagina
+                    && caixa
+                        .area
+                        .deslocado(0.0, deslocamento_em(&a, pagina, caixa.area.y))
+                        .expandido(8.0)
+                        .contem(x, y)
+            });
         let original_sob = a
             .imagens_originais
             .iter()
             .enumerate()
             .rev()
             .find(|(_, original)| {
+                let area = original
+                    .area
+                    .deslocado(0.0, deslocamento_em(&a, pagina, original.area.y));
                 original.pagina == pagina
                     && !super::original_ja_mexida(&a, original)
-                    && original
-                        .area
-                        .deslocado(0.0, deslocamento_em(&a, pagina, original.area.y))
-                        .contem(x, y)
+                    && area.contem(x, y)
+                    && !super::moldura_transparente(
+                        original.cobertura_opaca,
+                        area,
+                        x,
+                        y,
+                        tem_texto_embaixo,
+                    )
             })
             .map(|(i, _)| i);
         if let Some(i) = original_sob {

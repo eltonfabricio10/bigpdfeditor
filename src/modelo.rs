@@ -247,6 +247,13 @@ pub struct Caixinha {
     pub rotulo: String,
     pub area: Retangulo,
     pub marcada: bool,
+    /// Número/texto digitado dentro dos parênteses (atividade
+    /// de ordenar: "( )" pede 1 a 6, não X). Vazio = só X.
+    pub texto: String,
+    /// Largura livre entre os parênteses, quando conhecida:
+    /// o X não pode encostar neles. 0 = sem limite (colchete,
+    /// marcador, caixinha desenhada ou de formulário).
+    pub largura_vao: f64,
 }
 
 /// Caixa do X da caixinha: grande e proporcional, como
@@ -256,10 +263,17 @@ pub struct Caixinha {
 /// centrado, pode passar um fio sobre o colchete, igual
 /// à mão. Mesma conta na tela e na cópia.
 /// Devolve (área, espessura).
-pub fn area_x_caixinha(area: Retangulo) -> (Retangulo, f64) {
-    let altura = (area.altura * 0.98).max(1.0);
-    let largura = (altura * 0.85).max(1.0);
-    let espessura = (altura * 0.15).clamp(1.1, 2.4);
+pub fn area_x_caixinha(area: Retangulo, largura_vao: f64) -> (Retangulo, f64) {
+    let mut altura = (area.altura * 0.98).max(1.0);
+    let mut largura = (altura * 0.85).min(area.largura * 1.6).max(1.0);
+    // "()" apertado: o vão livre manda. X mais largo que ele
+    // encosta nos parênteses (foto do Elton); estreitando,
+    // a altura acompanha pra não virar risco espremido.
+    if largura_vao > 0.0 && largura > largura_vao * 0.92 {
+        largura = (largura_vao * 0.92).max(1.0);
+        altura = (largura / 0.6).min(altura).max(1.0);
+    }
+    let espessura = (altura * 0.15).clamp(0.9, 2.4);
     let x = area.x + (area.largura - largura) / 2.0;
     let y = area.y + (area.altura - altura) / 2.0;
     (Retangulo::new(x, y, largura, altura), espessura)
@@ -412,6 +426,10 @@ pub struct ImagemOriginal {
     pub area: Retangulo,
     pub recurso: String,
     pub ocorrencia: usize,
+    /// Fração opaca da imagem (SMask): moldura tracejada
+    /// transparente sobre texto tem cobertura baixa e não
+    /// rouba o clique do texto de dentro.
+    pub cobertura_opaca: f64,
 }
 
 /// Imagem colocada/movida pelo usuário (pixels RGBA, já com

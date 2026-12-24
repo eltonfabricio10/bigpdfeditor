@@ -365,7 +365,7 @@ pub(in super::super) fn mostrar_menu_clique(app: &Compartilhado, widgets: &Tela,
                 .estado
                 .caixinhas
                 .get(i)
-                .map(|c| c.marcada)
+                .map(|c| c.marcada || !c.texto.is_empty())
                 .unwrap_or(false),
             _ => false,
         };

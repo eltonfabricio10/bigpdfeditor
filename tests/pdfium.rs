@@ -631,3 +631,57 @@ fn trecho_coberto_por_posterior_nao_duplica_na_deteccao() {
         "original coberto duplicou: {texto:?}"
     );
 }
+
+/// Skia/Google Docs: um glifo por objeto, espaço grudado no
+/// glifo final da palavra (minoria) e objetos vazios entre
+/// parênteses. Editar não pode virar "AULA29" nem perder o
+/// vão do "( )" (bateria do PDF real, 2026-12-24).
+#[test]
+fn glifo_por_objeto_espaco_grudado_e_parenteses_vazios() {
+    use bigpdfeditor::modelo::Retangulo;
+    use bigpdfeditor::pdfium::{CorRgba, FonteTrecho, Trecho};
+    let trecho = |texto: &str, x: f64, y: f64, largura: f64| Trecho {
+        pagina: 0,
+        indice_objeto: 0,
+        texto: texto.to_string(),
+        fonte: FonteTrecho {
+            nome: "Montserrat".into(),
+            nome_completo: "Montserrat".into(),
+            familia: "Montserrat".into(),
+            embutida: true,
+            peso: 800,
+        },
+        tamanho: 16.0,
+        cor: CorRgba {
+            r: 0,
+            g: 0,
+            b: 0,
+            a: 255,
+        },
+        area: Retangulo::new(x, y, largura, 13.0),
+    };
+    let mut trechos = Vec::new();
+    let mut x = 100.0;
+    for letra in ["A", "U", "L", "A ", "2", "9"] {
+        let largura = if letra.ends_with(' ') { 13.0 } else { 9.0 };
+        trechos.push(trecho(letra, x, 80.0, largura));
+        x += largura + 1.0;
+    }
+    // "( ) Os pescadores" com cinco objetos vazios no vão.
+    trechos.push(trecho("(", 72.0, 190.0, 4.0));
+    for i in 0..5 {
+        trechos.push(trecho("", 78.0 + i as f64 * 3.5, 190.0, 3.0));
+    }
+    trechos.push(trecho(")", 96.0, 190.0, 4.0));
+    trechos.push(trecho("Os", 104.0, 190.0, 14.0));
+    trechos.push(trecho("pescadores", 122.0, 190.0, 70.0));
+    let linhas = pdfium::linhas_de_trechos(&trechos);
+    let textos: Vec<&str> = linhas.iter().map(|l| l.texto.as_str()).collect();
+    assert!(textos.contains(&"AULA 29"), "{textos:?}");
+    assert!(
+        textos
+            .iter()
+            .any(|t| t.starts_with('(') && t.contains(") Os pescadores")),
+        "{textos:?}"
+    );
+}

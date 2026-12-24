@@ -964,3 +964,39 @@ msgstr "Толщина границы"
 
 msgid "Delete shape"
 msgstr "Удалить фигуру"
+
+#. campo: menu_ajuda
+msgid "Help"
+msgstr "Справка"
+
+#. campo: atalhos
+msgid "Keyboard shortcuts"
+msgstr "Сочетания клавиш"
+
+#. campo: como_usar
+msgid "How to use"
+msgstr "Как пользоваться"
+
+#. campo: fechar
+msgid "Close"
+msgstr "Закрыть"
+
+#. campo: ajuda_atalhos_texto
+msgid "Ctrl+O — Open a PDF\nCtrl+S — Save a copy (the original is not touched)\nCtrl+Shift+S — Save to the original (asks for confirmation first)\nCtrl+Z — Undo\nCtrl+Shift+Z or Ctrl+Y — Redo\nCtrl+C — Copy the selected text or area\nDelete — Delete the selected item, or clear the filling of a field or checkbox\nTab / Shift+Tab — Next / previous field while filling in\nEnter in a field — Next field\nCtrl++ / Ctrl+- — Zoom in / out\nCtrl+0 — Restore zoom to 100%\nCtrl+mouse wheel — Zoom at the cursor\nPage Up / Page Down — Previous / next page\nF9 — Show or hide the side panel\nSpace+drag — Move the sheet\nEsc — Cancel inserting or cropping, or clear the selection\nCtrl+Q — Quit"
+msgstr "Ctrl+O — Открыть PDF\nCtrl+S — Сохранить копию (оригинал не трогается)\nCtrl+Shift+S — Сохранить в оригинал (сначала спрашивает подтверждение)\nCtrl+Z — Отменить\nCtrl+Shift+Z или Ctrl+Y — Повторить\nCtrl+C — Скопировать выбранный текст или область\nDelete — Удалить выбранный элемент или очистить заполнение поля или флажка\nTab / Shift+Tab — Следующее / предыдущее поле при заполнении\nEnter в поле — Следующее поле\nCtrl++ / Ctrl+- — Увеличить / уменьшить масштаб\nCtrl+0 — Вернуть масштаб 100%\nCtrl+колесо мыши — Масштаб у курсора\nPage Up / Page Down — Предыдущая / следующая страница\nF9 — Показать или скрыть боковую панель\nПробел+перетаскивание — Двигать лист\nEsc — Отменить вставку или обрезку, или снять выделение\nCtrl+Q — Выход"
+
+#. campo: ajuda_como_usar_texto
+msgid "Open a PDF with the button, Ctrl+O, or by dragging the file into the window.\n\nFilling in: click a line or box to select it, click twice to type. Tab moves to the next field. A checkbox is marked with one click. With a field selected, Today's date fills it and Signature places your saved signature. Saved data is suggested, never filled in hidden.\n\nEditing text: click twice on a paragraph to rewrite it; the rest moves down or up to make room. One click selects it: drag to move it, drag the side handles to change its width. Font, size and color are in the side panel.\n\nInserting: choose Insert text box, image or shape, then click where it goes. Drag to move, drag the handles to resize. Right-click shows the actions for what is under the pointer. Dragging on a blank area selects several items at once.\n\nPages: the Page menu rotates, duplicates and deletes pages, and Insert adds a blank page.\n\nSaving: Save a copy writes a new file and never touches the original. Save to the original only happens if you confirm. The PDF's own permissions are always respected."
+msgstr "Откройте PDF кнопкой, сочетанием Ctrl+O или перетащив файл в окно.\n\nЗаполнение: щёлкните строку или флажок, чтобы выбрать, щёлкните дважды, чтобы печатать. Tab переходит к следующему полю. Флажок отмечается одним щелчком. Когда поле выбрано, Сегодняшняя дата заполняет его, а Подпись ставит вашу сохранённую подпись. Сохранённые данные предлагаются, но никогда не заполняются скрытно.\n\nПравка текста: щёлкните дважды абзац, чтобы переписать его; остальное сдвинется вниз или вверх, освобождая место. Один щелчок выбирает его: тяните, чтобы двигать, тяните боковые ручки, чтобы менять ширину. Шрифт, размер и цвет — на боковой панели.\n\nВставка: выберите Вставить текстовое поле, изображение или фигуру, затем щёлкните, куда она встанет. Тяните, чтобы двигать, тяните ручки, чтобы менять размер. Правый щелчок показывает действия для того, что под указателем. Перетаскивание по пустому месту выбирает несколько элементов сразу.\n\nСтраницы: меню Страница поворачивает, дублирует и удаляет страницы, а Вставить добавляет пустую страницу.\n\nСохранение: Сохранить копию пишет новый файл и никогда не трогает оригинал. Сохранение в оригинал происходит только после вашего подтверждения. Разрешения самого PDF всегда соблюдаются."
+
+#. campo: memoria_padroes
+msgid "Pattern memory"
+msgstr "Память шаблонов"
+
+#. campo: apagar_memoria_padroes
+msgid "Delete learned patterns"
+msgstr "Удалить выученные шаблоны"
+
+#. campo: memoria_padroes_apagada
+msgid "Learned patterns deleted."
+msgstr "Выученные шаблоны удалены."

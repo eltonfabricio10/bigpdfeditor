@@ -79,6 +79,32 @@ pub(super) fn carregar_filtrado(caminho: &std::path::Path, leve: bool) -> Result
                     || tipo == b"Metadata"
                     || fluxo.dict.get(b"Length1").is_ok();
                 if descartavel {
+                    // Antes de descartar: cobertura opaca de
+                    // imagem pequena (SMask de moldura
+                    // transparente) fica no dicionário, pra
+                    // detecção saber que ela não rouba clique
+                    // do texto de dentro.
+                    if subtipo == b"Image"
+                        && fluxo.content.len() < 512_000
+                        && let Ok(bytes) = fluxo.decompressed_content()
+                        && !bytes.is_empty()
+                    {
+                        let passo = (bytes.len() / 4096).max(1);
+                        let mut total = 0usize;
+                        let mut opacos = 0usize;
+                        let mut i = 0;
+                        while i < bytes.len() {
+                            total += 1;
+                            if bytes[i] > 32 {
+                                opacos += 1;
+                            }
+                            i += passo;
+                        }
+                        fluxo.dict.set(
+                            "BPECobertura",
+                            Object::Real(opacos as f64 / total.max(1) as f64),
+                        );
+                    }
                     fluxo.content = Vec::new();
                     fluxo.dict.set("Length", Object::Integer(0));
                 }

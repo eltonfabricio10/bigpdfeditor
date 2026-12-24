@@ -964,3 +964,39 @@ msgstr "枠線の太さ"
 
 msgid "Delete shape"
 msgstr "図形を削除"
+
+#. campo: menu_ajuda
+msgid "Help"
+msgstr "ヘルプ"
+
+#. campo: atalhos
+msgid "Keyboard shortcuts"
+msgstr "キーボードショートカット"
+
+#. campo: como_usar
+msgid "How to use"
+msgstr "使い方"
+
+#. campo: fechar
+msgid "Close"
+msgstr "閉じる"
+
+#. campo: ajuda_atalhos_texto
+msgid "Ctrl+O — Open a PDF\nCtrl+S — Save a copy (the original is not touched)\nCtrl+Shift+S — Save to the original (asks for confirmation first)\nCtrl+Z — Undo\nCtrl+Shift+Z or Ctrl+Y — Redo\nCtrl+C — Copy the selected text or area\nDelete — Delete the selected item, or clear the filling of a field or checkbox\nTab / Shift+Tab — Next / previous field while filling in\nEnter in a field — Next field\nCtrl++ / Ctrl+- — Zoom in / out\nCtrl+0 — Restore zoom to 100%\nCtrl+mouse wheel — Zoom at the cursor\nPage Up / Page Down — Previous / next page\nF9 — Show or hide the side panel\nSpace+drag — Move the sheet\nEsc — Cancel inserting or cropping, or clear the selection\nCtrl+Q — Quit"
+msgstr "Ctrl+O — PDF を開く\nCtrl+S — コピーを保存（元のファイルは変更されません）\nCtrl+Shift+S — 元のファイルに保存（先に確認します）\nCtrl+Z — 元に戻す\nCtrl+Shift+Z または Ctrl+Y — やり直し\nCtrl+C — 選択したテキストまたは範囲をコピー\nDelete — 選択項目を削除、または欄/チェックボックスの入力を消去\nTab / Shift+Tab — 入力中の次 / 前の欄\n欄で Enter — 次の欄\nCtrl++ / Ctrl+- — 拡大 / 縮小\nCtrl+0 — ズームを 100% に戻す\nCtrl+マウスホイール — カーソル位置でズーム\nPage Up / Page Down — 前 / 次のページ\nF9 — サイドパネルの表示/非表示\nSpace+ドラッグ — シートを移動\nEsc — 挿入や切り抜きのキャンセル、または選択解除\nCtrl+Q — 終了"
+
+#. campo: ajuda_como_usar_texto
+msgid "Open a PDF with the button, Ctrl+O, or by dragging the file into the window.\n\nFilling in: click a line or box to select it, click twice to type. Tab moves to the next field. A checkbox is marked with one click. With a field selected, Today's date fills it and Signature places your saved signature. Saved data is suggested, never filled in hidden.\n\nEditing text: click twice on a paragraph to rewrite it; the rest moves down or up to make room. One click selects it: drag to move it, drag the side handles to change its width. Font, size and color are in the side panel.\n\nInserting: choose Insert text box, image or shape, then click where it goes. Drag to move, drag the handles to resize. Right-click shows the actions for what is under the pointer. Dragging on a blank area selects several items at once.\n\nPages: the Page menu rotates, duplicates and deletes pages, and Insert adds a blank page.\n\nSaving: Save a copy writes a new file and never touches the original. Save to the original only happens if you confirm. The PDF's own permissions are always respected."
+msgstr "ボタン、Ctrl+O、またはファイルをウィンドウにドラッグして PDF を開きます。\n\n入力：線やチェックボックスをクリックして選択し、ダブルクリックで入力します。Tab で次の欄へ進みます。チェックボックスはワンクリックでチェックできます。欄を選択していると、今日の日付が入力され、署名で保存済みの署名が配置されます。保存データは提案されるだけで、隠れて入力されることはありません。\n\nテキスト編集：段落をダブルクリックして書き直します。残りは場所を作るために上下に移動します。ワンクリックで選択し、ドラッグで移動、左右のハンドルで幅を変更できます。フォント、サイズ、色はサイドパネルにあります。\n\n挿入：テキストボックス、画像、図形の挿入を選んで、置く場所をクリックします。ドラッグで移動、ハンドルでサイズ変更できます。右クリックでポインターの下にあるものの操作が表示されます。空白部分をドラッグすると複数の項目を一度に選択できます。\n\nページ：ページメニューでページの回転、複製、削除ができ、挿入で空白ページを追加できます。\n\n保存：コピーを保存は新しいファイルを書き、元のファイルには決して触れません。元のファイルへの保存は確認した場合にのみ行われます。PDF 自体の権限は常に尊重されます。"
+
+#. campo: memoria_padroes
+msgid "Pattern memory"
+msgstr "パターンの記憶"
+
+#. campo: apagar_memoria_padroes
+msgid "Delete learned patterns"
+msgstr "学習したパターンを削除"
+
+#. campo: memoria_padroes_apagada
+msgid "Learned patterns deleted."
+msgstr "学習したパターンを削除しました。"

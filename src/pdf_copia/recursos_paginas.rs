@@ -26,6 +26,19 @@ pub(super) fn grupo_da_area(grupo: &Grupo, area: &Retangulo) -> bool {
     let Some(a) = grupo.area else {
         return false;
     };
+    // Glifo solto (Skia): a área do grupo tem a largura do
+    // corpo da fonte, não a do glifo; o último glifo da
+    // linha nasce dentro do bloco mas o centro cai fora e
+    // sobrava letra fantasma na margem. Origem dentro do
+    // bloco, na mesma faixa vertical, também é dono.
+    let centro_y = a.y + a.altura / 2.0;
+    if a.x >= area.x - 4.0
+        && a.x <= area.direita() + 2.0
+        && centro_y >= area.y - 3.0
+        && centro_y <= area.baixo() + 3.0
+    {
+        return true;
+    }
     let area_grupo = a.largura * a.altura;
     area_grupo > 0.0 && a.sobreposicao(area) >= area_grupo * 0.6
 }
@@ -186,6 +199,104 @@ pub(super) fn fluxo_de(
     Ok(doc.add_object(Object::Stream(fluxo)))
 }
 
+/// Overlay em coordenadas da página, imune à CTM que o
+/// conteúdo original deixou vigente (Skia abre com flip sem
+/// restaurar): neutraliza com a inversa antes de desenhar.
+/// Ops de estado de um grupo removido na reconstrução:
+/// q/Q/cm e conteúdo marcado precisam ficar, senão o que
+/// vem depois perde escala/origem e o Q final fica órfão
+/// (Skia guarda o `q .75 0 0 .75 72 72 cm` no primeiro
+/// glifo do parágrafo).
+pub(super) fn ops_estruturais(grupo: &Grupo) -> Vec<Operation> {
+    grupo
+        .ops
+        .iter()
+        .filter(|op| {
+            matches!(
+                op.operator.as_str(),
+                "q" | "Q" | "cm" | "BDC" | "BMC" | "EMC" | "gs"
+            )
+        })
+        .cloned()
+        .collect()
+}
+
+/// Deslocamento vigente na reconstrução: em vez de embrulhar
+/// cada grupo em q/cm/Q (o Q fechava o escopo que o primeiro
+/// glifo do parágrafo abriu e o resto perdia escala/origem),
+/// emite uma translação `cm` quando o deslocamento muda e
+/// acompanha q/Q/cm do fluxo pra saber quanto já está
+/// aplicado em cada escopo.
+pub(super) struct Deslocador {
+    ctm: conteudo::Matriz,
+    pilha: Vec<(conteudo::Matriz, f64)>,
+    aplicado: f64,
+}
+
+impl Deslocador {
+    pub(super) fn novo() -> Self {
+        Self {
+            ctm: conteudo::IDENTIDADE,
+            pilha: Vec::new(),
+            aplicado: 0.0,
+        }
+    }
+
+    /// Registra ops que vão entrar no fluxo (q/Q/cm mudam a
+    /// CTM e o deslocamento aplicado do escopo).
+    pub(super) fn registrar(&mut self, ops: &[Operation]) {
+        for op in ops {
+            match op.operator.as_str() {
+                "q" => self.pilha.push((self.ctm, self.aplicado)),
+                "Q" => {
+                    if let Some((ctm, aplicado)) = self.pilha.pop() {
+                        self.ctm = ctm;
+                        self.aplicado = aplicado;
+                    }
+                }
+                "cm" => {
+                    self.ctm = conteudo::compor(&self.ctm, &conteudo::matriz_de(op));
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// Ajusta a translação vigente pra `desloc` pontos pra
+    /// baixo na página, emitindo o `cm` da diferença no
+    /// espaço do usuário atual (flip/escala do Skia incluídos).
+    pub(super) fn ajustar(&mut self, desloc: f64, ops_base: &mut Vec<Operation>) {
+        let diferenca = desloc - self.aplicado;
+        if diferenca.abs() < 0.01 {
+            return;
+        }
+        let (ux, uy) = conteudo::passo_usuario(&self.ctm);
+        let translacao = [1.0, 0.0, 0.0, 1.0, ux * -diferenca, uy * -diferenca];
+        ops_base.push(Operation::new(
+            "cm",
+            translacao.iter().map(|v| real(*v)).collect(),
+        ));
+        self.ctm = conteudo::compor(&self.ctm, &translacao);
+        self.aplicado = desloc;
+    }
+}
+
+pub(super) fn neutralizar_ctm(ops: Vec<Operation>, ctm: [f64; 6]) -> Vec<Operation> {
+    if ctm == [1.0, 0.0, 0.0, 1.0, 0.0, 0.0] {
+        return ops;
+    }
+    let Some(inversa) = conteudo::inversa_matriz(&ctm) else {
+        return ops;
+    };
+    let mut novas = vec![
+        Operation::new("q", vec![]),
+        Operation::new("cm", inversa.iter().map(|v| real(*v)).collect()),
+    ];
+    novas.extend(ops);
+    novas.push(Operation::new("Q", vec![]));
+    novas
+}
+
 pub(super) fn anexar_conteudo(
     doc: &mut Document,
     pagina_id: ObjectId,
@@ -195,7 +306,12 @@ pub(super) fn anexar_conteudo(
     imagens: &[(String, ObjectId)],
     textos: &Textos,
 ) -> Result<(), String> {
-    let fluxo_id = fluxo_de(doc, ops, textos)?;
+    // A CTM do conteúdo original continua vigente no fluxo
+    // anexado (array de Contents é um fluxo só).
+    let ctm = Content::decode(&doc.get_page_content(pagina_id))
+        .map(|c| conteudo::ctm_final_ops(&c.operations))
+        .unwrap_or([1.0, 0.0, 0.0, 1.0, 0.0, 0.0]);
+    let fluxo_id = fluxo_de(doc, neutralizar_ctm(ops, ctm), textos)?;
     let recursos = recursos_com(doc, base, fontes, imagens);
     let antigo_bruto = doc
         .get_object(pagina_id)

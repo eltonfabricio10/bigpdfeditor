@@ -964,3 +964,39 @@ msgstr "Épaisseur de bordure"
 
 msgid "Delete shape"
 msgstr "Supprimer la forme"
+
+#. campo: menu_ajuda
+msgid "Help"
+msgstr "Aide"
+
+#. campo: atalhos
+msgid "Keyboard shortcuts"
+msgstr "Raccourcis clavier"
+
+#. campo: como_usar
+msgid "How to use"
+msgstr "Comment utiliser"
+
+#. campo: fechar
+msgid "Close"
+msgstr "Fermer"
+
+#. campo: ajuda_atalhos_texto
+msgid "Ctrl+O — Open a PDF\nCtrl+S — Save a copy (the original is not touched)\nCtrl+Shift+S — Save to the original (asks for confirmation first)\nCtrl+Z — Undo\nCtrl+Shift+Z or Ctrl+Y — Redo\nCtrl+C — Copy the selected text or area\nDelete — Delete the selected item, or clear the filling of a field or checkbox\nTab / Shift+Tab — Next / previous field while filling in\nEnter in a field — Next field\nCtrl++ / Ctrl+- — Zoom in / out\nCtrl+0 — Restore zoom to 100%\nCtrl+mouse wheel — Zoom at the cursor\nPage Up / Page Down — Previous / next page\nF9 — Show or hide the side panel\nSpace+drag — Move the sheet\nEsc — Cancel inserting or cropping, or clear the selection\nCtrl+Q — Quit"
+msgstr "Ctrl+O — Ouvrir un PDF\nCtrl+S — Enregistrer une copie (l'original n'est pas touché)\nCtrl+Shift+S — Enregistrer dans l'original (demande confirmation avant)\nCtrl+Z — Annuler\nCtrl+Shift+Z ou Ctrl+Y — Rétablir\nCtrl+C — Copier le texte ou la zone sélectionnée\nDelete — Supprimer l'élément sélectionné, ou effacer le remplissage d'un champ ou d'une case\nTab / Shift+Tab — Champ suivant / précédent en remplissant\nEntrée dans un champ — Champ suivant\nCtrl++ / Ctrl+- — Zoom avant / arrière\nCtrl+0 — Rétablir le zoom à 100%\nCtrl+molette — Zoom au curseur\nPage Up / Page Down — Page précédente / suivante\nF9 — Afficher ou masquer le panneau latéral\nEspace+glisser — Déplacer la feuille\nEsc — Annuler l'insertion ou le recadrage, ou effacer la sélection\nCtrl+Q — Quitter"
+
+#. campo: ajuda_como_usar_texto
+msgid "Open a PDF with the button, Ctrl+O, or by dragging the file into the window.\n\nFilling in: click a line or box to select it, click twice to type. Tab moves to the next field. A checkbox is marked with one click. With a field selected, Today's date fills it and Signature places your saved signature. Saved data is suggested, never filled in hidden.\n\nEditing text: click twice on a paragraph to rewrite it; the rest moves down or up to make room. One click selects it: drag to move it, drag the side handles to change its width. Font, size and color are in the side panel.\n\nInserting: choose Insert text box, image or shape, then click where it goes. Drag to move, drag the handles to resize. Right-click shows the actions for what is under the pointer. Dragging on a blank area selects several items at once.\n\nPages: the Page menu rotates, duplicates and deletes pages, and Insert adds a blank page.\n\nSaving: Save a copy writes a new file and never touches the original. Save to the original only happens if you confirm. The PDF's own permissions are always respected."
+msgstr "Ouvrez un PDF avec le bouton, Ctrl+O, ou en glissant le fichier dans la fenêtre.\n\nRemplir : cliquez une ligne ou une case pour la sélectionner, double-cliquez pour écrire. Tab passe au champ suivant. Une case se coche en un clic. Avec un champ sélectionné, Date du jour le remplit et Signature place votre signature enregistrée. Les données enregistrées sont suggérées, jamais remplies en cachette.\n\nModifier le texte : double-cliquez un paragraphe pour le réécrire ; le reste descend ou monte pour faire de la place. Un clic le sélectionne : glissez pour le déplacer, glissez les poignées latérales pour changer sa largeur. Police, taille et couleur sont dans le panneau latéral.\n\nInsérer : choisissez Insérer une zone de texte, une image ou une forme, puis cliquez où elle va. Glissez pour déplacer, glissez les poignées pour redimensionner. Le clic droit montre les actions de ce qui est sous le pointeur. Glisser sur une zone vide sélectionne plusieurs éléments à la fois.\n\nPages : le menu Page fait pivoter, duplique et supprime des pages, et Insérer ajoute une page blanche.\n\nEnregistrer : Enregistrer une copie écrit un nouveau fichier et ne touche jamais l'original. Enregistrer dans l'original n'arrive que si vous confirmez. Les permissions du PDF lui-même sont toujours respectées."
+
+#. campo: memoria_padroes
+msgid "Pattern memory"
+msgstr "Mémoire des motifs"
+
+#. campo: apagar_memoria_padroes
+msgid "Delete learned patterns"
+msgstr "Effacer les motifs appris"
+
+#. campo: memoria_padroes_apagada
+msgid "Learned patterns deleted."
+msgstr "Motifs appris effacés."

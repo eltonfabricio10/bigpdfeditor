@@ -697,13 +697,30 @@ pub(in super::super) fn desenhar_pagina(
                 contexto.rectangle(ar.x, ar.y, ar.largura, ar.altura);
                 let _ = contexto.fill();
             }
-            if !caixa.marcada {
+            if !caixa.marcada && caixa.texto.is_empty() {
                 continue;
             }
             contexto.set_source_rgb(Cor::AZUL_CANETA.r, Cor::AZUL_CANETA.g, Cor::AZUL_CANETA.b);
+            if !caixa.texto.is_empty() {
+                // Número digitado dentro dos parênteses,
+                // centrado no vão.
+                contexto.select_font_face(
+                    "Sans",
+                    cairo::FontSlant::Normal,
+                    cairo::FontWeight::Bold,
+                );
+                contexto.set_font_size(ar.altura * 1.1);
+                let ext = contexto.text_extents(&caixa.texto).unwrap();
+                contexto.move_to(
+                    ar.x + (ar.largura - ext.width()) / 2.0 - ext.x_bearing(),
+                    ar.y + ar.altura * 0.88,
+                );
+                let _ = contexto.show_text(&caixa.texto);
+                continue;
+            }
             // X quadrado e centrado no vão: nem tocando no
             // colchete, nem espremido na vertical.
-            let (x_area, espessura) = bigpdfeditor::modelo::area_x_caixinha(ar);
+            let (x_area, espessura) = bigpdfeditor::modelo::area_x_caixinha(ar, caixa.largura_vao);
             contexto.set_line_width(espessura);
             contexto.move_to(x_area.x, x_area.y);
             contexto.line_to(x_area.direita(), x_area.baixo());

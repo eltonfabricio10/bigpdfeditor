@@ -3,7 +3,7 @@
 
 use crate::fonte::inferir_estilo;
 use crate::fonte_tela::nome_exibicao;
-use crate::modelo::{Bloco, Cor, Formatacao, LinhaTexto, Retangulo};
+use crate::modelo::{Bloco, Caixinha, Cor, Formatacao, LinhaTexto, Retangulo};
 
 /// Permissões do documento pra quem abriu (senha de usuário).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -260,7 +260,12 @@ pub fn linhas_de_trechos(trechos: &[Trecho]) -> Vec<LinhaTexto> {
                 && (sobre >= maior * 0.5 || (t.area.x - outro.area.x).abs() <= altura_maior * 0.5)
         })
     };
-    let mut uteis: Vec<&Trecho> = trechos
+    // Objeto vazio logo depois de um glifo é espaço do
+    // Google Docs (Skia): "(     )" são cinco objetos vazios
+    // entre os parênteses. Contar e grudar no trecho guarda
+    // a largura do vão — sem isso a caixinha nascia com um
+    // espaço só e o X montava no parêntese.
+    let uteis_donos: Vec<Trecho> = trechos
         .iter()
         .enumerate()
         .filter(|(i, t)| {
@@ -269,8 +274,25 @@ pub fn linhas_de_trechos(trechos: &[Trecho]) -> Vec<LinhaTexto> {
                 && t.area.altura > 0.0
                 && !coberto(*i, t)
         })
-        .map(|(_, t)| t)
+        .map(|(i, t)| {
+            let vazios = trechos[i + 1..]
+                .iter()
+                .take_while(|o| o.texto.trim().is_empty())
+                .count();
+            let mut trecho = t.clone();
+            let ja_tem = trecho
+                .texto
+                .chars()
+                .rev()
+                .take_while(|c| c.is_whitespace())
+                .count();
+            if vazios > ja_tem {
+                trecho.texto.push_str(&" ".repeat(vazios - ja_tem));
+            }
+            trecho
+        })
         .collect();
+    let mut uteis: Vec<&Trecho> = uteis_donos.iter().collect();
     let tamanho_de = |t: &Trecho| {
         if t.tamanho > 0.0 {
             t.tamanho
@@ -382,12 +404,31 @@ pub fn linhas_de_trechos(trechos: &[Trecho]) -> Vec<LinhaTexto> {
                     par[0].texto.trim().chars().count() <= 1
                         && par[1].texto.trim().chars().count() <= 1
                 })
-                // Avanço entre origens, não vão de tinta:
-                // letra estreita ("l", "i") tem vão grande
-                // sem ser fim de palavra.
-                .map(|par| par[1].area.x - par[0].area.x)
+                // Vão de tinta entre letras: avanço entre
+                // origens engana com letra larga ("m" de
+                // "mova" virava "m ova").
+                .map(|par| par[1].area.x - par[0].area.direita())
                 .filter(|vao| *vao > 0.0)
                 .collect();
+            // Google Docs (Skia) guarda um glifo por objeto e
+            // o espaço grudado no glifo final da palavra
+            // ("A ", "s ", ", "), seguido de objeto vazio.
+            // Quando só a minoria das letras soltas traz
+            // espaço, ele é a fronteira da palavra de
+            // verdade; quando quase toda letra traz, é só
+            // avanço do motor e quem decide é o vão.
+            let letras_soltas_total = segmento
+                .iter()
+                .filter(|t| t.texto.trim().chars().count() <= 1)
+                .count();
+            let com_espaco = segmento
+                .iter()
+                .filter(|t| {
+                    t.texto.trim().chars().count() <= 1 && t.texto.ends_with(char::is_whitespace)
+                })
+                .count();
+            let espaco_confiavel =
+                letras_soltas_total >= 4 && com_espaco > 0 && com_espaco * 2 < letras_soltas_total;
             let vao_tipico = if vaos_letra.is_empty() {
                 0.0
             } else {
@@ -411,7 +452,6 @@ pub fn linhas_de_trechos(trechos: &[Trecho]) -> Vec<LinhaTexto> {
                     let corpo = tamanho_de(anterior).max(tamanho_de(trecho));
                     let letras_soltas = anterior.texto.trim().chars().count() <= 1
                         && trecho.texto.trim().chars().count() <= 1;
-                    let avanco = trecho.area.x - anterior.area.x;
                     // Linha de palavras (trecho com mais de uma
                     // letra é a maioria): a fronteira entre
                     // trechos já é o espaço — o vão de tinta
@@ -427,8 +467,13 @@ pub fn linhas_de_trechos(trechos: &[Trecho]) -> Vec<LinhaTexto> {
                         .trim_start()
                         .starts_with([',', '.', ';', ':', '!', '?', '%', ')', ']', '}'])
                         || anterior.texto.trim_end().ends_with(['(', '[', '{']);
-                    let separa = if letras_soltas {
-                        avanco > corpo * 0.7 && avanco > vao_tipico * 1.45 + 0.5
+                    let separa = if espaco_confiavel
+                        && anterior.texto.ends_with(char::is_whitespace)
+                        && !gruda
+                    {
+                        true
+                    } else if letras_soltas {
+                        vao > corpo * 0.2 && vao > vao_tipico * 2.0 + 0.5
                     } else if palavras {
                         vao > -corpo * 0.5 && !gruda
                     } else {
@@ -438,7 +483,21 @@ pub fn linhas_de_trechos(trechos: &[Trecho]) -> Vec<LinhaTexto> {
                         && !texto.ends_with(char::is_whitespace)
                         && !trecho.texto.starts_with(char::is_whitespace)
                     {
-                        texto.push(' ');
+                        // Vão largo de verdade ("(     )")
+                        // guarda os espaços contados, pra
+                        // caixinha medir o interior certo.
+                        let espacos = if espaco_confiavel {
+                            anterior
+                                .texto
+                                .chars()
+                                .rev()
+                                .take_while(|c| c.is_whitespace())
+                                .count()
+                                .max(1)
+                        } else {
+                            1
+                        };
+                        texto.push_str(&" ".repeat(espacos));
                     }
                 }
                 let pedaco = trecho.texto.replace(['\n', '\r'], " ");
@@ -488,13 +547,40 @@ pub fn linhas_de_trechos(trechos: &[Trecho]) -> Vec<LinhaTexto> {
 /// `DejaVuSansCondensed`).
 pub fn aplicar_fonte_real(blocos: &mut [Bloco], trechos: &[Trecho]) {
     for bloco in blocos.iter_mut() {
-        let dominante = trechos
+        // Dominante por maioria de área do estilo, não por
+        // um glifo: glifo por objeto tem área igual pra
+        // regular e negrito, e o desempate pegava o negrito
+        // — bloco inteiro abria em negrito.
+        let mut por_estilo: Vec<((bool, bool, String), f64)> = Vec::new();
+        for t in trechos
             .iter()
             .filter(|t| t.pagina == bloco.pagina && !t.texto.trim().is_empty())
-            .map(|t| (t.area.sobreposicao(&bloco.area), t))
-            .filter(|(sobreposicao, _)| *sobreposicao > 0.0)
-            .max_by(|a, b| a.0.total_cmp(&b.0))
-            .map(|(_, t)| t);
+        {
+            let sobreposicao = t.area.sobreposicao(&bloco.area);
+            if sobreposicao <= 0.0 {
+                continue;
+            }
+            let formato_t = t.formato();
+            let chave = (formato_t.negrito, formato_t.italico, t.fonte.nome.clone());
+            if let Some((_, total)) = por_estilo.iter_mut().find(|(c, _)| *c == chave) {
+                *total += sobreposicao;
+            } else {
+                por_estilo.push((chave, sobreposicao));
+            }
+        }
+        let estilo_dominante = por_estilo
+            .into_iter()
+            .max_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|(chave, _)| chave);
+        let dominante = estilo_dominante.as_ref().and_then(|chave| {
+            trechos.iter().find(|t| {
+                let formato_t = t.formato();
+                t.pagina == bloco.pagina
+                    && !t.texto.trim().is_empty()
+                    && t.area.sobreposicao(&bloco.area) > 0.0
+                    && (formato_t.negrito, formato_t.italico, t.fonte.nome.clone()) == *chave
+            })
+        });
         let Some(trecho) = dominante else { continue };
         let formato = trecho.formato();
         // Nome humano, como a herança já punha: o cru
@@ -508,5 +594,106 @@ pub fn aplicar_fonte_real(blocos: &mut [Bloco], trechos: &[Trecho]) {
         bloco.formato.italico = formato.italico;
         bloco.formato.nome_fonte = None;
         bloco.formato_original = bloco.formato.clone();
+        // Negrito/itálico no meio do bloco: cada glifo do
+        // PDFium traz a fonte dele; percorre em ordem de
+        // leitura com cursor no texto (letra solta não casa
+        // com ocorrência anterior) e marca o que difere do
+        // estilo base. Sem isso, editar achatava o negrito
+        // inline (lista e parágrafo do Google Docs).
+        let do_bloco: Vec<&Trecho> = trechos
+            .iter()
+            .filter(|t| {
+                t.pagina == bloco.pagina
+                    && !t.texto.trim().is_empty()
+                    && t.area.x >= bloco.area.x - 4.0
+                    && t.area.x <= bloco.area.direita() + 2.0
+                    && t.area.y + t.area.altura / 2.0 >= bloco.area.y - 2.0
+                    && t.area.y + t.area.altura / 2.0 <= bloco.area.baixo() + 2.0
+            })
+            .collect();
+        // Ordem do fluxo = ordem de leitura; ordenar por y
+        // embaralhava glifos da mesma linha (y da tinta varia).
+        let mut estilo: Vec<crate::modelo::TrechoEstilo> = Vec::new();
+        let mut cursor = 0usize;
+        for t in do_bloco {
+            let mostrado = t.texto.trim();
+            let Some(pos) = bloco.texto[cursor..]
+                .find(mostrado)
+                .filter(|pos| *pos <= 60)
+            else {
+                continue;
+            };
+            let inicio_byte = cursor + pos;
+            cursor = inicio_byte + mostrado.len();
+            let formato_t = t.formato();
+            if formato_t.negrito == bloco.formato.negrito
+                && formato_t.italico == bloco.formato.italico
+            {
+                continue;
+            }
+            let inicio = bloco.texto[..inicio_byte].chars().count();
+            let fim = inicio + mostrado.chars().count();
+            if let Some(ultimo) = estilo.last_mut()
+                && ultimo.fim == inicio
+                && ultimo.negrito == formato_t.negrito
+                && ultimo.italico == formato_t.italico
+            {
+                ultimo.fim = fim;
+            } else {
+                estilo.push(crate::modelo::TrechoEstilo {
+                    inicio,
+                    fim,
+                    negrito: formato_t.negrito,
+                    italico: formato_t.italico,
+                });
+            }
+        }
+        if !estilo.is_empty() {
+            bloco.trechos = estilo.clone();
+            bloco.trechos_originais = estilo;
+        }
+    }
+}
+
+/// Centra a caixinha no vão real entre parênteses/colchetes
+/// quando eles são trechos próprios (Google Docs guarda um
+/// glifo por objeto): estimar pela largura da linha com outra
+/// fonte deslocava o X pra cima do "(" em linha curta.
+pub fn ajustar_caixinhas(caixinhas: &mut [Caixinha], trechos: &[Trecho]) {
+    for caixinha in caixinhas.iter_mut() {
+        let centro_y = caixinha.area.y + caixinha.area.altura / 2.0;
+        let abre = trechos.iter().find(|t| {
+            t.pagina == caixinha.pagina
+                && matches!(t.texto.trim(), "(" | "[")
+                && (t.area.y + t.area.altura / 2.0 - centro_y).abs() <= caixinha.area.altura
+                && t.area.direita() >= caixinha.area.x - 24.0
+                && t.area.x <= caixinha.area.direita() + 8.0
+        });
+        let Some(abre) = abre else { continue };
+        let fecha_texto = if abre.texto.trim() == "(" { ")" } else { "]" };
+        let fecha = trechos
+            .iter()
+            .filter(|t| {
+                t.pagina == caixinha.pagina
+                    && t.texto.trim() == fecha_texto
+                    && (t.area.y + t.area.altura / 2.0 - centro_y).abs() <= caixinha.area.altura
+                    && t.area.x > abre.area.direita()
+                    && t.area.x - abre.area.direita() <= 48.0
+            })
+            .min_by(|a, b| a.area.x.total_cmp(&b.area.x));
+        let Some(fecha) = fecha else { continue };
+        let interior_x0 = abre.area.direita();
+        let interior_x1 = fecha.area.x;
+        if interior_x1 - interior_x0 < 2.0 {
+            continue;
+        }
+        let centro_x = (interior_x0 + interior_x1) / 2.0;
+        if abre.texto.trim() == "(" {
+            // Vão livre real entre os parênteses (+ respiro
+            // dos glifos): o X não encosta neles.
+            caixinha.largura_vao = (interior_x1 - interior_x0) + abre.area.altura * 0.08;
+        }
+        caixinha.area.x = centro_x - caixinha.area.largura / 2.0;
+        caixinha.area.y = abre.area.y + abre.area.altura / 2.0 - caixinha.area.altura / 2.0;
     }
 }

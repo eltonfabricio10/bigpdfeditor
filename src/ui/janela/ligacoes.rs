@@ -40,10 +40,14 @@ pub(in super::super) fn ligar(app: &Compartilhado, widgets: &Tela, botoes: Botoe
     // em `atualizar`, via `widgets.acoes_menu`.
     {
         let grupo = gtk4::gio::SimpleActionGroup::new();
-        let acoes: [(&str, AcaoJanela); 29] = [
+        let acoes: [(&str, AcaoJanela); 31] = [
             ("abrir", escolher_abrir),
             ("configuracoes", abrir_configuracoes),
             ("sobre", mostrar_sobre),
+            ("atalhos", |app, widgets| mostrar_ajuda(app, widgets, true)),
+            ("como-usar", |app, widgets| {
+                mostrar_ajuda(app, widgets, false)
+            }),
             ("fechar", fechar_documento),
             // Sair fecha a janela: o aviso de edição não salva
             // do close-request vale igual.
@@ -736,6 +740,39 @@ pub(in super::super) fn ligar(app: &Compartilhado, widgets: &Tela, botoes: Botoe
                     _ => return gtk4::glib::Propagation::Proceed,
                 }
                 return gtk4::glib::Propagation::Stop;
+            }
+            // Caixinha selecionada: digitar põe número/texto
+            // dentro dos parênteses (troca o X); Backspace
+            // apaga o último caractere.
+            let selecao_atual = app.borrow().selecao;
+            if !digitando && let Selecao::Caixinha(i) = selecao_atual {
+                let caractere = tecla.name().and_then(|nome| {
+                    let nome = nome.strip_prefix("KP_").unwrap_or(&nome);
+                    let mut chars = nome.chars();
+                    match (chars.next(), chars.next()) {
+                        (Some(c), None) if c.is_alphanumeric() => Some(c),
+                        _ => None,
+                    }
+                });
+                if caractere.is_some() || tecla == gtk4::gdk::Key::BackSpace {
+                    let mut a = app.borrow_mut();
+                    if a.pode_preencher() && a.estado.caixinhas.get(i).is_some() {
+                        a.registrar();
+                        let caixa = &mut a.estado.caixinhas[i];
+                        if let Some(c) = caractere {
+                            if caixa.texto.chars().count() < 4 {
+                                caixa.texto.push(c);
+                            }
+                            caixa.marcada = false;
+                        } else {
+                            caixa.texto.pop();
+                        }
+                        a.retrato_pendente = false;
+                    }
+                    drop(a);
+                    atualizar(&app, &widgets2);
+                    return gtk4::glib::Propagation::Stop;
+                }
             }
             if tecla == gtk4::gdk::Key::space && !digitando {
                 app.borrow_mut().espaco = true;

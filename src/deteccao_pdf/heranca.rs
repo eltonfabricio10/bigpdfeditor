@@ -104,10 +104,13 @@ pub(super) fn herdar_no_doc(
             bloco.formato_original = bloco.formato.clone();
         }
         // Trechos com estilo próprio (negrito/itálico no meio):
-        // abrir pra editar não achata. Cada grupo de texto do
-        // bloco com estilo diferente do base vira um trecho,
-        // localizado pelo texto mostrado (WinAnsi) no bloco.
-        let mut trechos = Vec::new();
+        // abrir pra editar não achata. Percorre os grupos do
+        // bloco em ordem de leitura avançando um cursor no
+        // texto — glifo por objeto (Skia) decodifica pelo
+        // ToUnicode da fonte, e o cursor impede a letra
+        // solta de casar com ocorrência anterior igual.
+        let mut trechos: Vec<crate::modelo::TrechoEstilo> = Vec::new();
+        let mut cursor = 0usize;
         for grupo in grupos.iter().filter(|g| {
             g.tipo == Tipo::Texto
                 && g.area
@@ -116,7 +119,7 @@ pub(super) fn herdar_no_doc(
                         centro_y >= bloco.area.y - 2.0
                             && centro_y <= bloco.area.baixo() + 2.0
                             && a.x >= bloco.area.x - 4.0
-                            && a.direita() <= bloco.area.direita() + 8.0
+                            && a.x <= bloco.area.direita() + 2.0
                     })
                     .unwrap_or(false)
         }) {
@@ -126,49 +129,66 @@ pub(super) fn herdar_no_doc(
             let Some(original) = crate::fonte::analisar_original(doc, &recursos, nome) else {
                 continue;
             };
+            let mostrado = texto_mostrado_fonte(grupo, &original);
+            let mostrado = mostrado.trim();
+            if mostrado.is_empty() {
+                continue;
+            }
+            let Some(pos) = bloco.texto[cursor..]
+                .find(mostrado)
+                .filter(|pos| *pos <= 60)
+            else {
+                continue;
+            };
+            let inicio_byte = cursor + pos;
+            cursor = inicio_byte + mostrado.len();
             if original.negrito == bloco.formato.negrito
                 && original.italico == bloco.formato.italico
             {
                 continue;
             }
-            let mostrado = texto_mostrado(grupo);
-            let mostrado = mostrado.trim();
-            if mostrado.is_empty() {
-                continue;
-            }
-            if let Some(pos) = bloco.texto.find(mostrado) {
-                let inicio = bloco.texto[..pos].chars().count();
+            let inicio = bloco.texto[..inicio_byte].chars().count();
+            let fim = inicio + mostrado.chars().count();
+            // Glifos vizinhos do mesmo estilo viram um trecho só.
+            if let Some(ultimo) = trechos.last_mut()
+                && ultimo.fim == inicio
+                && ultimo.negrito == original.negrito
+                && ultimo.italico == original.italico
+            {
+                ultimo.fim = fim;
+            } else {
                 trechos.push(crate::modelo::TrechoEstilo {
                     inicio,
-                    fim: inicio + mostrado.chars().count(),
+                    fim,
                     negrito: original.negrito,
                     italico: original.italico,
                 });
             }
         }
-        trechos.sort_by_key(|t| t.inicio);
-        trechos.dedup();
         bloco.trechos = trechos.clone();
         bloco.trechos_originais = trechos;
     }
 }
 
-/// Texto mostrado por um grupo (Tj/TJ), decodificado WinAnsi —
-/// o bastante pra localizar o trecho no texto do bloco.
-pub(super) fn texto_mostrado(grupo: &conteudo::Grupo) -> String {
-    let mut texto = String::new();
+/// Texto mostrado decodificado pela fonte do grupo
+/// (ToUnicode/Differences); sem mapa, cai no WinAnsi.
+pub(super) fn texto_mostrado_fonte(
+    grupo: &conteudo::Grupo,
+    fonte: &crate::fonte::FonteOriginal,
+) -> String {
+    let mut bytes = Vec::new();
     for op in &grupo.ops {
         match op.operator.as_str() {
             "Tj" | "'" | "\"" => {
-                if let Some(Object::String(bytes, _)) = op.operands.last() {
-                    texto.push_str(&decodificar_winansi(bytes));
+                if let Some(Object::String(b, _)) = op.operands.last() {
+                    bytes.extend_from_slice(b);
                 }
             }
             "TJ" => {
                 if let Some(Object::Array(partes)) = op.operands.first() {
                     for parte in partes {
-                        if let Object::String(bytes, _) = parte {
-                            texto.push_str(&decodificar_winansi(bytes));
+                        if let Object::String(b, _) = parte {
+                            bytes.extend_from_slice(b);
                         }
                     }
                 }
@@ -176,7 +196,9 @@ pub(super) fn texto_mostrado(grupo: &conteudo::Grupo) -> String {
             _ => {}
         }
     }
-    texto
+    fonte
+        .decodificar(&bytes)
+        .unwrap_or_else(|| decodificar_winansi(&bytes))
 }
 
 pub(super) fn decodificar_winansi(bytes: &[u8]) -> String {

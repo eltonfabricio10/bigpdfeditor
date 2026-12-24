@@ -294,6 +294,27 @@ fn alvo_clique(
     }
 }
 
+/// Moldura decorativa transparente (cobertura opaca baixa)
+/// sobre texto/campo/caixinha não rouba o clique do que está
+/// dentro dela — clicar na borda dela ainda seleciona a
+/// imagem. Foto opaca sobre texto continua mandando.
+fn moldura_transparente(
+    cobertura_opaca: f64,
+    area: Retangulo,
+    x: f64,
+    y: f64,
+    tem_alvo_embaixo: bool,
+) -> bool {
+    if cobertura_opaca >= 0.35 || !tem_alvo_embaixo {
+        return false;
+    }
+    let borda = 8.0;
+    x > area.x + borda
+        && x < area.direita() - borda
+        && y > area.y + borda
+        && y < area.baixo() - borda
+}
+
 /// Converte a linha pega pelo retângulo de seleção em
 /// forma-elemento (ou devolve a já convertida). Só selecionar não registra
 /// nem marca alterado: mexer/apagar/cor é que conta.
@@ -624,20 +645,26 @@ pub(super) fn selecionar_alvo(
             c.pagina == pagina && campo_contem(c, deslocamento_em(&a, pagina, c.area.y), x, y)
         })
         .map(|(i, _)| i);
+    let paragrafo = bloco_no_ponto(&a, pagina, x, y);
     let original = a
         .imagens_originais
         .iter()
         .enumerate()
         .rev()
         .find(|(_, o)| {
+            let area = o.area.deslocado(0.0, deslocamento_em(&a, pagina, o.area.y));
             o.pagina == pagina
                 && !original_ja_mexida(&a, o)
-                && o.area
-                    .deslocado(0.0, deslocamento_em(&a, pagina, o.area.y))
-                    .contem(x, y)
+                && area.contem(x, y)
+                && !moldura_transparente(
+                    o.cobertura_opaca,
+                    area,
+                    x,
+                    y,
+                    paragrafo.is_some() || campo.is_some() || caixinha.is_some(),
+                )
         })
         .map(|(i, _)| i);
-    let paragrafo = bloco_no_ponto(&a, pagina, x, y);
     // Linha já mexida não rouba campo/texto por cima dela.
     let forma = forma_no_ponto(&a, pagina, x, y).filter(|&i| {
         a.estado
@@ -824,21 +851,28 @@ pub(super) fn clicar_folha(
                 && campo_contem(campo, deslocamento_em(&a, pagina, campo.area.y), x, y)
         })
         .map(|(i, _)| i);
+    let paragrafo = bloco_no_ponto(&a, pagina, x, y);
     let imagem_original = a
         .imagens_originais
         .iter()
         .enumerate()
         .rev()
         .find(|(_, original)| {
+            let area = original
+                .area
+                .deslocado(0.0, deslocamento_em(&a, pagina, original.area.y));
             original.pagina == pagina
                 && !original_ja_mexida(&a, original)
-                && original
-                    .area
-                    .deslocado(0.0, deslocamento_em(&a, pagina, original.area.y))
-                    .contem(x, y)
+                && area.contem(x, y)
+                && !moldura_transparente(
+                    original.cobertura_opaca,
+                    area,
+                    x,
+                    y,
+                    paragrafo.is_some() || campo.is_some() || caixinha.is_some(),
+                )
         })
         .map(|(i, _)| i);
-    let paragrafo = bloco_no_ponto(&a, pagina, x, y);
 
     // Linha já mexida não rouba caixinha/campo/texto.
     let forma = forma_no_ponto(&a, pagina, x, y).filter(|&i| {
@@ -873,14 +907,26 @@ pub(super) fn clicar_folha(
             atualizar(app, widgets);
         }
         AlvoClique::Caixinha(i) => {
-            // Caixinha: X num clique.
+            // Caixinha: X num clique e fica selecionada —
+            // digitar número troca o X pelo número (atividade
+            // de ordenar pede 1 a 6 dentro dos parênteses).
             if !pode_preencher {
                 sem_permissao!();
             }
-            a.registrar();
-            a.estado.caixinhas[i].marcada = !a.estado.caixinhas[i].marcada;
-            a.selecao = Selecao::Nenhuma;
+            if a.estado.caixinhas[i].texto.is_empty() {
+                a.registrar();
+                a.estado.caixinhas[i].marcada = !a.estado.caixinhas[i].marcada;
+                // Marcar "()" apertado confirma o padrão:
+                // fica aprendido pros próximos arquivos.
+                if a.estado.caixinhas[i].marcada && a.estado.caixinhas[i].largura_vao > 0.0 {
+                    let mut padroes = bigpdfeditor::memoria_padroes::MemoriaPadroes::carregar();
+                    padroes.registrar(bigpdfeditor::memoria_padroes::Padrao::CaixinhaApertada);
+                }
+            }
+            a.selecao = Selecao::Caixinha(i);
             drop(a);
+            // Foco na folha pra digitar o número em seguida.
+            widgets.area.grab_focus();
             atualizar(app, widgets);
         }
         AlvoClique::Campo(i) => {

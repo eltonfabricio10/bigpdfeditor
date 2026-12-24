@@ -86,6 +86,8 @@ const ICONES: &[(&str, &str)] = &[
     icone!("arrow-narrow-right"),
     icone!("triangle"),
     icone!("cursor-text"),
+    icone!("keyboard"),
+    icone!("book-2"),
 ];
 
 thread_local! {

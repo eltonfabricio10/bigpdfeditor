@@ -16,6 +16,7 @@
 //! (texto à direita na mesma linha) e frase comum não viram
 //! campo. Onde não detectar, o usuário clica na folha e cria.
 
+use crate::memoria_padroes::{MemoriaPadroes, Padrao};
 use crate::modelo::{Bloco, Caixinha, Campo, Formatacao, LinhaTexto, Retangulo};
 
 const MARGEM_DIREITA: f64 = 36.0;
@@ -416,7 +417,7 @@ fn area_caixinha_texto(
     antes: &str,
     prefixo: &str,
     vao: (usize, usize),
-) -> Retangulo {
+) -> (Retangulo, f64) {
     let formato = Formatacao {
         tamanho: linha.tamanho,
         ..Formatacao::default()
@@ -459,11 +460,22 @@ fn area_caixinha_texto(
     // Centrado na altura da letra, não na caixa da linha:
     // centrar na caixa jogava o X pro canto inferior do vão
     // (foto do Elton).
-    Retangulo::new(
-        (x0 + x1) / 2.0 - largura / 2.0,
-        linha.area.y + linha.tamanho * 0.5 - altura / 2.0,
-        largura,
-        altura,
+    // Só parênteses limitam o X: colchete/marcador mantêm o
+    // X grande de caneta. O vão livre inclui o respiro dos
+    // glifos, não só o espaço entre eles.
+    let largura_vao = if prefixo.starts_with('(') {
+        (x1 - x0) + linha.tamanho * 0.18
+    } else {
+        0.0
+    };
+    (
+        Retangulo::new(
+            (x0 + x1) / 2.0 - largura / 2.0,
+            linha.area.y + linha.tamanho * 0.5 - altura / 2.0,
+            largura,
+            altura,
+        ),
+        largura_vao,
     )
 }
 
@@ -471,7 +483,7 @@ fn area_caixinha_texto(
 /// "( ) Sim ( ) Não", "Aceita? ( ) Sim", "Sim ( )". Antes só
 /// a do começo da linha era detectada e as outras não
 /// marcavam. Devolve (rótulo, marcada, área do vão).
-fn caixinhas_na_linha(linha: &LinhaTexto) -> Vec<(String, bool, Retangulo)> {
+fn caixinhas_na_linha(linha: &LinhaTexto, colada_ok: bool) -> Vec<(String, bool, Retangulo, f64)> {
     let texto = linha.texto.trim();
     // Deslocamento do trim inicial dentro da área da linha é
     // desprezível (espaços); a calibração pela largura total
@@ -484,13 +496,16 @@ fn caixinhas_na_linha(linha: &LinhaTexto) -> Vec<(String, bool, Retangulo)> {
         let mut c = resto.chars();
         let Some(ch) = c.next() else { break };
         let antes_ok = i == 0 || bytes[i - 1] == b' ';
+        // Padrão aprendido: "()" colado na palavra também é
+        // caixinha ("Sim()Não"); sem aprender, não inventa.
+        let colada = colada_ok && (ch == '(' || ch == '[');
         if antes_ok && ['☐', '□', '▢', '○', '☑', '☒', '☓'].contains(&ch) {
             let marcada = ['☑', '☒', '☓'].contains(&ch);
             achadas.push((i, i + ch.len_utf8(), marcada, (0, 1)));
             i += ch.len_utf8();
             continue;
         }
-        if antes_ok && (ch == '(' || ch == '[') {
+        if (antes_ok || colada) && (ch == '(' || ch == '[') {
             let fecha = if ch == '(' { ')' } else { ']' };
             let dentro = &resto[ch.len_utf8()..];
             let espacos = dentro.len() - dentro.trim_start_matches(' ').len();
@@ -522,6 +537,8 @@ fn caixinhas_na_linha(linha: &LinhaTexto) -> Vec<(String, bool, Retangulo)> {
                 let anterior = if n == 0 { 0 } else { achadas[n - 1].1 };
                 texto[anterior..inicio].trim().to_string()
             };
+            let (area, largura_vao) =
+                area_caixinha_texto(linha, &texto[..inicio], &texto[inicio..fim], vao);
             (
                 if rotulo.is_empty() {
                     "Opção".to_string()
@@ -529,7 +546,8 @@ fn caixinhas_na_linha(linha: &LinhaTexto) -> Vec<(String, bool, Retangulo)> {
                     rotulo
                 },
                 marcada,
-                area_caixinha_texto(linha, &texto[..inicio], &texto[inicio..fim], vao),
+                area,
+                largura_vao,
             )
         })
         .collect()
@@ -672,6 +690,23 @@ pub fn campos_e_caixinhas(
     largura_pagina: f64,
     formato_padrao: Formatacao,
 ) -> (Vec<Campo>, Vec<Caixinha>) {
+    campos_e_caixinhas_com_padroes(
+        pagina,
+        linhas,
+        largura_pagina,
+        formato_padrao,
+        &MemoriaPadroes::default(),
+    )
+}
+
+/// Igual, reaproveitando padrões aprendidos de outros arquivos.
+pub fn campos_e_caixinhas_com_padroes(
+    pagina: usize,
+    linhas: &[LinhaTexto],
+    largura_pagina: f64,
+    formato_padrao: Formatacao,
+    padroes: &MemoriaPadroes,
+) -> (Vec<Campo>, Vec<Caixinha>) {
     let colunas = detectar_colunas(linhas, largura_pagina);
     let mut campos = Vec::new();
     let mut caixinhas = Vec::new();
@@ -680,14 +715,16 @@ pub fn campos_e_caixinhas(
         if texto.is_empty() {
             continue;
         }
-        let da_linha = caixinhas_na_linha(linha);
+        let da_linha = caixinhas_na_linha(linha, padroes.conhece(Padrao::CaixinhaApertada));
         if !da_linha.is_empty() {
-            for (rotulo, marcada, area) in da_linha {
+            for (rotulo, marcada, area, largura_vao) in da_linha {
                 caixinhas.push(Caixinha {
                     pagina,
                     rotulo,
                     area,
                     marcada,
+                    texto: String::new(),
+                    largura_vao,
                 });
             }
             continue;
@@ -801,6 +838,15 @@ fn eh_item_marcador(texto: &str) -> bool {
 /// colunas, cada lado agrupa sozinho e os blocos saem em ordem
 /// de leitura (esquerda inteira, depois direita).
 pub fn blocos(pagina: usize, linhas: &[LinhaTexto]) -> Vec<Bloco> {
+    blocos_com_padroes(pagina, linhas, &MemoriaPadroes::default())
+}
+
+/// Igual, reaproveitando padrões aprendidos de outros arquivos.
+pub fn blocos_com_padroes(
+    pagina: usize,
+    linhas: &[LinhaTexto],
+    padroes: &MemoriaPadroes,
+) -> Vec<Bloco> {
     // Sem largura da página aqui: estima pela direita do conteúdo.
     let largura_estimada = linhas
         .iter()
@@ -825,8 +871,10 @@ pub fn blocos(pagina: usize, linhas: &[LinhaTexto]) -> Vec<Bloco> {
 
     let total_colunas = colunas.as_ref().map(|c| c.inicios.len()).unwrap_or(1);
     let mut resultado: Vec<Bloco> = Vec::new();
-    // (x da 1ª linha, menor x, maior direita, nº linhas)
-    let mut metas: Vec<(f64, f64, f64, usize)> = Vec::new();
+    // (x da 1ª linha, menor x, maior direita, nº linhas,
+    // margens (x, direita) de cada linha pro justificado)
+    type MetaBloco = (f64, f64, f64, usize, Vec<(f64, f64)>);
+    let mut metas: Vec<MetaBloco> = Vec::new();
     // Um lado por coluna; o último lado é o dos abrangentes.
     for indice in 0..=total_colunas {
         let mut do_lado: Vec<&LinhaTexto> = uteis
@@ -927,8 +975,17 @@ pub fn blocos(pagina: usize, linhas: &[LinhaTexto]) -> Vec<Bloco> {
                 let novo_item = {
                     let t = linha.texto.trim_start();
                     let digitos: String = t.chars().take_while(|c| c.is_ascii_digit()).collect();
-                    (!digitos.is_empty() && t[digitos.len()..].starts_with(['.', ')']))
-                        || t.starts_with(['•', '-', '–'])
+                    let numerado =
+                        !digitos.is_empty() && t[digitos.len()..].starts_with(['.', ')']) && {
+                            // "1. item" sempre; "1.item" só com o
+                            // padrão de lista já aprendido, pra
+                            // "1.5 kg" não virar item.
+                            let depois = &t[digitos.len() + 1..];
+                            depois.starts_with([' ', '\t'])
+                                || (padroes.conhece(Padrao::ListaNumerada)
+                                    && depois.chars().next().is_some_and(|c| c.is_alphabetic()))
+                        };
+                    numerado || t.starts_with(['•', '-', '–'])
                 };
                 let b = &mut resultado[indice];
                 if anterior_curta || novo_item {
@@ -950,6 +1007,7 @@ pub fn blocos(pagina: usize, linhas: &[LinhaTexto]) -> Vec<Bloco> {
                     meta.1 = meta.1.min(linha.area.x);
                     meta.2 = meta.2.max(linha.area.direita());
                     meta.3 += 1;
+                    meta.4.push((linha.area.x, linha.area.direita()));
                 }
             } else {
                 let formato = Formatacao {
@@ -972,7 +1030,13 @@ pub fn blocos(pagina: usize, linhas: &[LinhaTexto]) -> Vec<Bloco> {
                     deslocamento: (0.0, 0.0),
                     largura_extra: 0.0,
                 });
-                metas.push((linha.area.x, linha.area.x, linha.area.direita(), 1));
+                metas.push((
+                    linha.area.x,
+                    linha.area.x,
+                    linha.area.direita(),
+                    1,
+                    vec![(linha.area.x, linha.area.direita())],
+                ));
                 aberto = Some((resultado.len() - 1, 1));
             }
             ultima_linha = Some(linha);
@@ -987,8 +1051,21 @@ pub fn blocos(pagina: usize, linhas: &[LinhaTexto]) -> Vec<Bloco> {
         // Item de lista: o recuo dele é a posição, não
         // alinhamento — heurística de centro/direita deslocava
         // o item ao abrir pra editar.
+        // Justificado: linhas (menos a última) encostam na
+        // mesma margem direita e esquerda — abrir pra editar
+        // mantinha esquerda e o parágrafo desjustificava.
+        let justificado = meta.4.len() >= 3 && {
+            let corpo = &meta.4[..meta.4.len() - 1];
+            let direita = corpo.iter().map(|l| l.1).fold(f64::MIN, f64::max);
+            let esquerda = corpo.iter().skip(1).map(|l| l.0).fold(f64::MAX, f64::min);
+            direita - meta.1 > 200.0
+                && corpo.iter().all(|l| direita - l.1 <= 2.5)
+                && corpo.iter().skip(1).all(|l| l.0 - esquerda <= 2.5)
+        };
         let centro = (meta.1 + meta.2) / 2.0;
-        if eh_item_marcador(&bloco.texto_original) {
+        if justificado && !eh_item_marcador(&bloco.texto_original) {
+            bloco.formato.alinhamento = crate::modelo::Alinhamento::Justificado;
+        } else if eh_item_marcador(&bloco.texto_original) {
             bloco.formato.alinhamento = crate::modelo::Alinhamento::Esquerda;
         } else if meta.1 > largura_estimada * 0.45 {
             bloco.formato.alinhamento = crate::modelo::Alinhamento::Direita;
@@ -1033,4 +1110,31 @@ pub fn blocos(pagina: usize, linhas: &[LinhaTexto]) -> Vec<Bloco> {
     }
     ordenar_por_coluna(&mut resultado, colunas.as_ref(), |b| b.area);
     resultado
+}
+
+/// Padrões que esta página confirma por repetição: três ou
+/// mais "()" apertados, ou três ou mais itens numerados com
+/// espaço. Só o tipo do padrão sai daqui — nenhum texto.
+pub fn padroes_confirmados(linhas: &[LinhaTexto]) -> Vec<Padrao> {
+    let mut apertadas = 0usize;
+    let mut numerados = 0usize;
+    for linha in linhas {
+        let texto = linha.texto.trim();
+        apertadas += texto.matches("()").count() + texto.matches("[]").count();
+        let digitos: String = texto.chars().take_while(|c| c.is_ascii_digit()).collect();
+        if !digitos.is_empty()
+            && texto[digitos.len()..].starts_with(['.', ')'])
+            && texto[digitos.len() + 1..].starts_with([' ', '\t'])
+        {
+            numerados += 1;
+        }
+    }
+    let mut confirmados = Vec::new();
+    if apertadas >= 3 {
+        confirmados.push(Padrao::CaixinhaApertada);
+    }
+    if numerados >= 3 {
+        confirmados.push(Padrao::ListaNumerada);
+    }
+    confirmados
 }

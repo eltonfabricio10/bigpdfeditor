@@ -264,6 +264,7 @@ fn imagem_original_girada_pelo_objeto_sem_raster() {
                 area: Retangulo::new(100.0, 100.0, 100.0, 50.0),
                 recurso: "Im1".into(),
                 ocorrencia: 0,
+                cobertura_opaca: 1.0,
             }),
             cobrir_original: None,
             cobrir_pagina: None,
@@ -909,6 +910,8 @@ fn caixinha_parenteses_x_no_vao() {
         rotulo: "Sim".to_string(),
         area: Retangulo::new(60.0, 100.0, 6.0, 6.0),
         marcada: true,
+        texto: String::new(),
+        largura_vao: 0.0,
     });
     let copia = pasta.join("copia.pdf");
     pdf_copia::salvar_copia(&original, &copia, &estado).unwrap();

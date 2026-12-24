@@ -920,9 +920,13 @@ fn grupos_menu(
             ],
         ),
         (
-            textos.menu_sobre.to_string(),
+            textos.menu_ajuda.to_string(),
             "help-circle",
-            vec![item_menu(textos.sobre, "info-circle", "sobre", None)],
+            vec![
+                item_menu(textos.atalhos, "keyboard", "atalhos", None),
+                item_menu(textos.como_usar, "book-2", "como-usar", None),
+                item_menu(textos.menu_sobre, "info-circle", "sobre", None),
+            ],
         ),
     ]
 }
@@ -940,12 +944,46 @@ fn grupos_menu(
 /// clássica só troca depois de ~300 ms parado no item.
 /// Varredura rápida por cima não pisca nada; sair do item
 /// ou entrar em outro cancela o que estava agendado.
-/// Clique continua imediato e cancela o pendente. Sobre
-/// nunca abre no hover, com ou sem respiro.
+/// Clique continua imediato e cancela o pendente.
 const HOVER_INTENCAO_MS: u64 = 300;
 
 thread_local! {
     static HOVER_PENDENTE: Cell<Option<gtk4::glib::SourceId>> = const { Cell::new(None) };
+    /// Quando o último popover de menu abriu e quando o
+    /// ponteiro se mexeu pela última vez num item de menu:
+    /// separa o `enter` sintético (popover nascendo embaixo
+    /// do ponteiro parado) da entrada de verdade (ponteiro
+    /// atravessando pro vizinho).
+    static ULTIMO_POPUP: Cell<Option<std::time::Instant>> = const { Cell::new(None) };
+    static ULTIMO_MOVIMENTO: Cell<Option<std::time::Instant>> = const { Cell::new(None) };
+}
+
+/// Popover de menu vai abrir: marca o instante pra o
+/// `enter` sintético do item que nascer embaixo do
+/// ponteiro parado não agendar abertura sozinha.
+fn registrar_popup_menu() {
+    ULTIMO_POPUP.with(|c| c.set(Some(std::time::Instant::now())));
+}
+
+/// Entrada de verdade no item (ponteiro atravessou), e não
+/// o item nascendo embaixo do ponteiro parado: sintético
+/// chega colado na abertura do popover, sem movimento
+/// nenhum depois dela. Atravessar pro vizinho com um
+/// submenu aberto não gera `motion` no botão vizinho — o
+/// popover aberto segura o ponteiro (grab) e só o `enter`
+/// chega, com o botão acendendo — então quem agenda a
+/// troca é o `enter`, com essa guarda.
+fn entrada_real() -> bool {
+    let popup = ULTIMO_POPUP.with(|c| c.get());
+    match popup {
+        None => true,
+        Some(quando) => {
+            quando.elapsed() >= std::time::Duration::from_millis(70)
+                || ULTIMO_MOVIMENTO
+                    .with(|c| c.get())
+                    .is_some_and(|movimento| movimento > quando)
+        }
+    }
 }
 
 fn cancelar_hover_pendente() {
@@ -968,39 +1006,53 @@ fn agendar_hover(acao: impl FnOnce() + 'static) {
     HOVER_PENDENTE.with(|pendente| pendente.set(Some(id)));
 }
 
-/// Hover de intenção de verdade: entrar no item não basta.
-/// Popover que abre embaixo do ponteiro parado dispara
-/// `enter` no item que nasceu ali (era o Tema abrindo
-/// sozinho ao clicar Exibir, sem o mouse estar nele) — só
-/// movimento real dentro do item agenda, e ao vencer o
-/// respiro o ponteiro ainda tem que estar dentro. Sair
-/// cancela: passar rápido e ir embora não abre atrasado.
+/// Hover de intenção de verdade. Popover que abre embaixo
+/// do ponteiro parado dispara `enter` no item que nasceu
+/// ali (era o Tema abrindo sozinho ao clicar Exibir, sem o
+/// mouse ter ido até ele): esse `enter` sintético não
+/// agenda nada — só movimento real dentro do item agenda
+/// nesse caso. Já atravessar pro item/grupo vizinho com um
+/// submenu aberto agenda no `enter` (o `motion` não chega
+/// no vizinho, o popover aberto segura o ponteiro), e ao
+/// vencer o respiro o ponteiro ainda tem que estar dentro.
+/// Sair cancela: passar rápido e ir embora não abre
+/// atrasado.
 fn ligar_hover_intencao(botao: &gtk4::Button, acao: impl Fn() + 'static) {
     let movimento = gtk4::EventControllerMotion::new();
     // (entrou, já agendou nesta entrada)
     let estado = Rc::new(Cell::new((false, false)));
     let acao = Rc::new(acao);
-    {
+    let agendar = {
         let estado = estado.clone();
-        movimento.connect_enter(move |_, _, _| estado.set((true, false)));
-    }
-    {
-        let estado = estado.clone();
-        let movimento2 = movimento.clone();
-        movimento.connect_motion(move |_, _, _| {
+        let acao = acao.clone();
+        move || {
             let (entrou, agendou) = estado.get();
             if entrou && !agendou {
                 estado.set((true, true));
-                let movimento3 = movimento2.clone();
+                let estado2 = estado.clone();
                 let acao = acao.clone();
                 agendar_hover(move || {
-                    if movimento3.contains_pointer() {
+                    if estado2.get().0 {
                         acao();
                     }
                 });
             }
+        }
+    };
+    {
+        let estado = estado.clone();
+        let agendar = agendar.clone();
+        movimento.connect_enter(move |_, _, _| {
+            estado.set((true, false));
+            if entrada_real() {
+                agendar();
+            }
         });
     }
+    movimento.connect_motion(move |_, _, _| {
+        ULTIMO_MOVIMENTO.with(|c| c.set(Some(std::time::Instant::now())));
+        agendar();
+    });
     movimento.connect_leave(move |_| {
         estado.set((false, false));
         cancelar_hover_pendente();
@@ -1066,6 +1118,7 @@ fn abrir_topo(widgets: &Tela, popover: &gtk4::Popover) {
     // Popover sem janela por trás (menu remontado) não abre:
     // popup assim é o realize fora de toplevel do segfault.
     if !popover.is_visible() && popover.parent().is_some_and(|p| p.native().is_some()) {
+        registrar_popup_menu();
         popover.popup();
     }
 }
@@ -1131,32 +1184,34 @@ fn abrir_submenu(
     // hambúrguer são submenu e contêm Zoom/Tema/Forma.
     fechar_subs(widgets, Some(&sub), Some(sub.upcast_ref::<gtk4::Widget>()));
     if !sub.is_visible() && botao.native().is_some() {
+        registrar_popup_menu();
         sub.popup();
     }
 }
 
-/// Sobre não tem submenu e só abre no clique (decisão do
-/// Elton): hover nele nunca abre a janela — com respiro de
-/// intenção ela abria sozinha na cara dele. Hover só fecha
-/// o submenu vizinho, igual a item comum.
-fn ligar_sobre(widgets: &Tela, botao: &gtk4::Button, classica: bool) {
-    let widgets2 = widgets.clone();
-    botao.connect_clicked(move |_| {
-        cancelar_hover_pendente();
-        fechar_subs(&widgets2, None, None);
-        fechar_topo(&widgets2, None);
-        fechar_hamburguer(&widgets2);
-        let _ = gtk4::prelude::WidgetExt::activate_action(&widgets2.janela, "win.sobre", None);
-    });
-    let widgets2 = widgets.clone();
-    // Só fecha vizinho, e só depois do respiro: passar
-    // por cima do Sobre não fecha nem abre nada.
-    ligar_hover_intencao(botao, move || {
-        fechar_subs(&widgets2, None, None);
-        if classica {
-            fechar_topo(&widgets2, None);
-        }
-    });
+/// Item aceso? Item com submenu (Inserir forma, Zoom,
+/// Tema) acende só se algum subitem acender — antes ele
+/// nascia sempre aceso, mesmo sem documento, com os
+/// vizinhos apagados (foto do Elton).
+fn item_habilitado(widgets: &Tela, item: &ItemMenuPrincipal) -> bool {
+    if !item.subitens.is_empty() {
+        return item
+            .subitens
+            .iter()
+            .any(|sub| item_habilitado(widgets, sub));
+    }
+    let nome = item
+        .acao
+        .split_once("::")
+        .map(|(n, _)| n)
+        .unwrap_or(item.acao);
+    widgets
+        .acoes_menu
+        .borrow()
+        .iter()
+        .find(|(n, _)| n == nome)
+        .map(|(_, acao)| acao.is_enabled())
+        .unwrap_or(true)
 }
 
 /// Popover com os itens de um grupo: ícone Tabler, nome,
@@ -1181,23 +1236,21 @@ fn popover_itens(
             Some((nome, alvo)) => (nome, Some(alvo)),
             None => (item.acao, None),
         };
-        let (habilitado, marcado) = widgets
+        let marcado = widgets
             .acoes_menu
             .borrow()
             .iter()
             .find(|(nome, _)| nome == nome_acao)
-            .map(|(_, acao)| {
-                let marcado = alvo
-                    .map(|alvo| {
-                        acao.state()
-                            .and_then(|estado| estado.get::<String>())
-                            .as_deref()
-                            == Some(alvo)
-                    })
-                    .unwrap_or(false);
-                (acao.is_enabled(), marcado)
+            .and_then(|(_, acao)| {
+                alvo.map(|alvo| {
+                    acao.state()
+                        .and_then(|estado| estado.get::<String>())
+                        .as_deref()
+                        == Some(alvo)
+                })
             })
-            .unwrap_or((true, false));
+            .unwrap_or(false);
+        let habilitado = item_habilitado(widgets, &item);
         let marca = gtk4::Label::new(Some(if marcado { "✓" } else { " " }));
         marca.set_width_chars(1);
         linha.append(&marca);
@@ -1320,18 +1373,14 @@ pub(in super::super) fn montar_menus(app: &Compartilhado, widgets: &Tela) {
         nome.set_xalign(0.0);
         nome.set_hexpand(true);
         linha.append(&nome);
-        let direto_sobre = itens.len() == 1 && itens[0].acao == "sobre";
-        if !direto_sobre {
-            linha.append(&icones::imagem("chevron-right", 14));
-        }
+        linha.append(&icones::imagem("chevron-right", 14));
         let botao = gtk4::Button::new();
         botao.set_child(Some(&linha));
         botao.add_css_class("flat");
-        if direto_sobre {
-            ligar_sobre(widgets, &botao, false);
-            caixa.append(&botao);
-            continue;
-        }
+        // Grupo sem nenhum item aceso (Inserir/Página sem
+        // documento) apaga junto, em vez de abrir submenu
+        // todo apagado.
+        botao.set_sensitive(itens.iter().any(|item| item_habilitado(widgets, item)));
         let itens = itens.clone();
         let celula_sub: Rc<RefCell<Option<gtk4::Popover>>> = Rc::new(RefCell::new(None));
         {
@@ -1358,7 +1407,10 @@ pub(in super::super) fn montar_menus(app: &Compartilhado, widgets: &Tela) {
     popover.set_child(Some(&caixa));
     // Sem controlador de hover no hambúrguer nem no popover
     // dele: aberto no clique, fica aberto até segundo
-    // clique, Esc ou clique fora.
+    // clique, Esc ou clique fora. Abrir marca o instante
+    // pro grupo que nascer embaixo do ponteiro parado não
+    // abrir o submenu sozinho.
+    popover.connect_show(|_| registrar_popup_menu());
     widgets.menu.set_popover(Some(&popover));
     // Barra clássica: um botão nomeado por grupo, botão
     // comum sem setinha (MenuButton desenha seta feia).
@@ -1371,16 +1423,9 @@ pub(in super::super) fn montar_menus(app: &Compartilhado, widgets: &Tela) {
         widgets.barra_classica.remove(&filho);
     }
     for (rotulo, _icone, itens) in grupos {
-        if itens.len() == 1 && itens[0].acao == "sobre" {
-            // Sobre direto, sem submenu nem setinha.
-            let botao = gtk4::Button::with_label(&rotulo);
-            botao.add_css_class("flat");
-            ligar_sobre(widgets, &botao, true);
-            widgets.barra_classica.append(&botao);
-            continue;
-        }
         let botao = gtk4::Button::with_label(&rotulo);
         botao.add_css_class("flat");
+        botao.set_sensitive(itens.iter().any(|item| item_habilitado(widgets, item)));
         let popover = popover_itens(app, widgets, itens);
         popover.set_parent(&botao);
         widgets
@@ -1465,6 +1510,50 @@ pub(in super::super) fn mostrar_sobre(app: &Compartilhado, widgets: &Tela) {
         .license_type(gtk4::License::Gpl20)
         .build();
     sobre.present();
+}
+
+/// Ajuda → Atalhos / Como usar: janela modal com o texto
+/// real do programa, rolável e selecionável, no idioma.
+pub(in super::super) fn mostrar_ajuda(app: &Compartilhado, widgets: &Tela, atalhos: bool) {
+    let textos = app.borrow().textos();
+    let (titulo, texto) = if atalhos {
+        (textos.atalhos, textos.ajuda_atalhos_texto)
+    } else {
+        (textos.como_usar, textos.ajuda_como_usar_texto)
+    };
+    let janela = gtk4::Window::new();
+    janela.set_title(Some(titulo));
+    janela.set_transient_for(Some(&widgets.janela));
+    janela.set_modal(true);
+    janela.set_default_size(560, 520);
+    if app.borrow().idioma.direita_para_esquerda() {
+        janela.set_direction(gtk4::TextDirection::Rtl);
+    }
+    let caixa = gtk4::Box::new(gtk4::Orientation::Vertical, 12);
+    caixa.set_margin_start(18);
+    caixa.set_margin_end(18);
+    caixa.set_margin_top(18);
+    caixa.set_margin_bottom(18);
+    let rotulo = gtk4::Label::new(Some(texto));
+    rotulo.set_wrap(true);
+    rotulo.set_xalign(0.0);
+    rotulo.set_yalign(0.0);
+    rotulo.set_selectable(true);
+    let rolagem = gtk4::ScrolledWindow::new();
+    rolagem.set_child(Some(&rotulo));
+    rolagem.set_vexpand(true);
+    rolagem.set_policy(gtk4::PolicyType::Never, gtk4::PolicyType::Automatic);
+    caixa.append(&rolagem);
+    let fechar = gtk4::Button::with_label(textos.fechar);
+    fechar.set_halign(gtk4::Align::End);
+    caixa.append(&fechar);
+    janela.set_child(Some(&caixa));
+    {
+        let janela = janela.clone();
+        fechar.connect_clicked(move |_| janela.close());
+    }
+    janela.present();
+    fechar.grab_focus();
 }
 
 pub(in super::super) fn status(widgets: &Tela, mensagem: &str) {

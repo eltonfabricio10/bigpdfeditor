@@ -19,6 +19,7 @@ pub mod historico;
 pub mod idioma;
 pub mod imagem_ajustes;
 pub mod imagem_inline;
+pub mod memoria_padroes;
 pub mod modelo;
 pub mod pdf_copia;
 pub mod pdf_teste;

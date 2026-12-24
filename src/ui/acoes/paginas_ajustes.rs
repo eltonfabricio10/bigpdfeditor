@@ -227,7 +227,7 @@ pub(in super::super) fn apagar_pagina(app: &Compartilhado, widgets: &Tela) {
             || a.estado
                 .caixinhas
                 .iter()
-                .any(|c| c.pagina == pagina && c.marcada)
+                .any(|c| c.pagina == pagina && (c.marcada || !c.texto.is_empty()))
             || a.estado
                 .blocos
                 .iter()

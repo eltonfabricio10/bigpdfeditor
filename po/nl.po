@@ -964,3 +964,39 @@ msgstr "Randdikte"
 
 msgid "Delete shape"
 msgstr "Vorm verwijderen"
+
+#. campo: menu_ajuda
+msgid "Help"
+msgstr "Help"
+
+#. campo: atalhos
+msgid "Keyboard shortcuts"
+msgstr "Sneltoetsen"
+
+#. campo: como_usar
+msgid "How to use"
+msgstr "Gebruik"
+
+#. campo: fechar
+msgid "Close"
+msgstr "Sluiten"
+
+#. campo: ajuda_atalhos_texto
+msgid "Ctrl+O — Open a PDF\nCtrl+S — Save a copy (the original is not touched)\nCtrl+Shift+S — Save to the original (asks for confirmation first)\nCtrl+Z — Undo\nCtrl+Shift+Z or Ctrl+Y — Redo\nCtrl+C — Copy the selected text or area\nDelete — Delete the selected item, or clear the filling of a field or checkbox\nTab / Shift+Tab — Next / previous field while filling in\nEnter in a field — Next field\nCtrl++ / Ctrl+- — Zoom in / out\nCtrl+0 — Restore zoom to 100%\nCtrl+mouse wheel — Zoom at the cursor\nPage Up / Page Down — Previous / next page\nF9 — Show or hide the side panel\nSpace+drag — Move the sheet\nEsc — Cancel inserting or cropping, or clear the selection\nCtrl+Q — Quit"
+msgstr "Ctrl+O — Een PDF openen\nCtrl+S — Een kopie opslaan (het origineel blijft onaangeroerd)\nCtrl+Shift+S — In het origineel opslaan (vraagt eerst om bevestiging)\nCtrl+Z — Ongedaan maken\nCtrl+Shift+Z of Ctrl+Y — Opnieuw\nCtrl+C — Geselecteerde tekst of gebied kopiëren\nDelete — Geselecteerd item verwijderen, of de invulling van een veld of vakje wissen\nTab / Shift+Tab — Volgend / vorig veld bij het invullen\nEnter in een veld — Volgend veld\nCtrl++ / Ctrl+- — Inzoomen / uitzoomen\nCtrl+0 — Zoom terug naar 100%\nCtrl+muiswiel — Zoomen bij de cursor\nPage Up / Page Down — Vorige / volgende pagina\nF9 — Zijpaneel tonen of verbergen\nSpatie+slepen — Het blad verplaatsen\nEsc — Invoegen of bijsnijden annuleren, of selectie wissen\nCtrl+Q — Afsluiten"
+
+#. campo: ajuda_como_usar_texto
+msgid "Open a PDF with the button, Ctrl+O, or by dragging the file into the window.\n\nFilling in: click a line or box to select it, click twice to type. Tab moves to the next field. A checkbox is marked with one click. With a field selected, Today's date fills it and Signature places your saved signature. Saved data is suggested, never filled in hidden.\n\nEditing text: click twice on a paragraph to rewrite it; the rest moves down or up to make room. One click selects it: drag to move it, drag the side handles to change its width. Font, size and color are in the side panel.\n\nInserting: choose Insert text box, image or shape, then click where it goes. Drag to move, drag the handles to resize. Right-click shows the actions for what is under the pointer. Dragging on a blank area selects several items at once.\n\nPages: the Page menu rotates, duplicates and deletes pages, and Insert adds a blank page.\n\nSaving: Save a copy writes a new file and never touches the original. Save to the original only happens if you confirm. The PDF's own permissions are always respected."
+msgstr "Open een PDF met de knop, met Ctrl+O, of door het bestand in het venster te slepen.\n\nInvullen: klik op een lijn of vakje om het te selecteren, dubbelklik om te typen. Tab gaat naar het volgende veld. Een vakje wordt met één klik aangevinkt. Met een veld geselecteerd vult Datum van vandaag het in en plaatst Handtekening je opgeslagen handtekening. Opgeslagen gegevens worden voorgesteld, nooit stiekem ingevuld.\n\nTekst bewerken: dubbelklik op een alinea om hem te herschrijven; de rest schuift omlaag of omhoog om plaats te maken. Eén klik selecteert hem: sleep om te verplaatsen, sleep de zijgrepen om de breedte te wijzigen. Lettertype, grootte en kleur staan in het zijpaneel.\n\nInvoegen: kies Tekstvak, afbeelding of vorm invoegen en klik waar het komt. Sleep om te verplaatsen, sleep de grepen om de grootte te wijzigen. Rechtsklikken toont de acties voor wat onder de aanwijzer ligt. Slepen op een leeg gebied selecteert meerdere items tegelijk.\n\nPagina's: het menu Pagina draait, dupliceert en verwijdert pagina's, en Invoegen voegt een lege pagina toe.\n\nOpslaan: Een kopie opslaan schrijft een nieuw bestand en raakt het origineel nooit aan. In het origineel opslaan gebeurt alleen als je bevestigt. De rechten van de PDF zelf worden altijd gerespecteerd."
+
+#. campo: memoria_padroes
+msgid "Pattern memory"
+msgstr "Patroongeheugen"
+
+#. campo: apagar_memoria_padroes
+msgid "Delete learned patterns"
+msgstr "Geleerde patronen verwijderen"
+
+#. campo: memoria_padroes_apagada
+msgid "Learned patterns deleted."
+msgstr "Geleerde patronen verwijderd."

@@ -200,7 +200,7 @@ pub(in super::super) fn atualizar(app: &Compartilhado, widgets: &Tela) {
                     a.estado
                         .caixinhas
                         .get(i)
-                        .map(|c| c.marcada)
+                        .map(|c| c.marcada || !c.texto.is_empty())
                         .unwrap_or(false),
                     None,
                     None,
@@ -295,6 +295,51 @@ pub(in super::super) fn atualizar(app: &Compartilhado, widgets: &Tela) {
                 .unwrap_or(false),
             a.selecao != Selecao::Nenhuma,
             (
+                a.pode_modificar(),
+                a.pode_preencher(),
+                // Copiar só acende com texto pra copiar:
+                // seleção de área ou bloco/campo com texto.
+                a.selecao_area
+                    .as_ref()
+                    .map(|sel| !sel.vazia())
+                    .unwrap_or(false)
+                    || match a.selecao {
+                        Selecao::Bloco(i) => a
+                            .estado
+                            .blocos
+                            .get(i)
+                            .map(|b| !b.texto.is_empty())
+                            .unwrap_or(false),
+                        Selecao::Campo(i) => a
+                            .estado
+                            .campos
+                            .get(i)
+                            .map(|c| !c.texto.is_empty())
+                            .unwrap_or(false),
+                        _ => false,
+                    },
+                // Excluir selecionados acende pra todo alvo
+                // que o Delete apaga, com a permissão dele:
+                // campo/caixinha é preencher, o resto é
+                // modificar, área é qualquer uma das duas.
+                if a.selecao_area
+                    .as_ref()
+                    .map(|sel| !sel.vazia())
+                    .unwrap_or(false)
+                {
+                    a.pode_modificar() || a.pode_preencher()
+                } else {
+                    match a.selecao {
+                        Selecao::Campo(_) | Selecao::Caixinha(_) => a.pode_preencher(),
+                        Selecao::Bloco(_)
+                        | Selecao::Forma(_)
+                        | Selecao::Imagem(_)
+                        | Selecao::ImagemOriginal(_) => a.pode_modificar(),
+                        Selecao::Nenhuma => false,
+                    }
+                },
+            ),
+            (
                 a.config.painel_oculto,
                 a.config.painel_esquerda,
                 match a.config.tema {
@@ -325,6 +370,7 @@ pub(in super::super) fn atualizar(app: &Compartilhado, widgets: &Tela) {
         extras,
         tem_selecao_area,
         tem_selecao,
+        permissoes_menu,
         estado_menu,
     ) = foto;
     widgets
@@ -355,15 +401,29 @@ pub(in super::super) fn atualizar(app: &Compartilhado, widgets: &Tela) {
     widgets.acao_fechar.set_enabled(tem_doc);
     // Menu agrupado: item sem uso no contexto fica apagado,
     // visível — nada some nem finge que faz.
+    let (pode_modificar, pode_preencher, pode_copiar, pode_apagar) = permissoes_menu;
+    let _ = (tem_selecao_area, tem_selecao, imagem_selecionada);
     for (nome, acao) in widgets.acoes_menu.borrow().iter() {
+        // Sensibilidade igual à do clique direito e à
+        // permissão do PDF: inserir caixa/forma/página e
+        // mexer em página é modificar; imagem, assinatura
+        // e data é preencher (data só com campo aberto).
         let ligado = match nome.as_str() {
-            "abrir" | "configuracoes" | "sobre" | "tema" | "lateral-lado" | "sair" => true,
+            "abrir" | "configuracoes" | "sobre" | "atalhos" | "como-usar" | "tema"
+            | "lateral-lado" | "sair" => true,
             "salvar" | "salvar-original" => tem_doc && !salvando,
             "desfazer" => pode_desfazer,
             "refazer" => pode_refazer,
-            "copiar" => tem_doc && (tem_selecao_area || tem_selecao),
-            "apagar-selecao" => tem_selecao_area || imagem_selecionada,
-            "data" => tem_doc && contexto == ContextoPainel::Campo,
+            "copiar" => tem_doc && pode_copiar,
+            "apagar-selecao" => tem_doc && pode_apagar,
+            "data" => pode_preencher && contexto == ContextoPainel::Campo,
+            "inserir-caixa-texto"
+            | "pagina-branco"
+            | "girar-pagina"
+            | "duplicar-pagina"
+            | "apagar-pagina" => pode_modificar,
+            "inserir-imagem" | "assinatura" => pode_preencher,
+            nome if nome.starts_with("forma-") => pode_modificar,
             _ => tem_doc,
         };
         acao.set_enabled(ligado);
