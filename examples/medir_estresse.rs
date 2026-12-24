@@ -98,6 +98,7 @@ fn main() {
     for pagina in [0, paginas - 1] {
         estado.campos.push(Campo {
             pagina,
+            pagina_original: pagina,
             rotulo: "Nome".into(),
             area: Retangulo::new(130.0, 108.0, 200.0, 18.0),
             texto: "Maria Fictícia".into(),
