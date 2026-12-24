@@ -24,7 +24,7 @@ depends=('gtk4' 'libadwaita' 'adwaita-fonts')
 # Binário já stripado no lançamento; makepkg não mexe nele.
 options=('!strip' '!debug')
 source=("$pkgname-$pkgver.tar.gz::https://github.com/eltonfabricio10/bigpdfeditor/releases/download/v$pkgver/bigpdfeditor-$pkgver-linux-x86_64.tar.gz")
-sha256sums=('SKIP')
+sha256sums=('fd4d2fe585635b5a5f2046ee18b78daa8ee27e2724ac4a8415ac31cd42434e8a')
 
 package() {
   cd "bigpdfeditor-$pkgver-linux-x86_64"
