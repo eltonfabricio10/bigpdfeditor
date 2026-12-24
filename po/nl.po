@@ -529,8 +529,8 @@ msgid "About BigPDFEditor"
 msgstr "Over BigPDFEditor"
 
 #. campo: sobre_texto
-msgid "Fill in forms and rewrite paragraphs in a PDF, saving a copy. The original is never overwritten."
-msgstr "Formulieren invullen en alinea’s herschrijven in een PDF, met een kopie als resultaat. Het origineel wordt nooit overschreven."
+msgid "Fill in forms and rewrite paragraphs in a PDF, saving a copy — or, only if you confirm, saving to the original itself."
+msgstr "Vul formulieren in en herschrijf alinea's in een PDF, opgeslagen als kopie — of, alleen als je bevestigt, opgeslagen in het origineel zelf."
 
 #. campo: preencher
 msgid "Fill in"
@@ -552,9 +552,9 @@ msgstr "Document"
 msgid "Replace image"
 msgstr "Afbeelding vervangen"
 
-#. campo: limpar_campo
-msgid "Clear field"
-msgstr "Veld wissen"
+#. campo: excluir_preenchimento
+msgid "Delete filling"
+msgstr "Invulling verwijderen"
 
 #. campo: dados_guardados
 msgid "Saved details"
@@ -853,6 +853,58 @@ msgstr "Zijpaneel rechts"
 #. campo: fonte_equivalente_aviso
 msgid "The original font does not have {letras}; that part came out in an equivalent font."
 msgstr "Het originele lettertype heeft {letras} niet; dat deel kwam er in een gelijkwaardig lettertype uit."
+
+#. campo: salvar_original
+msgid "Save to the original"
+msgstr "Opslaan in het origineel"
+
+#. campo: salvar_original_titulo
+msgid "Overwrite the original?"
+msgstr "Het origineel overschrijven?"
+
+#. campo: salvar_original_texto
+msgid "The file {nome} will be replaced by the edited version. There is no undo for this."
+msgstr "Het bestand {nome} wordt vervangen door de bewerkte versie. Dit kan niet ongedaan worden gemaakt."
+
+#. campo: salvando_original
+msgid "Saving to the original…"
+msgstr "Opslaan in het origineel…"
+
+#. campo: original_salvo
+msgid "Saved to the original."
+msgstr "Opgeslagen in het origineel."
+
+#. campo: protecao_texto_original
+msgid "This PDF is password-protected. How should the original be saved?"
+msgstr "Deze PDF is beveiligd met een wachtwoord. Hoe moet het origineel worden opgeslagen?"
+
+#. campo: original_recifrado
+msgid "Saved to the original with the same password."
+msgstr "Opgeslagen in het origineel met hetzelfde wachtwoord."
+
+#. campo: original_sem_senha
+msgid "Saved to the original without a password."
+msgstr "Opgeslagen in het origineel zonder wachtwoord."
+
+#. campo: nao_consegui_salvar_original
+msgid "Could not save to the original: {erro}"
+msgstr "Opslaan in het origineel is mislukt: {erro}"
+
+#. campo: arquivo_mudou_no_disco
+msgid "The file changed on disk since it was opened. Save a copy or reopen the file."
+msgstr "Het bestand is op schijf veranderd sinds het werd geopend. Sla een kopie op of open het bestand opnieuw."
+
+#. campo: original_ja_salvo
+msgid "The original is already saved."
+msgstr "Het origineel is al opgeslagen."
+
+#. campo: editou_enquanto_salvava
+msgid "You edited while it was saving; save again."
+msgstr "Je hebt bewerkt tijdens het opslaan; sla opnieuw op."
+
+#. campo: arquivo_somente_leitura
+msgid "This file is read-only, so the original cannot be overwritten. Save a copy instead."
+msgstr "Dit bestand is alleen-lezen, dus het origineel kan niet worden overschreven. Sla een kopie op."
 
 #. campo: menu_sobre
 msgid "About"

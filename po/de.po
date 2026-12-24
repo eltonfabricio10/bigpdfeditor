@@ -529,8 +529,8 @@ msgid "About BigPDFEditor"
 msgstr "Über BigPDFEditor"
 
 #. campo: sobre_texto
-msgid "Fill in forms and rewrite paragraphs in a PDF, saving a copy. The original is never overwritten."
-msgstr "Formulare ausfüllen und Absätze in einer PDF-Datei umschreiben und eine Kopie speichern. Das Original wird nie überschrieben."
+msgid "Fill in forms and rewrite paragraphs in a PDF, saving a copy — or, only if you confirm, saving to the original itself."
+msgstr "Formulare ausfüllen und Absätze in einem PDF umschreiben, als Kopie gespeichert — oder, nur nach Ihrer Bestätigung, im Original selbst gespeichert."
 
 #. campo: preencher
 msgid "Fill in"
@@ -552,9 +552,9 @@ msgstr "Dokument"
 msgid "Replace image"
 msgstr "Bild ersetzen"
 
-#. campo: limpar_campo
-msgid "Clear field"
-msgstr "Feld leeren"
+#. campo: excluir_preenchimento
+msgid "Delete filling"
+msgstr "Ausfüllung löschen"
 
 #. campo: dados_guardados
 msgid "Saved details"
@@ -853,6 +853,58 @@ msgstr "Seitenleiste rechts"
 #. campo: fonte_equivalente_aviso
 msgid "The original font does not have {letras}; that part came out in an equivalent font."
 msgstr "Die Originalschrift hat {letras} nicht; dieser Teil kam in einer gleichwertigen Schrift heraus."
+
+#. campo: salvar_original
+msgid "Save to the original"
+msgstr "Im Original speichern"
+
+#. campo: salvar_original_titulo
+msgid "Overwrite the original?"
+msgstr "Original überschreiben?"
+
+#. campo: salvar_original_texto
+msgid "The file {nome} will be replaced by the edited version. There is no undo for this."
+msgstr "Die Datei {nome} wird durch die bearbeitete Fassung ersetzt. Das lässt sich nicht rückgängig machen."
+
+#. campo: salvando_original
+msgid "Saving to the original…"
+msgstr "Im Original wird gespeichert…"
+
+#. campo: original_salvo
+msgid "Saved to the original."
+msgstr "Im Original gespeichert."
+
+#. campo: protecao_texto_original
+msgid "This PDF is password-protected. How should the original be saved?"
+msgstr "Dieses PDF ist passwortgeschützt. Wie soll das Original gespeichert werden?"
+
+#. campo: original_recifrado
+msgid "Saved to the original with the same password."
+msgstr "Im Original mit demselben Passwort gespeichert."
+
+#. campo: original_sem_senha
+msgid "Saved to the original without a password."
+msgstr "Im Original ohne Passwort gespeichert."
+
+#. campo: nao_consegui_salvar_original
+msgid "Could not save to the original: {erro}"
+msgstr "Im Original konnte nicht gespeichert werden: {erro}"
+
+#. campo: arquivo_mudou_no_disco
+msgid "The file changed on disk since it was opened. Save a copy or reopen the file."
+msgstr "Die Datei hat sich auf der Festplatte geändert, seit sie geöffnet wurde. Speichern Sie eine Kopie oder öffnen Sie die Datei erneut."
+
+#. campo: original_ja_salvo
+msgid "The original is already saved."
+msgstr "Das Original ist bereits gespeichert."
+
+#. campo: editou_enquanto_salvava
+msgid "You edited while it was saving; save again."
+msgstr "Sie haben während des Speicherns bearbeitet; speichern Sie erneut."
+
+#. campo: arquivo_somente_leitura
+msgid "This file is read-only, so the original cannot be overwritten. Save a copy instead."
+msgstr "Diese Datei ist schreibgeschützt, das Original kann daher nicht überschrieben werden. Speichern Sie eine Kopie."
 
 #. campo: menu_sobre
 msgid "About"

@@ -21,6 +21,12 @@ use std::sync::Arc;
 #[derive(Clone)]
 pub struct FonteSistema {
     pub nome: String,
+    /// Estilo da face (OS/2/head/post ao parsear; quem localiza
+    /// pelo fontconfig carimba o estilo pedido e conferido).
+    /// É ele que vai pro nome da fonte na cópia — sem isso o
+    /// negrito/itálico escolhidos sumiam ao reabrir.
+    negrito: bool,
+    italico: bool,
     bytes: Arc<Vec<u8>>,
     indice: u32,
     tipo: TipoFonte,
@@ -73,6 +79,14 @@ impl FonteSistema {
     }
     pub fn indice(&self) -> u32 {
         self.indice
+    }
+    /// A face é negrito de verdade (não só o pedido)?
+    pub fn negrito(&self) -> bool {
+        self.negrito
+    }
+    /// A face é itálico/oblíqua de verdade?
+    pub fn italico(&self) -> bool {
+        self.italico
     }
     pub(crate) fn bytes(&self) -> &[u8] {
         &self.bytes
@@ -171,10 +185,28 @@ pub fn ler_fonte(bytes: Vec<u8>, nome: String, indice: u32) -> Option<FonteSiste
         }
     }
     let fs_type = sfnt.tabela(&bytes, b"OS/2").and_then(|os2| u16be(os2, 8));
+    // Estilo da face pelas tabelas dela: OS/2 fsSelection
+    // (bit0 itálico, bit5 negrito) e usWeightClass, head
+    // macStyle (bit0 negrito, bit1 itálico) e post
+    // italicAngle. Nome de arquivo/família não manda aqui —
+    // "Archivo Black" regular continua regular.
+    let os2 = sfnt.tabela(&bytes, b"OS/2");
+    let fs_selection = os2.and_then(|os2| u16be(os2, 62)).unwrap_or(0);
+    let peso = os2.and_then(|os2| u16be(os2, 4)).unwrap_or(400);
+    let mac_style = u16be(head, 44).unwrap_or(0);
+    let angulo_italico = sfnt
+        .tabela(&bytes, b"post")
+        .and_then(|post| u32be(post, 4))
+        .map(|v| v as i32)
+        .unwrap_or(0);
+    let negrito = fs_selection & 0x0020 != 0 || peso >= 600 || mac_style & 0x0001 != 0;
+    let italico = fs_selection & 0x0001 != 0 || mac_style & 0x0002 != 0 || angulo_italico != 0;
     let cmap = sfnt.tabela(&bytes, b"cmap")?;
     let mapa = ler_cmap(cmap)?;
     Some(FonteSistema {
         nome,
+        negrito,
+        italico,
         bytes: Arc::new(bytes),
         indice,
         tipo,
@@ -305,6 +337,25 @@ pub fn estilo_fc(negrito: bool, italico: bool) -> &'static str {
     }
 }
 
+/// O estilo que o fontconfig devolveu é o pedido? fc-match
+/// sempre devolve alguma fonte: pedir `DejaVu Serif:style=Italic`
+/// sem o itálico instalado devolve a regular (Book) — embutir
+/// essa calado fazia a escolha virar mentira na cópia. Mesmo
+/// critério do `sistema_exata` da tela, nos dois sentidos:
+/// estilo a mais também não é o pedido.
+fn estilo_confere(devolvido: &str, negrito: bool, italico: bool) -> bool {
+    // O estilo pode vir com nomes alternativos separados por
+    // vírgula (`Black,Regular` numa família que já é o peso):
+    // basta um nome conferir com o pedido.
+    devolvido.split(',').any(|nome| {
+        let nome = nome.to_lowercase();
+        let negrito_devolvido =
+            nome.contains("bold") || nome.contains("black") || nome.contains("heavy");
+        let italico_devolvido = nome.contains("italic") || nome.contains("oblique");
+        negrito_devolvido == negrito && italico_devolvido == italico
+    })
+}
+
 /// Localiza a fonte do sistema equivalente via fontconfig,
 /// com caminhos conhecidos de reserva (Arch e Debian).
 /// A primeira que parseia vence — inclusive se for OTF/CFF:
@@ -316,14 +367,20 @@ pub fn localizar_sistema(familia: Familia, negrito: bool, italico: bool) -> Opti
     if let Ok(saida) = std::process::Command::new("fc-match")
         .args([
             "-f",
-            "%{file}\t%{index}",
+            "%{style}\t%{file}\t%{index}",
             &format!("{nome_familia}:style={estilo}"),
         ])
         .output()
     {
         let texto = String::from_utf8_lossy(&saida.stdout);
         let mut partes = texto.trim().split('\t');
-        if let Some(caminho) = partes.next()
+        // Estilo devolvido diferente do pedido não entra:
+        // os caminhos conhecidos abaixo são do estilo certo.
+        let estilo_ok = partes
+            .next()
+            .is_some_and(|devolvido| estilo_confere(devolvido, negrito, italico));
+        if estilo_ok
+            && let Some(caminho) = partes.next()
             && !caminho.is_empty()
         {
             let indice = partes
@@ -377,7 +434,11 @@ pub fn localizar_sistema(familia: Familia, negrito: bool, italico: bool) -> Opti
                 .file_stem()
                 .map(|n| n.to_string_lossy().to_string())
                 .unwrap_or_else(|| nome_familia.to_string());
-            if let Some(fonte) = ler_fonte(bytes, nome, indice) {
+            if let Some(mut fonte) = ler_fonte(bytes, nome, indice) {
+                // Candidatas são do estilo pedido (fontconfig
+                // conferido ou caminho com o sufixo dele).
+                fonte.negrito = negrito;
+                fonte.italico = italico;
                 return Some(fonte);
             }
         }
@@ -387,8 +448,10 @@ pub fn localizar_sistema(familia: Familia, negrito: bool, italico: bool) -> Opti
 
 /// Localiza uma fonte do sistema pelo nome da família
 /// (escolhida no seletor). Só aceita se o fontconfig devolver
-/// exatamente essa família — substituir por outra em silêncio
-/// faria a escolha virar mentira na cópia.
+/// exatamente essa família **e esse estilo** — substituir por
+/// outra família, ou embutir a regular calado quando o
+/// itálico não está instalado, faria a escolha virar mentira
+/// na cópia.
 pub fn localizar_por_nome(nome: &str, negrito: bool, italico: bool) -> Option<FonteSistema> {
     let nome = nome.trim();
     if nome.is_empty() || nome.contains([':', '=', '\n']) {
@@ -398,7 +461,7 @@ pub fn localizar_por_nome(nome: &str, negrito: bool, italico: bool) -> Option<Fo
     let saida = std::process::Command::new("fc-match")
         .args([
             "-f",
-            "%{family}\t%{file}\t%{index}",
+            "%{family}\t%{style}\t%{file}\t%{index}",
             &format!("{nome}:style={estilo}"),
         ])
         .output()
@@ -412,13 +475,22 @@ pub fn localizar_por_nome(nome: &str, negrito: bool, italico: bool) -> Option<Fo
     if !exata {
         return None;
     }
+    if !partes
+        .next()
+        .is_some_and(|devolvido| estilo_confere(devolvido, negrito, italico))
+    {
+        return None;
+    }
     let caminho = partes.next().filter(|c| !c.is_empty())?;
     let indice = partes
         .next()
         .and_then(|i| i.trim().parse().ok())
         .unwrap_or(0);
     let bytes = std::fs::read(caminho).ok()?;
-    ler_fonte(bytes, nome.to_string(), indice)
+    let mut fonte = ler_fonte(bytes, nome.to_string(), indice)?;
+    fonte.negrito = negrito;
+    fonte.italico = italico;
+    Some(fonte)
 }
 
 /// A fonte que a formatação pede: nome escolhido primeiro,
@@ -457,32 +529,71 @@ pub struct Embutida {
     pub info: InfoEmbutida,
 }
 
-fn nome_base_pdf(nome: &str, subset: bool) -> String {
-    let limpo: String = nome
+/// Nome da fonte no PDF (`BaseFont`/`FontName`), com o estilo
+/// no sufixo: `BIGPDF+DejaVuSerif-Bold`, `-Italic`,
+/// `-BoldItalic` (regular sem sufixo). É desse nome que o
+/// PDFium relê peso/itálico ao reabrir a cópia — sem o sufixo,
+/// a fonte escolhida em negrito voltava como regular e a
+/// lateral desligava os toggles. Sufixo que o nome já carrega
+/// (`LiberationSerif-Bold`, `DejaVuSerif-BoldOblique`) sai
+/// antes, pra não duplicar nem ficar o nome do arquivo.
+fn nome_base_pdf(nome: &str, subset: bool, negrito: bool, italico: bool) -> String {
+    let mut limpo: String = nome
         .chars()
         .filter(|c| c.is_ascii_alphanumeric() || *c == '-')
         .collect();
+    loop {
+        let mut tirou = false;
+        for estilo in [
+            "BoldItalic",
+            "BoldOblique",
+            "Italic",
+            "Oblique",
+            "Regular",
+            "Bold",
+        ] {
+            let sufixo = format!("-{estilo}");
+            if limpo.len() > sufixo.len() && limpo.ends_with(&sufixo) {
+                limpo.truncate(limpo.len() - sufixo.len());
+                tirou = true;
+            }
+        }
+        if !tirou {
+            break;
+        }
+    }
     let limpo = if limpo.is_empty() {
         "FonteSistema".to_string()
     } else {
         limpo
     };
+    let sufixo = match (negrito, italico) {
+        (true, true) => "-BoldItalic",
+        (true, false) => "-Bold",
+        (false, true) => "-Italic",
+        (false, false) => "",
+    };
     if subset {
         // Etiqueta de subset: 6 maiúsculas + '+' (spec do PDF).
-        format!("BIGPDF+{limpo}")
+        format!("BIGPDF+{limpo}{sufixo}")
     } else {
-        limpo
+        format!("{limpo}{sufixo}")
     }
 }
 
 /// Embute `fonte` com só os `glifos` usados (subset; inteira
 /// sinalizada se o subset falhar). `tounicode`: GID original ->
 /// texto Unicode daquele glifo (cluster, no texto moldado).
+/// `negrito`/`italico` são o estilo da face embutida: vão pro
+/// nome no PDF e pra tabela `name` do subset, pra cópia
+/// reabrir reconhecendo a fonte escolhida.
 pub fn embutir_glifos(
     doc: &mut Document,
     fonte: &FonteSistema,
     glifos: &BTreeSet<u16>,
     tounicode: &BTreeMap<u16, String>,
+    negrito: bool,
+    italico: bool,
 ) -> Option<Embutida> {
     let mut glifos = glifos.clone();
     glifos.insert(0);
@@ -514,6 +625,8 @@ pub fn embutir_glifos(
             &glifos,
             &pares_cmap,
             &fonte.nome,
+            negrito,
+            italico,
         )
     }
     .ok()?;
@@ -555,7 +668,7 @@ pub fn embutir_glifos(
     };
     let tipo = resultado.tipo();
     let bytes_embutidos = resultado.bytes().to_vec();
-    let nome_base = nome_base_pdf(&fonte.nome, info.subset);
+    let nome_base = nome_base_pdf(&fonte.nome, info.subset, negrito, italico);
     let escala = 1000.0 / fonte.unidades_em;
 
     // Arquivo da fonte (subset ou inteira, comprimido).
@@ -579,7 +692,8 @@ pub fn embutir_glifos(
     let mut descritor = Dictionary::new();
     descritor.set("Type", Object::Name(b"FontDescriptor".to_vec()));
     descritor.set("FontName", Object::Name(nome_base.as_bytes().to_vec()));
-    descritor.set("Flags", Object::Integer(4));
+    // 4 = simbólica (CID Identity); 64 = itálica.
+    descritor.set("Flags", Object::Integer(if italico { 4 | 64 } else { 4 }));
     descritor.set(
         "FontBBox",
         Object::Array(
@@ -590,11 +704,20 @@ pub fn embutir_glifos(
                 .collect(),
         ),
     );
-    descritor.set("ItalicAngle", Object::Integer(0));
+    descritor.set(
+        "ItalicAngle",
+        Object::Integer(if italico { -12 } else { 0 }),
+    );
     descritor.set("Ascent", Object::Real(fonte.ascendente as f64 * escala));
     descritor.set("Descent", Object::Real(fonte.descendente as f64 * escala));
     descritor.set("CapHeight", Object::Integer(700));
     descritor.set("StemV", Object::Integer(80));
+    // Peso declarado: sem ele o PDFium relê a cópia como 400
+    // mesmo com `-Bold` no nome e OS/2 em 700 no subset.
+    descritor.set(
+        "FontWeight",
+        Object::Integer(if negrito { 700 } else { 400 }),
+    );
     descritor.set(
         match tipo {
             TipoFonte::Glyf => "FontFile2",
@@ -772,7 +895,7 @@ pub fn embutir_formatacao_detalhado(
     }
     let tounicode: BTreeMap<u16, String> =
         pares.iter().map(|(c, gid)| (*gid, c.to_string())).collect();
-    let embutida = embutir_glifos(doc, &fonte, &glifos, &tounicode)?;
+    let embutida = embutir_glifos(doc, &fonte, &glifos, &tounicode, negrito, italico)?;
     let codigos: HashMap<char, u16> = pares
         .iter()
         .filter_map(|(c, gid)| embutida.mapa_glifo.get(gid).map(|codigo| (*c, *codigo)))

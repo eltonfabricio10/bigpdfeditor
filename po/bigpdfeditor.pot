@@ -529,7 +529,7 @@ msgid "About BigPDFEditor"
 msgstr ""
 
 #. campo: sobre_texto
-msgid "Fill in forms and rewrite paragraphs in a PDF, saving a copy. The original is never overwritten."
+msgid "Fill in forms and rewrite paragraphs in a PDF, saving a copy — or, only if you confirm, saving to the original itself."
 msgstr ""
 
 #. campo: preencher
@@ -552,8 +552,8 @@ msgstr ""
 msgid "Replace image"
 msgstr ""
 
-#. campo: limpar_campo
-msgid "Clear field"
+#. campo: excluir_preenchimento
+msgid "Delete filling"
 msgstr ""
 
 #. campo: dados_guardados
@@ -852,6 +852,58 @@ msgstr ""
 
 #. campo: fonte_equivalente_aviso
 msgid "The original font does not have {letras}; that part came out in an equivalent font."
+msgstr ""
+
+#. campo: salvar_original
+msgid "Save to the original"
+msgstr ""
+
+#. campo: salvar_original_titulo
+msgid "Overwrite the original?"
+msgstr ""
+
+#. campo: salvar_original_texto
+msgid "The file {nome} will be replaced by the edited version. There is no undo for this."
+msgstr ""
+
+#. campo: salvando_original
+msgid "Saving to the original…"
+msgstr ""
+
+#. campo: original_salvo
+msgid "Saved to the original."
+msgstr ""
+
+#. campo: protecao_texto_original
+msgid "This PDF is password-protected. How should the original be saved?"
+msgstr ""
+
+#. campo: original_recifrado
+msgid "Saved to the original with the same password."
+msgstr ""
+
+#. campo: original_sem_senha
+msgid "Saved to the original without a password."
+msgstr ""
+
+#. campo: nao_consegui_salvar_original
+msgid "Could not save to the original: {erro}"
+msgstr ""
+
+#. campo: arquivo_mudou_no_disco
+msgid "The file changed on disk since it was opened. Save a copy or reopen the file."
+msgstr ""
+
+#. campo: original_ja_salvo
+msgid "The original is already saved."
+msgstr ""
+
+#. campo: editou_enquanto_salvava
+msgid "You edited while it was saving; save again."
+msgstr ""
+
+#. campo: arquivo_somente_leitura
+msgid "This file is read-only, so the original cannot be overwritten. Save a copy instead."
 msgstr ""
 
 #. campo: menu_sobre

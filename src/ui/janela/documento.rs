@@ -78,6 +78,41 @@ pub(in super::super) fn abrir_documento_senha(
     caminho: PathBuf,
     senha: Option<String>,
 ) {
+    abrir_documento_vista(app, widgets, caminho, senha, None);
+}
+
+/// Vista a preservar na recarga pós-salvar-no-original:
+/// página, zoom e rolagem (horizontal, vertical) em px.
+pub(in super::super) struct VistaDocumento {
+    pub(in super::super) pagina: usize,
+    pub(in super::super) zoom: f64,
+    pub(in super::super) rolagem: (f64, f64),
+}
+
+/// Recarrega o documento do disco preservando a vista. É
+/// obrigatório depois de salvar no original: o estado é um
+/// delta contra o arquivo aberto — manter a tela velha e só
+/// marcar limpo reaplicaria o delta no próximo salvamento
+/// (preenchimento duplicado etc.). Seleção e histórico
+/// nascem limpos, como numa abertura. Devolve se recarregou;
+/// falhando, a tela antiga fica (quem chamou avisa).
+pub(in super::super) fn recarregar_documento(
+    app: &Compartilhado,
+    widgets: &Tela,
+    caminho: PathBuf,
+    senha: Option<String>,
+    vista: VistaDocumento,
+) -> bool {
+    abrir_documento_vista(app, widgets, caminho, senha, Some(vista))
+}
+
+fn abrir_documento_vista(
+    app: &Compartilhado,
+    widgets: &Tela,
+    caminho: PathBuf,
+    senha: Option<String>,
+    vista: Option<VistaDocumento>,
+) -> bool {
     match motor::Documento::abrir_com_senha(&caminho, senha.as_deref()) {
         Ok(documento) => {
             let paginas = documento.paginas;
@@ -93,8 +128,14 @@ pub(in super::super) fn abrir_documento_senha(
             a.caminho = Some(caminho.clone());
             a.estado = Estado::default();
             a.historico.limpar();
-            a.pagina = 0;
+            a.pagina = vista
+                .as_ref()
+                .map(|v| v.pagina.min(paginas.saturating_sub(1)))
+                .unwrap_or(0);
             a.selecao = Selecao::Nenhuma;
+            a.selecao_area = None;
+            a.editando_bloco = false;
+            a.editando_campo = false;
             a.paginas_detectadas.clear();
             a.detectando.clear();
             a.imagens_originais.clear();
@@ -103,43 +144,85 @@ pub(in super::super) fn abrir_documento_senha(
             a.superficies_imagem.clear();
             a.retrato_pendente = false;
             a.alterado = false;
+            a.original_desatualizado = false;
+            a.impressao_original = bigpdfeditor::salvamento::impressao(&caminho);
             a.salvando = false;
             // Senha fica só em memória (zerada ao trocar/fechar);
-            // cifrado/caminhos a detecção confirma já já.
+            // cifrado/caminhos a detecção confirma já já. Na
+            // recarga sem senha, senha/cifrado nascem limpos;
+            // recifrado mantém a mesma senha.
             a.senha = senha.map(SenhaGuardada::nova);
             a.cifrado = false;
             a.caminhos.clear();
-            // Zoom que cabe na janela e rolagem no começo da folha.
-            let (largura_pag, _) = a.tamanho_pagina();
-            let largura_janela = widgets.janela.width().max(700) as f64;
-            a.zoom = ((largura_janela - 80.0) / largura_pag).clamp(0.3, 1.0);
+            match &vista {
+                // Recarga: mesmo zoom de antes (clamp de
+                // segurança), rolagem restaurada abaixo.
+                Some(vista) => a.zoom = vista.zoom.clamp(0.3, 4.0),
+                // Abertura: zoom que cabe na janela e rolagem
+                // no começo da folha.
+                None => {
+                    let (largura_pag, _) = a.tamanho_pagina();
+                    let largura_janela = widgets.janela.width().max(700) as f64;
+                    a.zoom = ((largura_janela - 80.0) / largura_pag).clamp(0.3, 1.0);
+                }
+            }
             drop(a);
-            widgets.rolagem.hadjustment().set_value(0.0);
-            widgets.rolagem.vadjustment().set_value(0.0);
+            if vista.is_none() {
+                widgets.rolagem.hadjustment().set_value(0.0);
+                widgets.rolagem.vadjustment().set_value(0.0);
+            }
             let detectando = detectar_pagina(app, Some(widgets), false);
             atualizar(app, widgets);
+            if let Some(vista) = &vista {
+                // Rolagem de volta, presa nos limites do
+                // documento novo (página pode ter sumido).
+                let (conteudo_x, conteudo_y) = app.borrow().tamanho_conteudo();
+                let hadj = widgets.rolagem.hadjustment();
+                let vadj = widgets.rolagem.vadjustment();
+                hadj.set_upper(conteudo_x.max(hadj.page_size()));
+                vadj.set_upper(conteudo_y.max(vadj.page_size()));
+                hadj.set_value(vista.rolagem.0.clamp(
+                    hadj.lower(),
+                    (hadj.upper() - hadj.page_size()).max(hadj.lower()),
+                ));
+                vadj.set_value(vista.rolagem.1.clamp(
+                    vadj.lower(),
+                    (vadj.upper() - vadj.page_size()).max(vadj.lower()),
+                ));
+            }
             pre_renderizar_vizinhas(app, widgets);
-            let nome = caminho
-                .file_name()
-                .map(|n| n.to_string_lossy().to_string())
-                .unwrap_or_default();
-            let textos = app.borrow().textos();
-            let modelo = if detectando {
-                textos.detectando_pagina
-            } else if !pode_modificar && !pode_preencher {
-                textos.pdf_sem_permissao
-            } else {
-                textos.pdf_aberto
-            };
-            status(
-                widgets,
-                &preencher(
-                    modelo,
-                    &[("nome", &nome), ("paginas", &paginas.to_string())],
-                ),
-            );
+            // Recarga: o status final é de quem salvou
+            // ("salvo no original" + avisos), não o de abertura.
+            if vista.is_none() {
+                let nome = caminho
+                    .file_name()
+                    .map(|n| n.to_string_lossy().to_string())
+                    .unwrap_or_default();
+                let textos = app.borrow().textos();
+                let modelo = if detectando {
+                    textos.detectando_pagina
+                } else if !pode_modificar && !pode_preencher {
+                    textos.pdf_sem_permissao
+                } else {
+                    textos.pdf_aberto
+                };
+                status(
+                    widgets,
+                    &preencher(
+                        modelo,
+                        &[("nome", &nome), ("paginas", &paginas.to_string())],
+                    ),
+                );
+            }
+            true
         }
         Err(erro) => {
+            if vista.is_some() {
+                // Recarga falhou: não pede senha nem mexe na
+                // tela velha; quem chamou avisa que salvou mas
+                // precisa reabrir, sem marcar limpo.
+                return false;
+            }
             let protegido = {
                 let e = erro.to_lowercase();
                 e.contains("password") || e.contains("encrypted") || e.contains("senha")
@@ -162,6 +245,7 @@ pub(in super::super) fn abrir_documento_senha(
                     ),
                 );
             }
+            false
         }
     }
 }

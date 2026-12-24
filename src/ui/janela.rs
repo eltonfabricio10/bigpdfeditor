@@ -54,6 +54,7 @@ pub(super) const LIMITE_CACHE_BYTES: usize = 192 * 1024 * 1024;
 pub(super) enum Selecao {
     Nenhuma,
     Campo(usize),
+    Caixinha(usize),
     Bloco(usize),
     Imagem(usize),
     ImagemOriginal(usize), // índice em imagens_originais
@@ -153,6 +154,13 @@ pub(super) struct App {
     pub(super) arrasto: Option<Arrasto>,
     /// Mudou desde abrir/salvar: fechar ou abrir outro avisa antes.
     pub(super) alterado: bool,
+    /// A tela difere do arquivo original no disco: salvar
+    /// cópia zera `alterado`, mas o original continua velho —
+    /// só abertura e salvar-no-original desligam isto.
+    pub(super) original_desatualizado: bool,
+    /// Impressão do original na abertura (dev/ino/tamanho/
+    /// mtime): salvar no original recusa se mudou por fora.
+    pub(super) impressao_original: Option<bigpdfeditor::salvamento::ImpressaoArquivo>,
     pub(super) salvando: bool,
     /// Senha do documento cifrado, só em memória (zerável).
     pub(super) senha: Option<SenhaGuardada>,
@@ -200,6 +208,9 @@ pub(super) enum TipoArrasto {
     SelecaoArea,
     /// Arrastando o retângulo de seleção (move os itens).
     MoverSelecao,
+    /// Arrastando dentro da edição: seleciona texto no
+    /// editor aberto (mover bloco/campo só fora da edição).
+    SelecionarEditor,
 }
 
 pub(super) struct Arrasto {
@@ -369,6 +380,7 @@ impl App {
         let estado = self.estado.clone();
         self.historico.registrar(&estado);
         self.alterado = true;
+        self.original_desatualizado = true;
     }
     pub(super) fn retrato_publico(&mut self) {
         self.retrato();
@@ -379,6 +391,7 @@ impl App {
             self.retrato_pendente = true;
         }
         self.alterado = true;
+        self.original_desatualizado = true;
     }
     pub(super) fn textos(&self) -> &'static Textos {
         self.idioma.textos()
@@ -515,17 +528,36 @@ fn aplicar_barra(app: &Compartilhado, widgets: &Tela, acao: AcaoBarra) {
             app.borrow_mut().selecao_area = None;
             return atualizar(app, widgets);
         }
-        AcaoBarra::DadoGuardado | AcaoBarra::DadoNomeado(_) | AcaoBarra::LimparCampo => {
+        AcaoBarra::DadoGuardado | AcaoBarra::DadoNomeado(_) | AcaoBarra::ExcluirPreenchimento => {
             flush_editor(app, widgets);
             let mut a = app.borrow_mut();
             if !a.pode_preencher() {
                 status(widgets, a.textos().pdf_nao_permite_alteracao);
                 return;
             }
+            // Caixinha: excluir preenchimento desmarca o X,
+            // mantendo caixinha e rótulo no lugar.
+            if matches!(acao, AcaoBarra::ExcluirPreenchimento)
+                && let Selecao::Caixinha(i) = a.selecao
+            {
+                if a.estado
+                    .caixinhas
+                    .get(i)
+                    .map(|c| c.marcada)
+                    .unwrap_or(false)
+                {
+                    a.registrar();
+                    a.estado.caixinhas[i].marcada = false;
+                    a.retrato_pendente = false;
+                }
+                drop(a);
+                atualizar(app, widgets);
+                return;
+            }
             if let Selecao::Campo(i) = a.selecao {
                 let valor =
                     match acao {
-                        AcaoBarra::LimparCampo => Some(String::new()),
+                        AcaoBarra::ExcluirPreenchimento => Some(String::new()),
                         AcaoBarra::DadoNomeado(indice) => {
                             let valor = match indice {
                                 0 => &a.config.nome,
@@ -539,12 +571,29 @@ fn aplicar_barra(app: &Compartilhado, widgets: &Tela, acao: AcaoBarra) {
                             a.config.sugestao(&campo.rotulo).map(|v| v.to_string())
                         }),
                     };
-                if let Some(valor) = valor
-                    && a.estado.campos.get(i).map(|c| &c.texto) != Some(&valor)
-                {
-                    a.registrar();
-                    a.estado.campos[i].texto = valor;
-                    a.retrato_pendente = false;
+                if let Some(valor) = valor {
+                    // Excluir preenchimento apaga só o valor e
+                    // devolve o campo à linha: texto arrastado
+                    // pra longe/outra página não deixa campo
+                    // vazio fantasma deslocado. Formato (cor/
+                    // fonte escolhidas) fica.
+                    let excluir =
+                        valor.is_empty() && matches!(acao, AcaoBarra::ExcluirPreenchimento);
+                    let mudou = a.estado.campos.get(i).map(|c| {
+                        c.texto != valor
+                            || (excluir
+                                && (c.deslocamento != (0.0, 0.0) || c.pagina != c.pagina_original))
+                    }) == Some(true);
+                    if mudou {
+                        a.registrar();
+                        let campo = &mut a.estado.campos[i];
+                        campo.texto = valor;
+                        if excluir {
+                            campo.deslocamento = (0.0, 0.0);
+                            campo.pagina = campo.pagina_original;
+                        }
+                        a.retrato_pendente = false;
+                    }
                 }
             }
             drop(a);

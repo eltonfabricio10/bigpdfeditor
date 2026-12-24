@@ -155,10 +155,12 @@ pub(super) fn pedir_senha(app: &Compartilhado, widgets: &Tela, caminho: PathBuf)
 
 /// PDF cifrado ao salvar: escolha clara antes de salvar —
 /// recifrar com a mesma senha/permissões (padrão) ou sem senha.
-/// Cancelar não salva nada.
+/// Cancelar não salva nada. `original` troca o texto de
+/// "como a cópia deve ser salva" pelo do original.
 pub(super) fn escolher_protecao(
     app: &Compartilhado,
     widgets: &Tela,
+    original: bool,
     ao_escolher: impl Fn(bigpdfeditor::cifrado::EscolhaProtecao) + 'static,
 ) {
     use bigpdfeditor::cifrado::EscolhaProtecao;
@@ -176,7 +178,11 @@ pub(super) fn escolher_protecao(
     caixa.set_margin_end(18);
     caixa.set_margin_top(18);
     caixa.set_margin_bottom(18);
-    let rotulo = gtk4::Label::new(Some(textos.protecao_texto));
+    let rotulo = gtk4::Label::new(Some(if original {
+        textos.protecao_texto_original
+    } else {
+        textos.protecao_texto
+    }));
     rotulo.set_wrap(true);
     rotulo.set_max_width_chars(52);
     caixa.append(&rotulo);

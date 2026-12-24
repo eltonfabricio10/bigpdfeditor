@@ -45,25 +45,9 @@ const MARGEM_BAIXO: f64 = 36.0;
 /// não empurra nada); apagar o texto inteiro puxa tudo pela
 /// altura original do bloco.
 pub(super) fn delta_bloco(bloco: &Bloco) -> f64 {
-    if bloco.eh_inserido() || !bloco.foi_editado() {
-        // Caixa de texto inserida é elemento por cima: não
-        // empurra o conteúdo da página.
-        return 0.0;
-    }
-    if bloco.texto.trim().is_empty() {
-        return -bloco.area.altura;
-    }
-    let altura_linha = bloco.formato.altura_linha();
-    if !altura_linha.is_finite() || altura_linha <= 0.0 || !bloco.area.altura.is_finite() {
-        return 0.0;
-    }
-    let linhas_novas =
-        reflow::quebrar_paragrafo(&bloco.texto, reflow::largura_bloco(bloco), &bloco.formato).len()
-            as f64;
-    let altura_original = bloco.formato_original.altura_linha_simples();
-    let linhas_originais = (bloco.area.altura / altura_original).round().max(1.0);
-    let delta = linhas_novas * altura_linha - linhas_originais * altura_original;
-    if delta.is_finite() { delta } else { 0.0 }
+    let linhas =
+        reflow::quebrar_paragrafo(&bloco.texto, reflow::largura_bloco(bloco), &bloco.formato).len();
+    reflow::delta_empurra(bloco, linhas)
 }
 
 /// Um bloco editado que empurra o resto da página.
@@ -83,13 +67,7 @@ pub(super) fn delta_bruto_bloco(bloco: &Bloco) -> f64 {
 /// Altura do editor preservando a quebra de quando abriu:
 /// apagar a última letra não encolhe a caixa editando.
 pub(super) fn altura_editor_bloco(a: &App, indice: usize, bloco: &Bloco) -> f64 {
-    let altura = reflow::altura_editor(
-        &bloco.texto,
-        reflow::largura_bloco(bloco),
-        &bloco.formato,
-        bloco.area.altura,
-        bloco.foi_editado(),
-    );
+    let altura = reflow::altura_editor_bloco(bloco);
     if a.editando_bloco
         && a.selecao == super::janela::Selecao::Bloco(indice)
         && let Some((i, _, congelada)) = a.edicao_congelada
@@ -129,7 +107,9 @@ fn deltas_editados_em(a: &App, pagina: Option<usize>) -> Vec<DeltaBloco> {
                     Some((j, congelado, _)) if j == indice => congelado,
                     _ => 0.0,
                 };
-                delta = delta.max(piso);
+                // Bloco vazio editando: quebra até as linhas
+                // originais não empurra; além, só o excesso.
+                delta = delta.max(piso).max(reflow::excesso_quebras_vazio(bloco));
             }
             // Abaixo de meio ponto a cópia também não desloca o
             // desenho; a tela fica consistente com o fundo.
@@ -435,6 +415,47 @@ fn cor_fundo_perto(
     melhor.filter(|(fuga, _)| *fuga <= 0.5).map(|(_, cor)| cor)
 }
 
+/// Une retângulos que se sobrepõem num só. Furos de
+/// blocos apagados vizinhos (com a folga do topo/descida
+/// da letra) se sobrepunham e, no recorte EvenOdd, a
+/// sobreposição contava ímpar e pintava de novo: eram os
+/// pontinhos/tirinhas do texto apagado que sobravam.
+fn unir_retangulos(areas: Vec<Retangulo>) -> Vec<Retangulo> {
+    let mut areas = areas;
+    loop {
+        areas.sort_by(|a, b| a.y.total_cmp(&b.y).then(a.x.total_cmp(&b.x)));
+        let mut unidas: Vec<Retangulo> = Vec::new();
+        let mut juntou = false;
+        for area in areas {
+            // Sobrepõe ou encosta (borda com borda também
+            // conta no EvenOdd).
+            let alvo = unidas.iter_mut().find(|u| {
+                u.x <= area.direita()
+                    && area.x <= u.direita()
+                    && u.y <= area.baixo()
+                    && area.y <= u.baixo()
+            });
+            match alvo {
+                Some(ultima) => {
+                    let x = ultima.x.min(area.x);
+                    let y = ultima.y.min(area.y);
+                    let direita = ultima.direita().max(area.direita());
+                    let baixo = ultima.baixo().max(area.baixo());
+                    *ultima = Retangulo::new(x, y, direita - x, baixo - y);
+                    juntou = true;
+                }
+                None => unidas.push(area),
+            }
+        }
+        areas = unidas;
+        // União pode virar ponte entre duas que não se
+        // tocavam: repete até nenhuma juntar.
+        if !juntou {
+            return areas;
+        }
+    }
+}
+
 /// Prepara a prévia a partir da página renderizada: segmentos,
 /// cor de fundo e faixas de fundo pros vãos. Amostra só algumas
 /// linhas perto dos cortes — custo desprezível perto de pintar
@@ -665,25 +686,42 @@ fn pintar_fundo(
         }
         contexto.save().ok();
         contexto.rectangle(MARGEM_FOLHA, topo, largura * zoom, pe - topo);
-        // Recorta a fonte de bloco apagado desta faixa.
-        let mut recortou = false;
-        for area in &previa.apagadas {
-            if area.baixo() > segmento.y0 && area.y < segmento.y1 {
-                // Folga: topo/descida de letra passa da caixa.
-                contexto.rectangle(
-                    MARGEM_FOLHA + (area.x - 4.0) * zoom,
-                    y_tela(area.y - 16.0 + segmento.desloc),
-                    (area.largura + 8.0) * zoom,
-                    (area.altura + 32.0) * zoom,
-                );
-                recortou = true;
-            }
-        }
-        if recortou {
-            contexto.set_fill_rule(cairo::FillRule::EvenOdd);
-        }
         contexto.clip();
-        contexto.set_fill_rule(cairo::FillRule::Winding);
+        // Recorta a fonte de bloco apagado desta faixa, com
+        // folga pro topo/descida da letra. Furos unidos
+        // antes: sobrepostos, o EvenOdd pintava a
+        // sobreposição de volta (pontinhos do apagado).
+        // Segundo clip intersecta com o da faixa, então
+        // furo que passa da faixa não pinta fora dela.
+        let furos = unir_retangulos(
+            previa
+                .apagadas
+                .iter()
+                .filter(|area| area.baixo() > segmento.y0 && area.y < segmento.y1)
+                .map(|area| {
+                    Retangulo::new(
+                        area.x - 4.0,
+                        area.y - 16.0 + segmento.desloc,
+                        area.largura + 8.0,
+                        area.altura + 32.0,
+                    )
+                })
+                .collect(),
+        );
+        if !furos.is_empty() {
+            contexto.rectangle(MARGEM_FOLHA, topo, largura * zoom, pe - topo);
+            for furo in &furos {
+                contexto.rectangle(
+                    MARGEM_FOLHA + furo.x * zoom,
+                    y_tela(furo.y),
+                    furo.largura * zoom,
+                    furo.altura * zoom,
+                );
+            }
+            contexto.set_fill_rule(cairo::FillRule::EvenOdd);
+            contexto.clip();
+            contexto.set_fill_rule(cairo::FillRule::Winding);
+        }
         // Origem da superfície no pixel inteiro: origem
         // fracionária reamostra a faixa e deixa fio de cabelo
         // na costura entre segmentos.

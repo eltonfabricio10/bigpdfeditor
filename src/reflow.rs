@@ -467,6 +467,80 @@ pub fn altura_medido(
     quebrar_paragrafo_medido(texto, largura, formato, medir).len() as f64 * formato.altura_linha()
 }
 
+/// Linhas que o bloco ocupava no documento. Com quebras
+/// explícitas no texto original (lista, itens), a conta é
+/// a das quebras: estimar pela altura da área arredondava
+/// pra menos em bloco longo de entrelinha apertada e uma
+/// quebra nova empurrava o vizinho por duas linhas.
+pub fn linhas_originais_bloco(bloco: &Bloco) -> f64 {
+    if bloco.texto_original.contains('\n') {
+        return (bloco.texto_original.matches('\n').count() + 1) as f64;
+    }
+    let altura_original = bloco.formato_original.altura_linha_simples();
+    if !altura_original.is_finite() || altura_original <= 0.0 {
+        return 1.0;
+    }
+    (bloco.area.altura / altura_original).round().max(1.0)
+}
+
+/// Quanto o bloco editado empurra o conteúdo abaixo dele:
+/// altura nova (linhas × espaçamento escolhido) menos
+/// altura original (linhas originais × simples). Uma
+/// quebra nova empurra exatamente uma altura de linha.
+/// Mesma conta na prévia e na cópia salva.
+pub fn delta_empurra(bloco: &Bloco, linhas_novas: usize) -> f64 {
+    if bloco.eh_inserido() || !bloco.foi_editado() {
+        return 0.0;
+    }
+    if bloco.texto.trim().is_empty() {
+        return -bloco.area.altura;
+    }
+    let altura_linha = bloco.formato.altura_linha();
+    let altura_original = bloco.formato_original.altura_linha_simples();
+    if !altura_linha.is_finite() || altura_linha <= 0.0 || !bloco.area.altura.is_finite() {
+        return 0.0;
+    }
+    let delta =
+        linhas_novas as f64 * altura_linha - linhas_originais_bloco(bloco) * altura_original;
+    if delta.is_finite() { delta } else { 0.0 }
+}
+
+/// Editando bloco vazio (apagou tudo e deu Enter): as
+/// quebras até o nº de linhas original não empurram nada
+/// — o vizinho fica onde estava, sem subir por trás do
+/// editor. Quebra além disso empurra só o excesso, uma
+/// altura de linha por Enter, sem a caixa passar por
+/// cima do vizinho nem empurrar demais.
+pub fn excesso_quebras_vazio(bloco: &Bloco) -> f64 {
+    if bloco.eh_inserido() || !bloco.texto.trim().is_empty() {
+        return 0.0;
+    }
+    let linhas = bloco.texto.matches('\n').count() as f64 + 1.0;
+    ((linhas - linhas_originais_bloco(bloco)) * bloco.formato.altura_linha()).max(0.0)
+}
+
+/// Altura do editor do bloco: área original + o delta que
+/// ele empurra. Trocar a base pra linhas × altura de
+/// linha fazia a caixa crescer mais que o empurrão a cada
+/// quebra (a área é a caixa da tinta, menor que linhas ×
+/// entrelinha). Vazio editando mantém a área e só cresce
+/// pelo excesso de quebras.
+pub fn altura_editor_bloco(bloco: &Bloco) -> f64 {
+    let altura_linha = bloco.formato.altura_linha();
+    if bloco.eh_inserido() {
+        let linhas = quebrar_paragrafo(&bloco.texto, largura_bloco(bloco), &bloco.formato).len();
+        return (linhas as f64 * altura_linha).max(altura_linha);
+    }
+    if !bloco.foi_editado() {
+        return bloco.area.altura.max(altura_linha * 0.8);
+    }
+    if bloco.texto.trim().is_empty() {
+        return (bloco.area.altura + excesso_quebras_vazio(bloco)).max(altura_linha);
+    }
+    let linhas = quebrar_paragrafo(&bloco.texto, largura_bloco(bloco), &bloco.formato).len();
+    (bloco.area.altura + delta_empurra(bloco, linhas)).max(altura_linha)
+}
+
 /// Altura do editor do parágrafo: clicar pra editar NÃO
 /// aumenta o campo demarcado — abre do tamanho do bloco
 /// original; só cresce se o texto editado quebrar mais linhas
@@ -482,8 +556,14 @@ pub fn altura_editor(
         // Apagou todo o texto editando: a caixa mantém a
         // altura original até fechar — encolher pra uma
         // linha revelava o vizinho subindo por trás do
-        // editor. Fechou, a área some de vez.
-        altura_original.max(formato.altura_linha())
+        // editor. Fechou, a área some de vez. Quebras além
+        // das linhas originais crescem só pelo excesso.
+        let linhas = texto.matches('\n').count() as f64 + 1.0;
+        let linhas_originais = (altura_original / formato.altura_linha_simples())
+            .round()
+            .max(1.0);
+        let excesso = ((linhas - linhas_originais) * formato.altura_linha()).max(0.0);
+        (altura_original + excesso).max(formato.altura_linha())
     } else if editado {
         altura(texto, largura, formato).max(formato.altura_linha())
     } else {

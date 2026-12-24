@@ -783,6 +783,12 @@ fn grupos_menu(
                     "salvar",
                     Some("Ctrl+S"),
                 ),
+                item_menu(
+                    textos.salvar_original,
+                    "file-upload",
+                    "salvar-original",
+                    Some("Ctrl+Shift+S"),
+                ),
                 item_menu(textos.fechar_documento, "file-x", "fechar", None),
                 item_menu(textos.sair, "logout", "sair", Some("Ctrl+Q")),
             ],
@@ -962,10 +968,44 @@ fn agendar_hover(acao: impl FnOnce() + 'static) {
     HOVER_PENDENTE.with(|pendente| pendente.set(Some(id)));
 }
 
-/// Sair do item cancela o hover agendado dele: passar
-/// rápido e ir embora não abre submenu atrasado.
-fn cancelar_hover_ao_sair(movimento: &gtk4::EventControllerMotion) {
-    movimento.connect_leave(|_| cancelar_hover_pendente());
+/// Hover de intenção de verdade: entrar no item não basta.
+/// Popover que abre embaixo do ponteiro parado dispara
+/// `enter` no item que nasceu ali (era o Tema abrindo
+/// sozinho ao clicar Exibir, sem o mouse estar nele) — só
+/// movimento real dentro do item agenda, e ao vencer o
+/// respiro o ponteiro ainda tem que estar dentro. Sair
+/// cancela: passar rápido e ir embora não abre atrasado.
+fn ligar_hover_intencao(botao: &gtk4::Button, acao: impl Fn() + 'static) {
+    let movimento = gtk4::EventControllerMotion::new();
+    // (entrou, já agendou nesta entrada)
+    let estado = Rc::new(Cell::new((false, false)));
+    let acao = Rc::new(acao);
+    {
+        let estado = estado.clone();
+        movimento.connect_enter(move |_, _, _| estado.set((true, false)));
+    }
+    {
+        let estado = estado.clone();
+        let movimento2 = movimento.clone();
+        movimento.connect_motion(move |_, _, _| {
+            let (entrou, agendou) = estado.get();
+            if entrou && !agendou {
+                estado.set((true, true));
+                let movimento3 = movimento2.clone();
+                let acao = acao.clone();
+                agendar_hover(move || {
+                    if movimento3.contains_pointer() {
+                        acao();
+                    }
+                });
+            }
+        });
+    }
+    movimento.connect_leave(move |_| {
+        estado.set((false, false));
+        cancelar_hover_pendente();
+    });
+    botao.add_controller(movimento);
 }
 
 /// Fecha os submenus abertos, menos `exceto` e menos os
@@ -1033,26 +1073,19 @@ fn abrir_topo(widgets: &Tela, popover: &gtk4::Popover) {
 /// Barra clássica: hover só troca pro vizinho quando já tem
 /// menu aberto; com tudo fechado, passar o mouse não abre.
 fn ligar_hover_botao_topo(widgets: &Tela, botao: &gtk4::Button, popover: &gtk4::Popover) {
-    let movimento = gtk4::EventControllerMotion::new();
     let widgets2 = widgets.clone();
     let popover2 = popover.clone();
-    movimento.connect_enter(move |_, _, _| {
-        let widgets3 = widgets2.clone();
-        let popover3 = popover2.clone();
-        agendar_hover(move || {
-            let algum_aberto = widgets3
-                .menu_hover
-                .classicos
-                .borrow()
-                .iter()
-                .any(|p| p.is_visible());
-            if algum_aberto && !popover3.is_visible() {
-                abrir_topo(&widgets3, &popover3);
-            }
-        });
+    ligar_hover_intencao(botao, move || {
+        let algum_aberto = widgets2
+            .menu_hover
+            .classicos
+            .borrow()
+            .iter()
+            .any(|p| p.is_visible());
+        if algum_aberto && !popover2.is_visible() {
+            abrir_topo(&widgets2, &popover2);
+        }
     });
-    cancelar_hover_ao_sair(&movimento);
-    botao.add_controller(movimento);
 }
 
 /// Submenu (grupo do hambúrguer, Zoom, Tema): abre no hover
@@ -1115,21 +1148,15 @@ fn ligar_sobre(widgets: &Tela, botao: &gtk4::Button, classica: bool) {
         fechar_hamburguer(&widgets2);
         let _ = gtk4::prelude::WidgetExt::activate_action(&widgets2.janela, "win.sobre", None);
     });
-    let movimento = gtk4::EventControllerMotion::new();
     let widgets2 = widgets.clone();
-    movimento.connect_enter(move |_, _, _| {
-        // Só fecha vizinho, e só depois do respiro: passar
-        // por cima do Sobre não fecha nem abre nada.
-        let widgets3 = widgets2.clone();
-        agendar_hover(move || {
-            fechar_subs(&widgets3, None, None);
-            if classica {
-                fechar_topo(&widgets3, None);
-            }
-        });
+    // Só fecha vizinho, e só depois do respiro: passar
+    // por cima do Sobre não fecha nem abre nada.
+    ligar_hover_intencao(botao, move || {
+        fechar_subs(&widgets2, None, None);
+        if classica {
+            fechar_topo(&widgets2, None);
+        }
     });
-    cancelar_hover_ao_sair(&movimento);
-    botao.add_controller(movimento);
 }
 
 /// Popover com os itens de um grupo: ícone Tabler, nome,
@@ -1195,30 +1222,20 @@ fn popover_itens(
         // submenu fecha o submenu vizinho que estiver aberto.
         let celula_sub: Rc<RefCell<Option<gtk4::Popover>>> = Rc::new(RefCell::new(None));
         {
-            let movimento = gtk4::EventControllerMotion::new();
             let app2 = app.clone();
             let widgets2 = widgets.clone();
             let botao2 = botao.clone();
             let subitens = item.subitens.clone();
             let celula2 = celula_sub.clone();
-            movimento.connect_enter(move |_, _, _| {
-                let app3 = app2.clone();
-                let widgets3 = widgets2.clone();
-                let botao3 = botao2.clone();
-                let subitens3 = subitens.clone();
-                let celula3 = celula2.clone();
-                agendar_hover(move || {
-                    if subitens3.is_empty() {
-                        // Fecha o submenu vizinho, nunca o menu
-                        // que contém este item.
-                        fechar_subs(&widgets3, None, Some(botao3.upcast_ref::<gtk4::Widget>()));
-                    } else {
-                        abrir_submenu(&app3, &widgets3, &botao3, &subitens3, &celula3);
-                    }
-                });
+            ligar_hover_intencao(&botao, move || {
+                if subitens.is_empty() {
+                    // Fecha o submenu vizinho, nunca o menu
+                    // que contém este item.
+                    fechar_subs(&widgets2, None, Some(botao2.upcast_ref::<gtk4::Widget>()));
+                } else {
+                    abrir_submenu(&app2, &widgets2, &botao2, &subitens, &celula2);
+                }
             });
-            cancelar_hover_ao_sair(&movimento);
-            botao.add_controller(movimento);
         }
         let app2 = app.clone();
         let widgets2 = widgets.clone();
@@ -1319,24 +1336,14 @@ pub(in super::super) fn montar_menus(app: &Compartilhado, widgets: &Tela) {
         let celula_sub: Rc<RefCell<Option<gtk4::Popover>>> = Rc::new(RefCell::new(None));
         {
             // Grupo abre pro lado no hover, igual ao clique.
-            let movimento = gtk4::EventControllerMotion::new();
             let app2 = app.clone();
             let widgets2 = widgets.clone();
             let botao2 = botao.clone();
             let itens2 = itens.clone();
             let celula2 = celula_sub.clone();
-            movimento.connect_enter(move |_, _, _| {
-                let app3 = app2.clone();
-                let widgets3 = widgets2.clone();
-                let botao3 = botao2.clone();
-                let itens3 = itens2.clone();
-                let celula3 = celula2.clone();
-                agendar_hover(move || {
-                    abrir_submenu(&app3, &widgets3, &botao3, &itens3, &celula3);
-                });
+            ligar_hover_intencao(&botao, move || {
+                abrir_submenu(&app2, &widgets2, &botao2, &itens2, &celula2);
             });
-            cancelar_hover_ao_sair(&movimento);
-            botao.add_controller(movimento);
         }
         let app2 = app.clone();
         let widgets2 = widgets.clone();
@@ -1435,6 +1442,8 @@ pub(in super::super) fn limpar_documento(app: &Compartilhado, widgets: &Tela) {
         a.caminhos.clear();
         a.retrato_pendente = false;
         a.alterado = false;
+        a.original_desatualizado = false;
+        a.impressao_original = None;
         a.salvando = false;
         a.senha = None;
         a.cifrado = false;

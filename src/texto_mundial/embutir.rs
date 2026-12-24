@@ -318,7 +318,16 @@ pub fn embutir_mundial(
             }
         } else {
             let apelido = apelidos.next()?;
-            let embutida = embutir_glifos(doc, &coleta.fonte, &coleta.glifos, &coleta.tounicode)?;
+            // Estilo da face de reserva de verdade (não o
+            // pedido): é ele que a cópia relê ao reabrir.
+            let embutida = embutir_glifos(
+                doc,
+                &coleta.fonte,
+                &coleta.glifos,
+                &coleta.tounicode,
+                coleta.fonte.negrito(),
+                coleta.fonte.italico(),
+            )?;
             registradas.push((apelido.clone(), embutida.id));
             if !descricoes.contains(&embutida.descricao) {
                 descricoes.push(embutida.descricao.clone());

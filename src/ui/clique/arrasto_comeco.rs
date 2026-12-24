@@ -241,15 +241,40 @@ pub(in super::super) fn comecar_arrasto(
     y_tela: f64,
     inicio: (f64, f64),
     forcar_folha: bool,
-) {
+    estender_selecao: bool,
+) -> bool {
+    // Dentro da edição o arrasto seleciona texto no
+    // editor; mover bloco/campo só fora da edição. A
+    // camada dos editores não recebe ponteiro (cobriria
+    // a folha), então a folha traduz o arrasto em
+    // seleção no editor. Botão do meio (forcar_folha)
+    // continua rolando a folha.
+    if !forcar_folha && super::editando_no_ponto(app, widgets, inicio.0, inicio.1) {
+        let Some(ancora) =
+            super::ancorar_selecao_editor(app, widgets, inicio.0, inicio.1, estender_selecao)
+        else {
+            return false;
+        };
+        let mut a = app.borrow_mut();
+        let pagina = a.pagina_em_y(y_tela);
+        let mut arrasto = arrasto_base(
+            super::super::janela::TipoArrasto::SelecionarEditor,
+            Retangulo::new(0.0, 0.0, 0.0, 0.0),
+            pagina,
+            inicio,
+        );
+        arrasto.desloc_inicial = (ancora as f64, 0.0);
+        a.arrasto = Some(arrasto);
+        return true;
+    }
     let mut a = app.borrow_mut();
     if a.documento.is_none() {
-        return;
+        return false;
     }
     // Armado pra inserir caixa: o clique coloca a caixa,
     // arrastar não vira seleção/pan (botão do meio ainda rola).
     if (a.inserindo_caixa_texto || a.inserindo_forma.is_some()) && !forcar_folha {
-        return;
+        return false;
     }
     let (pagina, x, y) = para_pdf(&a, x_tela, y_tela);
     a.pagina = pagina;
@@ -265,7 +290,7 @@ pub(in super::super) fn comecar_arrasto(
             widgets.rolagem.vadjustment().value(),
         );
         a.arrasto = Some(arrasto);
-        return;
+        return true;
     }
     // Espaço segurado: arrastar rola a folha (pan).
     if a.espaco {
@@ -280,7 +305,7 @@ pub(in super::super) fn comecar_arrasto(
             widgets.rolagem.vadjustment().value(),
         );
         a.arrasto = Some(arrasto);
-        return;
+        return true;
     }
     // Imagem tem prioridade total no arrasto: em cima de
     // texto/campo/margem/seleção, mexe só com a imagem.
@@ -362,7 +387,7 @@ pub(in super::super) fn comecar_arrasto(
             arrasto.redimensionando = dir_x != 0 || dir_y != 0;
             arrasto.alca = (dir_x, dir_y);
             a.arrasto = Some(arrasto);
-            return;
+            return true;
         }
     }
     // Forma: sob o cursor ou já selecionada (alças fora da
@@ -431,7 +456,7 @@ pub(in super::super) fn comecar_arrasto(
             arrasto.redimensionando = dir_x != 0 || dir_y != 0;
             arrasto.alca = (dir_x, dir_y);
             a.arrasto = Some(arrasto);
-            return;
+            return true;
         }
     }
     // Dentro do retângulo de seleção: arrastar move os itens.
@@ -473,7 +498,7 @@ pub(in super::super) fn comecar_arrasto(
             }
         }
         a.arrasto = Some(arrasto);
-        return;
+        return true;
     }
     // Linha de margem (grupo Layout): só pega no traço dela.
     if a.mostrar_margens {
@@ -496,7 +521,7 @@ pub(in super::super) fn comecar_arrasto(
             arrasto.desloc_inicial = (inicial, 0.0);
             a.margem_hover = Some(qual);
             a.arrasto = Some(arrasto);
-            return;
+            return true;
         }
     }
     // Alça de largura do bloco selecionado (1 clique
@@ -541,7 +566,7 @@ pub(in super::super) fn comecar_arrasto(
             // (largura_extra inicial, deslocamento.x inicial)
             arrasto.desloc_inicial = (bloco.largura_extra, bloco.deslocamento.0);
             a.arrasto = Some(arrasto);
-            return;
+            return true;
         }
     }
     // Parágrafo sob o cursor: arrastar move o bloco inteiro.
@@ -575,7 +600,7 @@ pub(in super::super) fn comecar_arrasto(
         );
         arrasto.desloc_inicial = campo.deslocamento;
         a.arrasto = Some(arrasto);
-        return;
+        return true;
     }
     if let Some(i) = bloco_sob {
         let bloco = &a.estado.blocos[i];
@@ -599,7 +624,7 @@ pub(in super::super) fn comecar_arrasto(
         );
         arrasto.desloc_inicial = bloco.deslocamento;
         a.arrasto = Some(arrasto);
-        return;
+        return true;
     }
     // Linha do documento não arrasta direto: arrastar a
     // partir dela (ou do branco) desenha o retângulo de
@@ -615,6 +640,7 @@ pub(in super::super) fn comecar_arrasto(
         inicio,
     );
     a.arrasto = Some(arrasto);
+    true
 }
 
 /// Encaixe suave no centro/margens com guia: devolve (x, y).

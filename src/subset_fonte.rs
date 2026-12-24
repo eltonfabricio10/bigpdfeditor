@@ -357,15 +357,69 @@ fn nome_limpo(nome: &str) -> String {
     }
 }
 
-fn montar_name(nome: &str) -> Vec<u8> {
-    let familia = nome_limpo(nome);
-    let postscript: String = familia.chars().filter(|c| *c != ' ').collect();
-    let registros: [(u16, &str); 4] = [
-        (1, &familia),
-        (2, "Regular"),
-        (4, &familia),
-        (6, &postscript),
-    ];
+/// Família sem o sufixo de estilo que o nome já carrega
+/// (`LiberationSerif-Bold` -> `LiberationSerif`): quem diz o
+/// estilo é o par negrito/itálico, não o nome grudado.
+fn familia_sem_estilo(nome: &str) -> String {
+    let mut familia = nome_limpo(nome);
+    loop {
+        let mut tirou = false;
+        for estilo in [
+            "BoldItalic",
+            "BoldOblique",
+            "Italic",
+            "Oblique",
+            "Regular",
+            "Bold",
+        ] {
+            for separador in ['-', ' '] {
+                let sufixo = format!("{separador}{estilo}");
+                if familia.len() > sufixo.len() && familia.ends_with(&sufixo) {
+                    familia.truncate(familia.len() - sufixo.len());
+                    tirou = true;
+                }
+            }
+        }
+        if !tirou {
+            break;
+        }
+    }
+    let familia = familia.trim().to_string();
+    if familia.is_empty() {
+        "FonteSistema".to_string()
+    } else {
+        familia
+    }
+}
+
+/// Tabela `name` mínima com o estilo de verdade: ID1 família,
+/// ID2 subfamília, ID4 nome completo e ID6 PostScript
+/// (`DejaVu Serif` / `Bold` / `DejaVu Serif Bold` /
+/// `DejaVuSerif-Bold`). Gravar `Regular` sempre fazia o
+/// PDFium reler a cópia como peso normal mesmo em negrito —
+/// ele lê peso/estilo do nome, não de OS/2/head.
+fn montar_name(nome: &str, negrito: bool, italico: bool) -> Vec<u8> {
+    let familia = familia_sem_estilo(nome);
+    let estilo = match (negrito, italico) {
+        (true, true) => "Bold Italic",
+        (true, false) => "Bold",
+        (false, true) => "Italic",
+        (false, false) => "Regular",
+    };
+    let completo = if estilo == "Regular" {
+        familia.clone()
+    } else {
+        format!("{familia} {estilo}")
+    };
+    let postscript_base: String = familia.chars().filter(|c| *c != ' ').collect();
+    let postscript = match (negrito, italico) {
+        (true, true) => format!("{postscript_base}-BoldItalic"),
+        (true, false) => format!("{postscript_base}-Bold"),
+        (false, true) => format!("{postscript_base}-Italic"),
+        (false, false) => postscript_base,
+    };
+    let registros: [(u16, &str); 4] =
+        [(1, &familia), (2, estilo), (4, &completo), (6, &postscript)];
     let mut tabela = Vec::new();
     por_u16(&mut tabela, 0);
     por_u16(&mut tabela, registros.len() as u16);
@@ -442,17 +496,21 @@ fn montar_hmtx(sfnt: &Sfnt, bytes: &[u8], ordem: &[u16]) -> Result<Vec<u8>, Stri
 
 /// Subset pelos GIDs usados. `cmap_pares` (caractere -> GID
 /// original) alimenta a `cmap` do TTF/OTF resultante; no CFF puro
-/// ela não existe (quem embute usa ToUnicode).
+/// ela não existe (quem embute usa ToUnicode). `nome` é a
+/// família e `negrito`/`italico` o estilo da face: os dois vão
+/// pra tabela `name` refeita, pra cópia reler com o estilo.
 pub fn subset_por_glifos(
     bytes: &[u8],
     indice: u32,
     glifos: &BTreeSet<u16>,
     cmap_pares: &[(char, u16)],
     nome: &str,
+    negrito: bool,
+    italico: bool,
 ) -> Result<Subset, String> {
     let sfnt = ler_sfnt(bytes, indice)?;
     if sfnt.tabelas.contains_key(b"glyf") {
-        subset_glyf(bytes, &sfnt, glifos, cmap_pares, nome)
+        subset_glyf(bytes, &sfnt, glifos, cmap_pares, nome, negrito, italico)
     } else if sfnt.tabelas.contains_key(b"CFF ") {
         subset_cff(bytes, &sfnt, glifos)
     } else {
@@ -468,8 +526,10 @@ pub fn subset_ou_inteira(
     glifos: &BTreeSet<u16>,
     cmap_pares: &[(char, u16)],
     nome: &str,
+    negrito: bool,
+    italico: bool,
 ) -> Result<ResultadoSubset, String> {
-    match subset_por_glifos(bytes, indice, glifos, cmap_pares, nome) {
+    match subset_por_glifos(bytes, indice, glifos, cmap_pares, nome, negrito, italico) {
         Ok(subset) => Ok(ResultadoSubset::Subset(subset)),
         Err(motivo) => inteira_sinalizada(bytes, indice, &motivo),
     }
@@ -556,6 +616,8 @@ pub fn envolver_cff_otf(
     subset: &Subset,
     cmap_pares: &[(char, u16)],
     nome: &str,
+    negrito: bool,
+    italico: bool,
 ) -> Option<Vec<u8>> {
     if subset.tipo != TipoFonte::Cff {
         return None;
@@ -594,7 +656,7 @@ pub fn envolver_cff_otf(
             montar_hmtx(&sfnt, bytes_original, &subset.ordem).ok()?,
         ),
         (*b"maxp", maxp),
-        (*b"name", montar_name(nome)),
+        (*b"name", montar_name(nome, negrito, italico)),
         (*b"post", montar_post(sfnt.tabela(bytes_original, b"post"))),
     ];
     if let Some(os2) = sfnt.tabela(bytes_original, b"OS/2") {

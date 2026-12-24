@@ -66,6 +66,7 @@ pub(in super::super) fn atualizar_arrasto(
             x.rolagem_inicial,
             x.extra_rolagem,
             x.mover_inicial.clone(),
+            x.inicio,
         )
     }) else {
         return;
@@ -81,9 +82,26 @@ pub(in super::super) fn atualizar_arrasto(
         rolagem_inicial,
         extra,
         mover_inicial,
+        inicio,
     ) = arrasto;
     if let Some(arr) = &mut a.arrasto {
         arr.ultimo = (dx_tela, dy_tela);
+    }
+    // Dentro da edição: arrastar estende a seleção de
+    // texto, sem limiar, sem registrar desfazer e sem
+    // marcar alterado — selecionar não é editar.
+    if tipo == super::super::janela::TipoArrasto::SelecionarEditor {
+        let ancora = desloc_inicial.0 as i32;
+        drop(a);
+        super::estender_selecao_editor(
+            app,
+            widgets,
+            ancora,
+            inicio.0 + dx_tela + extra.0,
+            inicio.1 + dy_tela + extra.1,
+        );
+        widgets.area.set_cursor_from_name(Some("text"));
+        return;
     }
     // Limiar pequeno: clicar abre, arrastar move/rola.
     if dx_tela.abs() < 4.0 && dy_tela.abs() < 4.0 && !mexeu {
@@ -481,6 +499,7 @@ pub(in super::super) fn atualizar_arrasto(
         }
         super::super::janela::TipoArrasto::SelecaoArea => unreachable!(),
         super::super::janela::TipoArrasto::Folha => unreachable!(),
+        super::super::janela::TipoArrasto::SelecionarEditor => unreachable!(),
     }
 }
 

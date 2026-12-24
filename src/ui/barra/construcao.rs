@@ -209,8 +209,8 @@ impl Barra {
             grupo_dados.append(&botao);
             botoes_dados.push(botao);
         }
-        let botao_limpar = botao_nomeado("eraser", textos.limpar_campo);
-        grupo_dados.append(&botao_limpar);
+        let botao_excluir_preenchimento = botao_nomeado("trash", textos.excluir_preenchimento);
+        grupo_dados.append(&botao_excluir_preenchimento);
 
         // --- Imagem: geometria ---
         let grupo_geometria = grupo();
@@ -455,7 +455,7 @@ impl Barra {
             grupo_forma,
             conteudos_aba,
             contexto_atual: std::cell::Cell::new(None),
-            abas_lembradas: std::cell::Cell::new([0; 5]),
+            abas_lembradas: std::cell::Cell::new([0; 6]),
             rotulo_alinhar_folha,
             botoes_alinhar,
             rotulo_layout,
@@ -482,7 +482,7 @@ impl Barra {
             botao_dado,
             rotulo_dados,
             botoes_dados,
-            botao_limpar,
+            botao_excluir_preenchimento,
             botao_apagar_bloco,
             rotulo_espacamento,
             espacamento,
@@ -728,7 +728,10 @@ impl Barra {
         for (botao, acao) in [
             (barra.aplicar_todos.clone(), AcaoBarra::AplicarEmTodos),
             (barra.botao_dado.clone(), AcaoBarra::DadoGuardado),
-            (barra.botao_limpar.clone(), AcaoBarra::LimparCampo),
+            (
+                barra.botao_excluir_preenchimento.clone(),
+                AcaoBarra::ExcluirPreenchimento,
+            ),
             (barra.botao_apagar_bloco.clone(), AcaoBarra::ApagarBloco),
             (barra.botao_inserir_imagem.clone(), AcaoBarra::InserirImagem),
             (

@@ -921,20 +921,14 @@ pub(in super::super) fn desenhar_pagina(
         contexto.set_dash(&[], 0.0);
     }
 
-    // Itens da seleção destacados; o retângulo só enquanto
-    // arrasta (desenhando ou movendo) — soltou, ele some e
-    // ficam só os itens demarcados.
+    // Itens da seleção destacados e o retângulo visível
+    // também depois de soltar: sumir ao soltar deixava a
+    // seleção invisível (só os itens demarcados, sem a
+    // área que foi escolhida).
     if let Some(sel) = &a.selecao_area
         && sel.pagina == pagina
     {
-        let arrastando_retangulo = matches!(
-            a.arrasto.as_ref().map(|x| x.tipo),
-            Some(
-                super::super::janela::TipoArrasto::SelecaoArea
-                    | super::super::janela::TipoArrasto::MoverSelecao
-            )
-        );
-        if arrastando_retangulo {
+        {
             contexto.set_source_rgba(0.1, 0.45, 0.95, 0.10);
             contexto.rectangle(
                 sel.retangulo.x,

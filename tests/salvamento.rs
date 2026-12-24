@@ -102,7 +102,7 @@ fn gabarito_tabela_celula_a_celula_e_fonte_real() {
         .expect("bloco Biologia");
     assert_eq!(
         biologia.fonte_original.as_deref(),
-        Some("DejaVuSansCondensed")
+        Some("DejaVu Sans Condensed")
     );
     assert!((biologia.formato.tamanho - 10.0).abs() < 0.1);
     assert_eq!(biologia.formato.cor, bigpdfeditor::modelo::Cor::PRETO);
@@ -457,4 +457,372 @@ fn copia_com_foto_grande_pesa_menos_e_reabre() {
         // Renderiza sem erro (qualidade/reabertura).
         documento.renderizar(0, 1240, 1754).unwrap();
     }
+}
+
+// ---------------------------------------------------------------------
+// Salvar no original: temporário + rename, original intacto na falha
+// ---------------------------------------------------------------------
+
+fn estado_preenchido(texto: &str) -> Estado {
+    Estado {
+        campos: vec![Campo {
+            pagina: 0,
+            pagina_original: 0,
+            rotulo: "Nome:".to_string(),
+            area: Retangulo::new(152.0, 118.0, 380.0, 14.0),
+            texto: texto.to_string(),
+            texto_original: String::new(),
+            formato: Formatacao::default(),
+            deslocamento: (0.0, 0.0),
+        }],
+        ..Estado::default()
+    }
+}
+
+fn opcoes_preencher() -> OpcoesSalvar<'static> {
+    OpcoesSalvar {
+        modo: Modo::Preencher,
+        ..OpcoesSalvar::default()
+    }
+}
+
+/// Nenhum temporário do salvamento sobrando na pasta.
+fn sem_temporarios(pasta: &std::path::Path) {
+    for entrada in std::fs::read_dir(pasta).unwrap() {
+        let nome = entrada.unwrap().file_name().to_string_lossy().to_string();
+        assert!(
+            !nome.contains("bigpdfeditor-original") && !nome.contains("bigpdfeditor-copia"),
+            "temporário sobrando: {nome}"
+        );
+    }
+}
+
+fn texto_da_primeira_pagina(caminho: &std::path::Path) -> String {
+    lopdf::Document::load(caminho)
+        .unwrap()
+        .extract_text(&[1])
+        .unwrap_or_default()
+}
+
+#[test]
+fn original_preencher_salva_rele_e_sem_temporario() {
+    let pasta = pasta("original-preencher");
+    let original = pasta.join("ficha.pdf");
+    bigpdfeditor::pdf_teste::criar_ficha(&original).unwrap();
+    let antes = std::fs::read(&original).unwrap();
+    let impressao = salvamento::impressao(&original).unwrap();
+
+    let preparado = salvamento::preparar_salvar_original(
+        &original,
+        &estado_preenchido("Maria Silva"),
+        Idioma::PtBr,
+        opcoes_preencher(),
+        false,
+        Some(impressao),
+    )
+    .unwrap();
+    // Preparar não toca o original: rename é na confirmação.
+    assert_eq!(std::fs::read(&original).unwrap(), antes);
+    let nova = salvamento::confirmar_salvar_original(preparado, Idioma::PtBr).unwrap();
+    assert_ne!(nova.ino, impressao.ino, "rename troca o inode");
+    assert_ne!(std::fs::read(&original).unwrap(), antes);
+    let texto = texto_da_primeira_pagina(&original);
+    assert!(texto.contains("Maria Silva"), "relê preenchido: {texto}");
+    assert!(texto.contains("Nome"), "conteúdo original fica: {texto}");
+    sem_temporarios(&pasta);
+}
+
+#[test]
+fn original_modo_0640_preservado() {
+    use std::os::unix::fs::PermissionsExt;
+    let pasta = pasta("original-modo");
+    let original = pasta.join("ficha.pdf");
+    bigpdfeditor::pdf_teste::criar_ficha(&original).unwrap();
+    std::fs::set_permissions(&original, std::fs::Permissions::from_mode(0o640)).unwrap();
+    let preparado = salvamento::preparar_salvar_original(
+        &original,
+        &estado_preenchido("Maria Silva"),
+        Idioma::PtBr,
+        opcoes_preencher(),
+        false,
+        salvamento::impressao(&original),
+    )
+    .unwrap();
+    salvamento::confirmar_salvar_original(preparado, Idioma::PtBr).unwrap();
+    let modo = std::fs::metadata(&original).unwrap().permissions().mode() & 0o777;
+    assert_eq!(modo, 0o640);
+    sem_temporarios(&pasta);
+}
+
+#[test]
+fn original_symlink_preservado_alvo_atualizado() {
+    let pasta = pasta("original-symlink");
+    let alvo = pasta.join("real.pdf");
+    bigpdfeditor::pdf_teste::criar_ficha(&alvo).unwrap();
+    let link = pasta.join("link.pdf");
+    let _ = std::fs::remove_file(&link);
+    std::os::unix::fs::symlink(&alvo, &link).unwrap();
+
+    let preparado = salvamento::preparar_salvar_original(
+        &link,
+        &estado_preenchido("Maria Silva"),
+        Idioma::PtBr,
+        opcoes_preencher(),
+        false,
+        salvamento::impressao(&link),
+    )
+    .unwrap();
+    salvamento::confirmar_salvar_original(preparado, Idioma::PtBr).unwrap();
+    // Link continua link pro mesmo alvo; quem mudou foi o alvo.
+    assert!(
+        std::fs::symlink_metadata(&link)
+            .unwrap()
+            .file_type()
+            .is_symlink()
+    );
+    assert_eq!(std::fs::read_link(&link).unwrap(), alvo);
+    assert!(texto_da_primeira_pagina(&alvo).contains("Maria Silva"));
+    sem_temporarios(&pasta);
+}
+
+#[test]
+fn original_somente_leitura_recusa() {
+    use std::os::unix::fs::PermissionsExt;
+    let pasta = pasta("original-leitura");
+    let original = pasta.join("ficha.pdf");
+    bigpdfeditor::pdf_teste::criar_ficha(&original).unwrap();
+    let antes = std::fs::read(&original).unwrap();
+    std::fs::set_permissions(&original, std::fs::Permissions::from_mode(0o444)).unwrap();
+    let erro = salvamento::preparar_salvar_original(
+        &original,
+        &estado_preenchido("Maria Silva"),
+        Idioma::PtBr,
+        opcoes_preencher(),
+        false,
+        salvamento::impressao(&original),
+    )
+    .err()
+    .expect("só-leitura tinha que recusar");
+    assert_eq!(
+        erro.to_string(),
+        Idioma::PtBr.textos().arquivo_somente_leitura
+    );
+    assert_eq!(std::fs::read(&original).unwrap(), antes);
+    sem_temporarios(&pasta);
+    std::fs::set_permissions(&original, std::fs::Permissions::from_mode(0o644)).unwrap();
+}
+
+#[test]
+fn original_impressao_divergente_recusa_intacto() {
+    let pasta = pasta("original-mudou");
+    let original = pasta.join("ficha.pdf");
+    bigpdfeditor::pdf_teste::criar_ficha(&original).unwrap();
+    let impressao = salvamento::impressao(&original).unwrap();
+    // Mudou por fora depois da abertura.
+    let mut bytes = std::fs::read(&original).unwrap();
+    bytes.push(b'\n');
+    std::fs::write(&original, &bytes).unwrap();
+
+    let erro = salvamento::preparar_salvar_original(
+        &original,
+        &estado_preenchido("Maria Silva"),
+        Idioma::PtBr,
+        opcoes_preencher(),
+        false,
+        Some(impressao),
+    )
+    .err()
+    .expect("impressão divergente tinha que recusar");
+    assert_eq!(
+        erro.to_string(),
+        Idioma::PtBr.textos().arquivo_mudou_no_disco
+    );
+    assert_eq!(std::fs::read(&original).unwrap(), bytes);
+    sem_temporarios(&pasta);
+
+    // E divergindo entre preparar e confirmar, idem.
+    let preparado = salvamento::preparar_salvar_original(
+        &original,
+        &estado_preenchido("Maria Silva"),
+        Idioma::PtBr,
+        opcoes_preencher(),
+        false,
+        salvamento::impressao(&original),
+    )
+    .unwrap();
+    let mut bytes2 = std::fs::read(&original).unwrap();
+    bytes2.push(b'\n');
+    std::fs::write(&original, &bytes2).unwrap();
+    let erro = salvamento::confirmar_salvar_original(preparado, Idioma::PtBr)
+        .expect_err("mudou durante o salvamento tinha que recusar");
+    assert_eq!(
+        erro.to_string(),
+        Idioma::PtBr.textos().arquivo_mudou_no_disco
+    );
+    assert_eq!(std::fs::read(&original).unwrap(), bytes2);
+    sem_temporarios(&pasta);
+}
+
+#[test]
+fn original_descartar_e_falha_do_escritor_deixam_original_intacto() {
+    let pasta = pasta("original-descartar");
+    let original = pasta.join("ficha.pdf");
+    bigpdfeditor::pdf_teste::criar_ficha(&original).unwrap();
+    let antes = std::fs::read(&original).unwrap();
+
+    // Descartar (editou enquanto salvava): byte a byte igual.
+    let preparado = salvamento::preparar_salvar_original(
+        &original,
+        &estado_preenchido("Maria Silva"),
+        Idioma::PtBr,
+        opcoes_preencher(),
+        false,
+        salvamento::impressao(&original),
+    )
+    .unwrap();
+    preparado.descartar();
+    assert_eq!(std::fs::read(&original).unwrap(), antes);
+    sem_temporarios(&pasta);
+
+    // Falha do escritor (parágrafo que estoura sem fim):
+    // erro, original byte a byte, sem temporário.
+    let formato = Formatacao::default();
+    let estado = Estado {
+        blocos: vec![Bloco {
+            pagina: 0,
+            pagina_original: 0,
+            area: Retangulo::new(56.0, 398.0, 483.0, 48.0),
+            texto_original: "Declaro que as informações prestadas nesta ficha".into(),
+            texto: "palavra\n".repeat(15_000),
+            formato: formato.clone(),
+            formato_original: formato,
+            fonte_original: None,
+            fonte_recurso: None,
+            trechos: Vec::new(),
+            trechos_originais: Vec::new(),
+            deslocamento: (0.0, 0.0),
+            largura_extra: 0.0,
+        }],
+        ..Estado::default()
+    };
+    let erro = salvamento::preparar_salvar_original(
+        &original,
+        &estado,
+        Idioma::PtBr,
+        OpcoesSalvar {
+            modo: Modo::Editar,
+            ..OpcoesSalvar::default()
+        },
+        false,
+        salvamento::impressao(&original),
+    )
+    .err()
+    .expect("estouro tinha que falhar");
+    assert_eq!(
+        erro.to_string(),
+        Idioma::PtBr.textos().estouro_grande_demais
+    );
+    assert_eq!(std::fs::read(&original).unwrap(), antes);
+    sem_temporarios(&pasta);
+}
+
+#[test]
+fn copia_nunca_e_o_original_guardas_antigas() {
+    let pasta = pasta("original-guardas");
+    let original = pasta.join("ficha.pdf");
+    bigpdfeditor::pdf_teste::criar_ficha(&original).unwrap();
+    let antes = std::fs::read(&original).unwrap();
+    // Destino é o próprio original.
+    assert!(
+        salvamento::salvar_copia(
+            &original,
+            &original,
+            &estado_preenchido("Maria Silva"),
+            Idioma::PtBr,
+            opcoes_preencher(),
+            false,
+        )
+        .is_err()
+    );
+    // Destino é hardlink do original: mesmo arquivo.
+    let link = pasta.join("hardlink.pdf");
+    let _ = std::fs::remove_file(&link);
+    std::fs::hard_link(&original, &link).unwrap();
+    assert!(
+        salvamento::salvar_copia(
+            &original,
+            &link,
+            &estado_preenchido("Maria Silva"),
+            Idioma::PtBr,
+            opcoes_preencher(),
+            false,
+        )
+        .is_err()
+    );
+    assert_eq!(std::fs::read(&original).unwrap(), antes);
+}
+
+#[test]
+fn original_cifrado_recifrado_e_sem_senha() {
+    use bigpdfeditor::cifrado::{
+        self, EscolhaProtecao, NovaProtecao, NovoAlgoritmo, Permissoes, ProtecaoAplicada,
+    };
+    let pasta = pasta("original-cifrado");
+    for (nome, escolha, senha, esperado_cifrado) in [
+        (
+            "recifrado",
+            EscolhaProtecao::RecifrarMesmaSenha,
+            "usuario123",
+            true,
+        ),
+        ("sem-senha", EscolhaProtecao::SemSenha, "dono456", false),
+    ] {
+        let base = pasta.join(format!("{nome}-base.pdf"));
+        bigpdfeditor::pdf_teste::criar_ficha(&base).unwrap();
+        let mut doc = cifrado::carregar_documento(&base).unwrap();
+        cifrado::aplicar_protecao(
+            &mut doc,
+            &NovaProtecao {
+                senha_usuario: "usuario123",
+                senha_dono: "dono456",
+                permissoes: Permissoes::todas(),
+                algoritmo: NovoAlgoritmo::AesV2_128,
+                criptografa_metadados: true,
+            },
+        )
+        .unwrap();
+        let original = pasta.join(format!("{nome}.pdf"));
+        doc.save(&original).unwrap();
+
+        let preparado = salvamento::preparar_salvar_original(
+            &original,
+            &estado_preenchido("Maria Silva"),
+            Idioma::PtBr,
+            OpcoesSalvar {
+                senha: Some(senha),
+                modo: Modo::Preencher,
+                protecao: escolha,
+                progresso: None,
+            },
+            true,
+            salvamento::impressao(&original),
+        )
+        .unwrap();
+        assert_eq!(
+            preparado.relatorio.protecao_aplicada,
+            if esperado_cifrado {
+                ProtecaoAplicada::Recifrada
+            } else {
+                ProtecaoAplicada::RemovidaExplicita
+            },
+            "{nome}"
+        );
+        salvamento::confirmar_salvar_original(preparado, Idioma::PtBr).unwrap();
+        let relido = cifrado::carregar_documento(&original).unwrap();
+        assert_eq!(cifrado::eh_cifrado(&relido), esperado_cifrado, "{nome}");
+        if !esperado_cifrado {
+            assert!(texto_da_primeira_pagina(&original).contains("Maria Silva"));
+        }
+    }
+    sem_temporarios(&pasta);
 }

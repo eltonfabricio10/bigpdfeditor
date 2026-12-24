@@ -249,29 +249,17 @@ pub struct Caixinha {
     pub marcada: bool,
 }
 
-/// Caixa do X dentro do vão da caixinha: centrada, com
-/// respiro pra ponta do traço não tocar no
-/// colchete/parêntese. Vão estreito e alto não estica o X
-/// na vertical (diagonal em pé, espremido) nem encolhe ele
-/// a um borrão: proporção presa, ocupando o vão.
-/// Mesma conta na tela e na cópia. Devolve (área, espessura).
+/// Caixa do X da caixinha: grande e proporcional, como
+/// X de caneta — altura quase a do colchete/parêntese e
+/// largura ~0,85 da altura. Preso dentro do vão estreito
+/// de [ ] ele ficava pequeno e espremido (foto do Elton);
+/// centrado, pode passar um fio sobre o colchete, igual
+/// à mão. Mesma conta na tela e na cópia.
+/// Devolve (área, espessura).
 pub fn area_x_caixinha(area: Retangulo) -> (Retangulo, f64) {
-    let menor = area.largura.min(area.altura).max(1.0);
-    let espessura = (menor * 0.18).clamp(0.9, 2.2);
-    // Respiro curto: vão de [ ] tem ~5pt, respiro grande
-    // encolhia o X a um borrão. Um fio basta pra não tocar.
-    let respiro = (menor * 0.08).clamp(0.35, 1.2);
-    // Ocupa o vão sem tocar, com a proporção da diagonal
-    // presa em 1,35: quadrado puro no vão estreito virava
-    // um borrãozinho perdido; altura cheia espremia.
-    let mut largura = (area.largura - respiro * 2.0).max(1.0);
-    let mut altura = (area.altura - respiro * 2.0).max(1.0);
-    if altura > largura * 1.35 {
-        altura = largura * 1.35;
-    }
-    if largura > altura * 1.35 {
-        largura = altura * 1.35;
-    }
+    let altura = (area.altura * 0.98).max(1.0);
+    let largura = (altura * 0.85).max(1.0);
+    let espessura = (altura * 0.15).clamp(1.1, 2.4);
     let x = area.x + (area.largura - largura) / 2.0;
     let y = area.y + (area.altura - altura) / 2.0;
     (Retangulo::new(x, y, largura, altura), espessura)

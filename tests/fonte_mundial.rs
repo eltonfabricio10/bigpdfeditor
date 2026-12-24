@@ -144,7 +144,15 @@ fn pdf_com_fonte(caminho: &Path, fonte: &fonte::FonteSistema, texto: &str) {
     let tounicode: BTreeMap<u16, String> =
         pares.iter().map(|(c, gid)| (*gid, c.to_string())).collect();
     let mut doc = lopdf::Document::with_version("1.7");
-    let embutida = fonte::embutir_glifos(&mut doc, fonte, &glifos, &tounicode).unwrap();
+    let embutida = fonte::embutir_glifos(
+        &mut doc,
+        fonte,
+        &glifos,
+        &tounicode,
+        fonte.negrito(),
+        fonte.italico(),
+    )
+    .unwrap();
     let codigos: Vec<u8> = texto
         .chars()
         .flat_map(|c| {
@@ -255,7 +263,16 @@ fn subset_ttf_bem_menor_e_valido() {
     }
     let texto = "Olá coração açúcar informações serviço ação 123";
     let (glifos, pares) = subset_fonte::pares_do_texto(texto, fonte_mapa(&fonte, texto));
-    let subset = subset_fonte::subset_por_glifos(&bytes, indice, &glifos, &pares, &nome).unwrap();
+    let subset = subset_fonte::subset_por_glifos(
+        &bytes,
+        indice,
+        &glifos,
+        &pares,
+        &nome,
+        fonte.negrito(),
+        fonte.italico(),
+    )
+    .unwrap();
     eprintln!(
         "subset TTF: {} KB -> {} KB ({} glifos)",
         bytes.len() / 1024,
@@ -306,8 +323,13 @@ fn subset_fallback_inteira_sinalizado() {
     };
     let bytes = std::fs::read(&caminho).unwrap();
     let glifos: BTreeSet<u16> = [65, 60000].into_iter().collect();
-    assert!(subset_fonte::subset_por_glifos(&bytes, indice, &glifos, &[], "Teste").is_err());
-    match subset_fonte::subset_ou_inteira(&bytes, indice, &glifos, &[], "Teste").unwrap() {
+    assert!(
+        subset_fonte::subset_por_glifos(&bytes, indice, &glifos, &[], "Teste", false, false)
+            .is_err()
+    );
+    match subset_fonte::subset_ou_inteira(&bytes, indice, &glifos, &[], "Teste", false, false)
+        .unwrap()
+    {
         ResultadoSubset::Inteira {
             motivo,
             bytes: inteira,
@@ -338,7 +360,16 @@ fn cff_otf_subset_sem_trocar_de_fonte() {
     assert_eq!(fonte.tipo(), TipoFonte::Cff);
     let texto = "Olá coração açúcar 123";
     let (glifos, pares) = subset_fonte::pares_do_texto(texto, fonte_mapa(&fonte, texto));
-    let subset = subset_fonte::subset_por_glifos(&bytes, 0, &glifos, &pares, &nome).unwrap();
+    let subset = subset_fonte::subset_por_glifos(
+        &bytes,
+        0,
+        &glifos,
+        &pares,
+        &nome,
+        fonte.negrito(),
+        fonte.italico(),
+    )
+    .unwrap();
     eprintln!(
         "subset CFF: {} KB -> {} KB ({} glifos)",
         bytes.len() / 1024,
@@ -355,15 +386,32 @@ fn cff_otf_subset_sem_trocar_de_fonte() {
         .filter(|c| fonte.glifo(*c).is_some())
         .collect();
     let (glifos, pares) = subset_fonte::pares_do_texto(&latino, fonte_mapa(&fonte, &latino));
-    let subset_latino = subset_fonte::subset_por_glifos(&bytes, 0, &glifos, &pares, &nome)
-        .expect("subset CFF latino estendido falhou");
+    let subset_latino = subset_fonte::subset_por_glifos(
+        &bytes,
+        0,
+        &glifos,
+        &pares,
+        &nome,
+        fonte.negrito(),
+        fonte.italico(),
+    )
+    .expect("subset CFF latino estendido falhou");
     eprintln!(
         "subset CFF latino estendido: {} glifos -> {} KB",
         glifos.len(),
         subset_latino.bytes.len() / 1024
     );
     // Invólucro OTF valida em ferramenta de fonte e reparseia.
-    let otf = subset_fonte::envolver_cff_otf(&bytes, 0, &subset, &pares, &nome).unwrap();
+    let otf = subset_fonte::envolver_cff_otf(
+        &bytes,
+        0,
+        &subset,
+        &pares,
+        &nome,
+        fonte.negrito(),
+        fonte.italico(),
+    )
+    .unwrap();
     assert!(subset_fonte::verificar_checksum_sfnt(&otf));
     let reparsada = fonte::ler_fonte(otf.clone(), nome.clone(), 0).unwrap();
     for c in texto.chars().filter(|c| !c.is_whitespace()) {
@@ -419,7 +467,16 @@ fn cjk_cff_de_colecao_subset_e_extrai() {
         return;
     }
     let (glifos, pares) = subset_fonte::pares_do_texto(texto, fonte_mapa(&fonte, texto));
-    let subset = subset_fonte::subset_por_glifos(&bytes, indice, &glifos, &pares, &nome).unwrap();
+    let subset = subset_fonte::subset_por_glifos(
+        &bytes,
+        indice,
+        &glifos,
+        &pares,
+        &nome,
+        fonte.negrito(),
+        fonte.italico(),
+    )
+    .unwrap();
     eprintln!(
         "subset CJK ({:?}, arquivo {} KB): {} KB, {} glifos",
         fonte.tipo(),
@@ -433,7 +490,16 @@ fn cjk_cff_de_colecao_subset_e_extrai() {
         subset.bytes.len()
     );
     if subset.tipo == TipoFonte::Cff {
-        let otf = subset_fonte::envolver_cff_otf(&bytes, indice, &subset, &pares, &nome).unwrap();
+        let otf = subset_fonte::envolver_cff_otf(
+            &bytes,
+            indice,
+            &subset,
+            &pares,
+            &nome,
+            fonte.negrito(),
+            fonte.italico(),
+        )
+        .unwrap();
         let arquivo = pasta("subset-cjk").join("subset.otf");
         std::fs::write(&arquivo, &otf).unwrap();
         if let Some(ok) = fonttools_confere(&arquivo, texto) {
@@ -477,8 +543,16 @@ fn cjk_muitos_caracteres_subset_nao_cai_pra_inteira() {
         "fonte CJK cobre pouco: pulando"
     );
     let (glifos, pares) = subset_fonte::pares_do_texto(&texto, fonte_mapa(&fonte, &texto));
-    let resultado =
-        subset_fonte::subset_ou_inteira(&bytes, indice, &glifos, &pares, &nome).unwrap();
+    let resultado = subset_fonte::subset_ou_inteira(
+        &bytes,
+        indice,
+        &glifos,
+        &pares,
+        &nome,
+        fonte.negrito(),
+        fonte.italico(),
+    )
+    .unwrap();
     eprintln!(
         "subset CJK 300+: subset={} {} KB de {} KB",
         resultado.eh_subset(),

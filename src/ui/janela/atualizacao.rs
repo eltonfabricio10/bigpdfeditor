@@ -52,13 +52,7 @@ pub(in super::super) fn atualizar(app: &Compartilhado, widgets: &Tela) {
                 && let Some(bloco) = a.estado.blocos.get(i)
             {
                 let delta = super::super::tela::delta_bruto_bloco(bloco);
-                let altura = reflow::altura_editor(
-                    &bloco.texto,
-                    reflow::largura_bloco(bloco),
-                    &bloco.formato,
-                    bloco.area.altura,
-                    bloco.foi_editado(),
-                );
+                let altura = reflow::altura_editor_bloco(bloco);
                 a.edicao_congelada = Some((i, delta, altura));
             }
         } else {
@@ -111,6 +105,7 @@ pub(in super::super) fn atualizar(app: &Compartilhado, widgets: &Tela) {
             .unwrap_or_else(|| a.config.formato_padrao.clone());
         let contexto = match a.selecao {
             Selecao::Campo(_) => ContextoPainel::Campo,
+            Selecao::Caixinha(_) => ContextoPainel::Caixinha,
             Selecao::Bloco(_) => ContextoPainel::Paragrafo,
             Selecao::Imagem(_) | Selecao::ImagemOriginal(_) => ContextoPainel::Imagem,
             Selecao::Forma(_) => ContextoPainel::Forma,
@@ -130,16 +125,22 @@ pub(in super::super) fn atualizar(app: &Compartilhado, widgets: &Tela) {
         };
         let textos = a.textos();
         let extras = {
-            let dados = [
-                (0usize, textos.nome_guardado, &a.config.nome),
-                (1, textos.endereco_guardado, &a.config.endereco),
-                (2, textos.telefone_guardado, &a.config.telefone),
-                (3, textos.cidade_guardada, &a.config.cidade),
-            ]
-            .into_iter()
-            .filter(|(_, _, valor)| !valor.trim().is_empty())
-            .map(|(i, rotulo, valor)| (i, rotulo.to_string(), valor.clone()))
-            .collect();
+            // Caixinha não usa dado guardado: lateral dela é
+            // só o Excluir preenchimento.
+            let dados = if matches!(a.selecao, Selecao::Caixinha(_)) {
+                Vec::new()
+            } else {
+                [
+                    (0usize, textos.nome_guardado, &a.config.nome),
+                    (1, textos.endereco_guardado, &a.config.endereco),
+                    (2, textos.telefone_guardado, &a.config.telefone),
+                    (3, textos.cidade_guardada, &a.config.cidade),
+                ]
+                .into_iter()
+                .filter(|(_, _, valor)| !valor.trim().is_empty())
+                .map(|(i, rotulo, valor)| (i, rotulo.to_string(), valor.clone()))
+                .collect()
+            };
             let (campo_tem_texto, imagem_area, fonte_original, fonte_familia) = match a.selecao {
                 Selecao::Campo(i) => {
                     let campo = a.estado.campos.get(i);
@@ -189,6 +190,19 @@ pub(in super::super) fn atualizar(app: &Compartilhado, widgets: &Tela) {
                 Selecao::ImagemOriginal(i) => (
                     false,
                     a.imagens_originais.get(i).map(|o| o.area),
+                    None,
+                    None,
+                ),
+                // Botão Excluir preenchimento aparece com a
+                // caixinha marcada (campo_tem_texto é o
+                // "tem preenchimento" dos dois).
+                Selecao::Caixinha(i) => (
+                    a.estado
+                        .caixinhas
+                        .get(i)
+                        .map(|c| c.marcada)
+                        .unwrap_or(false),
+                    None,
                     None,
                     None,
                 ),
@@ -344,7 +358,7 @@ pub(in super::super) fn atualizar(app: &Compartilhado, widgets: &Tela) {
     for (nome, acao) in widgets.acoes_menu.borrow().iter() {
         let ligado = match nome.as_str() {
             "abrir" | "configuracoes" | "sobre" | "tema" | "lateral-lado" | "sair" => true,
-            "salvar" => tem_doc && !salvando,
+            "salvar" | "salvar-original" => tem_doc && !salvando,
             "desfazer" => pode_desfazer,
             "refazer" => pode_refazer,
             "copiar" => tem_doc && (tem_selecao_area || tem_selecao),
@@ -480,6 +494,12 @@ pub(in super::super) fn verificar_borda_arrasto(app: &Compartilhado, widgets: &T
             *widgets2.timer_borda.borrow_mut() = None;
             return gtk4::glib::ControlFlow::Break;
         }
+        // Extra só pelo que a rolagem andou de verdade:
+        // abaixo da última página o ajuste já está no teto
+        // e somar o passo inteiro acumulava deslocamento
+        // fantasma — o bloco enroscava no fundo e não subia
+        // de volta sem desfazer todo o excesso acumulado.
+        let (h_antes, v_antes) = (hadj.value(), vadj.value());
         hadj.set_value((hadj.value() + passo_x).clamp(
             hadj.lower(),
             (hadj.upper() - hadj.page_size()).max(hadj.lower()),
@@ -491,8 +511,8 @@ pub(in super::super) fn verificar_borda_arrasto(app: &Compartilhado, widgets: &T
         {
             let mut a = app.borrow_mut();
             if let Some(arr) = &mut a.arrasto {
-                arr.extra_rolagem.0 += passo_x;
-                arr.extra_rolagem.1 += passo_y;
+                arr.extra_rolagem.0 += hadj.value() - h_antes;
+                arr.extra_rolagem.1 += vadj.value() - v_antes;
             }
         }
         atualizar_arrasto(&app, &widgets2, ultimo.0, ultimo.1);

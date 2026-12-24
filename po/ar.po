@@ -529,8 +529,8 @@ msgid "About BigPDFEditor"
 msgstr "حول BigPDFEditor"
 
 #. campo: sobre_texto
-msgid "Fill in forms and rewrite paragraphs in a PDF, saving a copy. The original is never overwritten."
-msgstr "املأ النماذج وأعد كتابة الفقرات في ملف PDF مع حفظ نسخة. لا يُستبدل الملف الأصلي أبدًا."
+msgid "Fill in forms and rewrite paragraphs in a PDF, saving a copy — or, only if you confirm, saving to the original itself."
+msgstr "املأ النماذج وأعد كتابة الفقرات في ملف PDF، مع الحفظ كنسخة — أو، فقط إذا أكّدت، الحفظ في الملف الأصلي نفسه."
 
 #. campo: preencher
 msgid "Fill in"
@@ -552,9 +552,9 @@ msgstr "المستند"
 msgid "Replace image"
 msgstr "استبدال الصورة"
 
-#. campo: limpar_campo
-msgid "Clear field"
-msgstr "مسح الحقل"
+#. campo: excluir_preenchimento
+msgid "Delete filling"
+msgstr "حذف التعبئة"
 
 #. campo: dados_guardados
 msgid "Saved details"
@@ -853,6 +853,58 @@ msgstr "اللوحة الجانبية على اليمين"
 #. campo: fonte_equivalente_aviso
 msgid "The original font does not have {letras}; that part came out in an equivalent font."
 msgstr "الخط الأصلي لا يحتوي على {letras}؛ خرج هذا الجزء بخط مكافئ."
+
+#. campo: salvar_original
+msgid "Save to the original"
+msgstr "الحفظ في الملف الأصلي"
+
+#. campo: salvar_original_titulo
+msgid "Overwrite the original?"
+msgstr "الكتابة فوق الملف الأصلي؟"
+
+#. campo: salvar_original_texto
+msgid "The file {nome} will be replaced by the edited version. There is no undo for this."
+msgstr "سيتم استبدال الملف {nome} بالنسخة المعدّلة. لا يمكن التراجع عن هذا."
+
+#. campo: salvando_original
+msgid "Saving to the original…"
+msgstr "جارٍ الحفظ في الملف الأصلي…"
+
+#. campo: original_salvo
+msgid "Saved to the original."
+msgstr "تم الحفظ في الملف الأصلي."
+
+#. campo: protecao_texto_original
+msgid "This PDF is password-protected. How should the original be saved?"
+msgstr "ملف PDF هذا محمي بكلمة مرور. كيف يجب حفظ الملف الأصلي؟"
+
+#. campo: original_recifrado
+msgid "Saved to the original with the same password."
+msgstr "تم الحفظ في الملف الأصلي بنفس كلمة المرور."
+
+#. campo: original_sem_senha
+msgid "Saved to the original without a password."
+msgstr "تم الحفظ في الملف الأصلي دون كلمة مرور."
+
+#. campo: nao_consegui_salvar_original
+msgid "Could not save to the original: {erro}"
+msgstr "تعذّر الحفظ في الملف الأصلي: {erro}"
+
+#. campo: arquivo_mudou_no_disco
+msgid "The file changed on disk since it was opened. Save a copy or reopen the file."
+msgstr "تغيّر الملف على القرص منذ فتحه. احفظ نسخة أو أعد فتح الملف."
+
+#. campo: original_ja_salvo
+msgid "The original is already saved."
+msgstr "الملف الأصلي محفوظ بالفعل."
+
+#. campo: editou_enquanto_salvava
+msgid "You edited while it was saving; save again."
+msgstr "لقد حرّرت أثناء الحفظ؛ احفظ مرة أخرى."
+
+#. campo: arquivo_somente_leitura
+msgid "This file is read-only, so the original cannot be overwritten. Save a copy instead."
+msgstr "هذا الملف للقراءة فقط، لذا لا يمكن الكتابة فوق الملف الأصلي. احفظ نسخة بدلًا من ذلك."
 
 #. campo: menu_sobre
 msgid "About"

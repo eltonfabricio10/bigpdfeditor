@@ -26,7 +26,7 @@ pub enum AcaoBarra {
     DadoGuardado,
     /// Dado guardado nomeado: 0 nome, 1 endereço, 2 telefone, 3 cidade.
     DadoNomeado(usize),
-    LimparCampo,
+    ExcluirPreenchimento,
     ApagarBloco,
     Espacamento(f64),
     RecuoPrimeiraLinha(bool),
@@ -71,6 +71,7 @@ pub enum AcaoBarra {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum ContextoPainel {
     Campo,
+    Caixinha,
     Paragrafo,
     Imagem,
     Forma,
@@ -142,7 +143,7 @@ pub struct Barra {
     grupo_forma: gtk4::Box,
     conteudos_aba: Vec<gtk4::Box>,
     contexto_atual: std::cell::Cell<Option<ContextoPainel>>,
-    abas_lembradas: std::cell::Cell<[usize; 5]>,
+    abas_lembradas: std::cell::Cell<[usize; 6]>,
     rotulo_alinhar_folha: gtk4::Label,
     botoes_alinhar: Vec<gtk4::Button>,
     rotulo_layout: gtk4::Label,
@@ -172,7 +173,7 @@ pub struct Barra {
     botao_dado: gtk4::Button,
     rotulo_dados: gtk4::Label,
     botoes_dados: Vec<gtk4::Button>,
-    botao_limpar: gtk4::Button,
+    botao_excluir_preenchimento: gtk4::Button,
     botao_apagar_bloco: gtk4::Button,
     rotulo_espacamento: gtk4::Label,
     espacamento: gtk4::DropDown,

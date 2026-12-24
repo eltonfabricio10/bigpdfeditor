@@ -42,7 +42,10 @@ impl Barra {
         self.aplicar_todos
             .set_tooltip_text(Some(textos.aplicar_todos_dica));
         self.rotulo_dados.set_text(textos.dados_guardados);
-        rotulo_botao(&self.botao_limpar, textos.limpar_campo);
+        rotulo_botao(
+            &self.botao_excluir_preenchimento,
+            textos.excluir_preenchimento,
+        );
         rotulo_botao(&self.botao_apagar_bloco, textos.apagar_bloco);
         self.rotulo_espacamento.set_text(textos.espacamento_linhas);
         self.espacamento
@@ -129,6 +132,7 @@ impl Barra {
     pub(super) fn indice_contexto(contexto: ContextoPainel) -> usize {
         match contexto {
             ContextoPainel::Campo => 0,
+            ContextoPainel::Caixinha => 5,
             ContextoPainel::Paragrafo => 1,
             ContextoPainel::Imagem => 2,
             ContextoPainel::Forma => 3,
@@ -145,6 +149,9 @@ impl Barra {
                 (textos.cor_padrao_rotulo, "palette", vec![&self.grupo_cor]),
                 (textos.dados_guardados, "user", vec![&self.grupo_dados]),
             ],
+            ContextoPainel::Caixinha => {
+                vec![(textos.dados_guardados, "user", vec![&self.grupo_dados])]
+            }
             ContextoPainel::Paragrafo => vec![
                 (textos.fonte, "typography", vec![&self.grupo_fonte]),
                 (textos.cor_padrao_rotulo, "palette", vec![&self.grupo_cor]),
@@ -326,7 +333,7 @@ impl Barra {
         extras: &PainelExtras,
     ) {
         self.titulo.set_text(match contexto {
-            ContextoPainel::Campo => textos.preencher,
+            ContextoPainel::Campo | ContextoPainel::Caixinha => textos.preencher,
             ContextoPainel::Paragrafo => textos.editar_texto,
             ContextoPainel::Imagem => textos.imagem,
             ContextoPainel::Forma => textos.forma,
@@ -403,7 +410,8 @@ impl Barra {
                 None => botao.set_visible(false),
             }
         }
-        self.botao_limpar.set_visible(extras.campo_tem_texto);
+        self.botao_excluir_preenchimento
+            .set_visible(extras.campo_tem_texto);
 
         self.atualizando.set(true);
         self.outra_cor.set_rgba(&gtk4::gdk::RGBA::new(
@@ -413,8 +421,13 @@ impl Barra {
             1.0,
         ));
         // Seleção: nome escolhido na lista real; sem nome e
-        // com detectada, a detectada (topo, ★); sem nome nem
-        // detectada, a equivalente da família na lista.
+        // com detectada que casa um item da lista do sistema,
+        // esse item (a cópia reaberta reconhece a fonte
+        // escolhida, sem ★ duplicando o mesmo nome); detectada
+        // fora da lista, o topo (★); sem nome nem detectada, a
+        // equivalente da família na lista. Só a seleção muda:
+        // `nome_fonte` continua `None` e a original do PDF
+        // segue mandando na tela/cópia.
         let desloc = usize::from(self.fonte_detectada.borrow().is_some());
         let indice_fonte = match (&formato.nome_fonte, &lista_sistema) {
             (Some(nome), Some(lista)) => lista
@@ -422,6 +435,15 @@ impl Barra {
                 .position(|(n, _)| n.eq_ignore_ascii_case(nome))
                 .map(|i| i + desloc)
                 .unwrap_or(0),
+            (None, Some(lista))
+                if desloc == 1 && formato.familia == self.familia_detectada.get() =>
+            {
+                nome_detectada
+                    .as_ref()
+                    .and_then(|nome| lista.iter().position(|(n, _)| n.eq_ignore_ascii_case(nome)))
+                    .map(|i| i + desloc)
+                    .unwrap_or(0)
+            }
             (None, _) if desloc == 1 && formato.familia == self.familia_detectada.get() => 0,
             (None, Some(lista)) => lista
                 .iter()

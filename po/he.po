@@ -529,8 +529,8 @@ msgid "About BigPDFEditor"
 msgstr "אודות BigPDFEditor"
 
 #. campo: sobre_texto
-msgid "Fill in forms and rewrite paragraphs in a PDF, saving a copy. The original is never overwritten."
-msgstr "מילוי טפסים ושכתוב פסקאות ב-PDF, עם שמירת עותק. הקובץ המקורי לעולם אינו נדרס."
+msgid "Fill in forms and rewrite paragraphs in a PDF, saving a copy — or, only if you confirm, saving to the original itself."
+msgstr "מילוי טפסים ושכתוב פסקאות בקובץ PDF, בשמירת עותק — או, רק אם תאשרו, בשמירה בקובץ המקורי עצמו."
 
 #. campo: preencher
 msgid "Fill in"
@@ -552,9 +552,9 @@ msgstr "מסמך"
 msgid "Replace image"
 msgstr "החלפת תמונה"
 
-#. campo: limpar_campo
-msgid "Clear field"
-msgstr "ניקוי שדה"
+#. campo: excluir_preenchimento
+msgid "Delete filling"
+msgstr "מחיקת מילוי"
 
 #. campo: dados_guardados
 msgid "Saved details"
@@ -853,6 +853,58 @@ msgstr "חלונית צד מימין"
 #. campo: fonte_equivalente_aviso
 msgid "The original font does not have {letras}; that part came out in an equivalent font."
 msgstr "בגופן המקורי אין {letras}; החלק הזה יצא בגופן שווה־ערך."
+
+#. campo: salvar_original
+msgid "Save to the original"
+msgstr "שמירה בקובץ המקורי"
+
+#. campo: salvar_original_titulo
+msgid "Overwrite the original?"
+msgstr "לדרוס את הקובץ המקורי?"
+
+#. campo: salvar_original_texto
+msgid "The file {nome} will be replaced by the edited version. There is no undo for this."
+msgstr "הקובץ {nome} יוחלף בגרסה הערוכה. אי אפשר לבטל זאת."
+
+#. campo: salvando_original
+msgid "Saving to the original…"
+msgstr "שומר בקובץ המקורי…"
+
+#. campo: original_salvo
+msgid "Saved to the original."
+msgstr "נשמר בקובץ המקורי."
+
+#. campo: protecao_texto_original
+msgid "This PDF is password-protected. How should the original be saved?"
+msgstr "קובץ PDF זה מוגן בסיסמה. איך לשמור את הקובץ המקורי?"
+
+#. campo: original_recifrado
+msgid "Saved to the original with the same password."
+msgstr "נשמר בקובץ המקורי עם אותה סיסמה."
+
+#. campo: original_sem_senha
+msgid "Saved to the original without a password."
+msgstr "נשמר בקובץ המקורי ללא סיסמה."
+
+#. campo: nao_consegui_salvar_original
+msgid "Could not save to the original: {erro}"
+msgstr "לא הצלחתי לשמור בקובץ המקורי: {erro}"
+
+#. campo: arquivo_mudou_no_disco
+msgid "The file changed on disk since it was opened. Save a copy or reopen the file."
+msgstr "הקובץ השתנה בדיסק מאז שנפתח. שמרו עותק או פתחו את הקובץ מחדש."
+
+#. campo: original_ja_salvo
+msgid "The original is already saved."
+msgstr "הקובץ המקורי כבר שמור."
+
+#. campo: editou_enquanto_salvava
+msgid "You edited while it was saving; save again."
+msgstr "ערכת בזמן השמירה; שמרו שוב."
+
+#. campo: arquivo_somente_leitura
+msgid "This file is read-only, so the original cannot be overwritten. Save a copy instead."
+msgstr "קובץ זה לקריאה בלבד, לכן אי אפשר לדרוס את הקובץ המקורי. שמרו עותק במקום זאת."
 
 #. campo: menu_sobre
 msgid "About"

@@ -669,20 +669,15 @@ pub fn salvar_copia_opcoes(
             // menos altura original (linhas originais × simples).
             // Corrigir uma letra sem mudar linhas/espaçamento não
             // empurra; espaçamento maior empurra mesmo sem linha nova.
-            let altura_linha = bloco.formato.altura_linha();
-            let altura_original = bloco.formato_original.altura_linha_simples();
-            let linhas_originais = (bloco.area.altura / altura_original).round().max(1.0);
             let delta = if bloco.pagina == indice && bloco.pagina_original != indice {
                 // Chegando de outra página: desenha aqui sem
                 // empurrar o conteúdo desta página.
                 0.0
-            } else if bloco.eh_inserido() {
-                // Caixa de texto nova não empurra a página.
-                0.0
-            } else if bloco.texto.trim().is_empty() {
-                -bloco.area.altura
             } else {
-                linhas.len() as f64 * altura_linha - linhas_originais * altura_original
+                // Mesma conta da prévia (reflow::delta_empurra):
+                // inserido não empurra, vazio puxa a área,
+                // quebra nova empurra uma altura de linha.
+                reflow::delta_empurra(bloco, linhas.len())
             };
             let mut fontes_trechos: Vec<((bool, bool), FontePronta)> = Vec::new();
             for trecho in &bloco.trechos {

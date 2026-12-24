@@ -101,7 +101,12 @@ fn gabarito_trechos_com_fonte_real() {
 
     // Mapeamento pro modelo preserva a fonte de verdade.
     let bloco = biologia.bloco();
-    assert_eq!(bloco.fonte_original.as_deref(), Some("DejaVuSansCondensed"));
+    // Nome humano, não o cru do PDFium: é o que a lateral
+    // mostra e o que casa com a lista do sistema.
+    assert_eq!(
+        bloco.fonte_original.as_deref(),
+        Some("DejaVu Sans Condensed")
+    );
     assert_eq!(bloco.formato.nome_fonte.as_deref(), Some("DejaVu Sans"));
     assert!(!bloco.formato.negrito);
     assert_eq!(biologia.linha().texto, "Biologia");

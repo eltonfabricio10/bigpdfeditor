@@ -498,7 +498,7 @@ fn otf_sintetico(charset_offset: Option<i32>) -> Vec<u8> {
 
 fn subset(otf: &[u8], glifos: &[u16]) -> ResultadoSubset {
     let conjunto: BTreeSet<u16> = glifos.iter().copied().collect();
-    subset_fonte::subset_ou_inteira(otf, 0, &conjunto, &[], "Teste").unwrap()
+    subset_fonte::subset_ou_inteira(otf, 0, &conjunto, &[], "Teste", false, false).unwrap()
 }
 
 #[test]

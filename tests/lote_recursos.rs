@@ -582,6 +582,47 @@ fn editor_nao_aumenta_ao_clicar() {
 }
 
 #[test]
+fn quebra_em_bloco_vazio_empurra_so_o_excesso() {
+    use bigpdfeditor::reflow;
+    let formato = Formatacao {
+        tamanho: 12.0,
+        ..Formatacao::default()
+    };
+    // Bloco de 3 linhas explícitas, área da tinta apertada
+    // (36pt): estimar linhas pela área dava 2 e uma quebra
+    // nova empurrava o vizinho por duas alturas de linha.
+    let mut bloco = Bloco {
+        pagina: 0,
+        pagina_original: 0,
+        area: Retangulo::new(56.0, 100.0, 400.0, 36.0),
+        texto_original: "um\ndois\ntrês".into(),
+        texto: "um\ndois\ntrês\n".into(),
+        formato: formato.clone(),
+        formato_original: formato.clone(),
+        fonte_original: None,
+        fonte_recurso: None,
+        trechos: Vec::new(),
+        trechos_originais: Vec::new(),
+        deslocamento: (0.0, 0.0),
+        largura_extra: 0.0,
+    };
+    // Uma quebra a mais = uma altura de linha (15), não duas.
+    assert_eq!(reflow::delta_empurra(&bloco, 4), 15.0);
+    // Caixa do editor cresce o mesmo que empurra: 36 + 15.
+    assert_eq!(reflow::altura_editor_bloco(&bloco), 51.0);
+    // Vazio editando: quebras até as 3 linhas originais
+    // não empurram; a 4ª linha empurra só o excesso.
+    bloco.texto = "\n\n".into();
+    assert_eq!(reflow::excesso_quebras_vazio(&bloco), 0.0);
+    assert_eq!(reflow::altura_editor_bloco(&bloco), 36.0);
+    bloco.texto = "\n\n\n".into();
+    assert_eq!(reflow::excesso_quebras_vazio(&bloco), 15.0);
+    assert_eq!(reflow::altura_editor_bloco(&bloco), 51.0);
+    // Fechou vazio: puxa a área inteira, vizinho sobe.
+    assert_eq!(reflow::delta_empurra(&bloco, 4), -36.0);
+}
+
+#[test]
 fn lista_numerada_mantem_linhas_e_negritos() {
     use bigpdfeditor::deteccao;
     use bigpdfeditor::deteccao_pdf;
@@ -873,10 +914,10 @@ fn caixinha_parenteses_x_no_vao() {
     pdf_copia::salvar_copia(&original, &copia, &estado).unwrap();
     let doc = Document::load(&copia).unwrap();
     let conteudo = conteudo_pagina(&doc, 1);
-    // X dentro do vão sem tocar nas bordas: área 60..66,
-    // traço recuado (60.48..65.52), centrado.
-    assert!(conteudo.contains("60.4"), "X tocando o vão: {conteudo}");
-    assert!(conteudo.contains("65.5"), "X tocando o vão: {conteudo}");
+    // X grande e proporcional (Elton: pequeno/espremido):
+    // área 60..66, traço 60.5..65.5, centrado.
+    assert!(conteudo.contains("60.5"), "X fora do centro: {conteudo}");
+    assert!(conteudo.contains("65.49"), "X fora do centro: {conteudo}");
 }
 
 #[test]
@@ -988,6 +1029,129 @@ fn fonte_do_sistema_escolhida_pelo_nome_embute_na_copia() {
             .unwrap_or(false)
     });
     assert!(achou, "BaseFont com {esperado} na cópia");
+}
+
+/// Roundtrip da fonte escolhida: bloco editado com fonte do
+/// sistema pelo nome + negrito, cópia salva e reaberta tem que
+/// reconhecer a mesma fonte, com o negrito ligado. Antes o
+/// salvamento gravava `BIGPDF+DejaVuSerif` sem o estilo e a
+/// reabertura mostrava ★ `DejaVuSerif` duplicando a lista,
+/// com os toggles desligados.
+#[test]
+fn fonte_escolhida_em_negrito_reabre_reconhecida() {
+    use bigpdfeditor::{fonte_sistema, pdfium};
+    let nome = ["DejaVu Serif", "Liberation Serif"]
+        .into_iter()
+        .find(|nome| fonte_sistema::localizar_por_nome(nome, true, false).is_some())
+        .expect("alguma fonte serifada do sistema com negrito");
+    // Estilo que a família não tem instalado não embute a
+    // regular calado: ou devolve o itálico de verdade, ou nada.
+    if let Some(fonte) = fonte_sistema::localizar_por_nome(nome, false, true) {
+        assert!(fonte.italico() && !fonte.negrito(), "{nome} itálico");
+    }
+    let pasta = pasta("fonte-negrito");
+    let original = pasta.join("ficha.pdf");
+    pdf_teste::criar_ficha(&original).unwrap();
+    let formato = Formatacao {
+        familia: Familia::ComSerifa,
+        nome_fonte: Some(nome.to_string()),
+        tamanho: 12.0,
+        negrito: true,
+        ..Formatacao::default()
+    };
+    let mut editado = bloco(0, 380.0, "Fonte escolhida em negrito", formato);
+    editado.texto_original = "Declaração".into();
+    editado.formato_original = Formatacao::default();
+    let estado = Estado {
+        blocos: vec![editado],
+        ..Estado::default()
+    };
+    let destino = pasta.join("copia.pdf");
+    pdf_copia::salvar_copia(&original, &destino, &estado).unwrap();
+
+    // O nome no PDF carrega o estilo.
+    let esperado = format!("BIGPDF+{}-Bold", nome.replace(' ', ""));
+    let bases = |caminho: &std::path::Path| -> Vec<String> {
+        let doc = Document::load(caminho).unwrap();
+        doc.objects
+            .values()
+            .filter_map(|obj| {
+                obj.as_dict()
+                    .ok()
+                    .and_then(|d| d.get(b"BaseFont").ok())
+                    .and_then(|o| o.as_name().ok())
+                    .map(|n| String::from_utf8_lossy(n).to_string())
+            })
+            .collect()
+    };
+    assert!(
+        bases(&destino).contains(&esperado),
+        "BaseFont {esperado} na cópia: {:?}",
+        bases(&destino)
+    );
+    // Itálico e negrito+itálico ganham o sufixo deles também.
+    for (negrito, italico, sufixo) in [(false, true, "-Italic"), (true, true, "-BoldItalic")] {
+        if fonte_sistema::localizar_por_nome("Liberation Serif", negrito, italico).is_none() {
+            continue;
+        }
+        let estado = Estado {
+            campos: vec![Campo {
+                pagina: 0,
+                pagina_original: 0,
+                rotulo: "Nome".into(),
+                area: Retangulo::new(56.0, 200.0, 300.0, 18.0),
+                texto: "Elton".into(),
+                texto_original: String::new(),
+                formato: Formatacao {
+                    familia: Familia::ComSerifa,
+                    nome_fonte: Some("Liberation Serif".into()),
+                    tamanho: 12.0,
+                    negrito,
+                    italico,
+                    ..Formatacao::default()
+                },
+                deslocamento: (0.0, 0.0),
+            }],
+            ..Estado::default()
+        };
+        let copia = pasta.join(format!("copia{sufixo}.pdf"));
+        pdf_copia::salvar_copia(&original, &copia, &estado).unwrap();
+        let esperado = format!("BIGPDF+LiberationSerif{sufixo}");
+        assert!(
+            bases(&copia).contains(&esperado),
+            "BaseFont {esperado} na cópia: {:?}",
+            bases(&copia)
+        );
+    }
+
+    if !pdfium::disponivel() {
+        eprintln!("pulando reabertura: libpdfium.so não encontrada");
+        return;
+    }
+    let documento = pdfium::Documento::abrir(&destino, None).unwrap();
+    let trechos = documento.trechos(0).unwrap();
+    let trecho = trechos
+        .iter()
+        .find(|t| t.texto.contains("Fonte escolhida"))
+        .expect("bloco editado na cópia reaberta");
+    assert_eq!(trecho.fonte.nome_completo, esperado);
+    assert_eq!(trecho.fonte.nome, format!("{}-Bold", nome.replace(' ', "")));
+    assert_eq!(trecho.fonte.familia, nome);
+    assert!(trecho.fonte.peso >= 600, "peso: {}", trecho.fonte.peso);
+    assert_eq!(trecho.bloco().fonte_original.as_deref(), Some(nome));
+
+    let mut blocos = vec![bloco(
+        0,
+        trecho.area.y,
+        &trecho.texto,
+        Formatacao::default(),
+    )];
+    blocos[0].area = trecho.area;
+    pdfium::aplicar_fonte_real(&mut blocos, &trechos);
+    assert_eq!(blocos[0].fonte_original.as_deref(), Some(nome));
+    assert!(blocos[0].formato.negrito, "negrito reconhecido ao reabrir");
+    assert!(!blocos[0].formato.italico);
+    assert_eq!(blocos[0].formato.nome_fonte, None);
 }
 
 #[test]

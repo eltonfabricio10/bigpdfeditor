@@ -3,12 +3,15 @@
 #![allow(unused_imports)]
 use super::super::acoes::{
     abrir_configuracoes, alinhar_na_folha, apagar_forma, apagar_imagem, apagar_pagina,
-    duplicar_pagina, escolher_imagem, escolher_salvar, girar_imagem, girar_pagina,
-    inserir_assinatura, inserir_caixa_texto, inserir_data, inserir_forma, inserir_pagina_branco,
-    tamanho_imagem_cm,
+    duplicar_pagina, escolher_imagem, escolher_salvar, escolher_salvar_original, girar_imagem,
+    girar_pagina, inserir_assinatura, inserir_caixa_texto, inserir_data, inserir_forma,
+    inserir_pagina_branco, tamanho_imagem_cm,
 };
 use super::super::barra::{AcaoBarra, Barra, ContextoPainel, PainelExtras, RECUO_PT};
-use super::super::clique::{atualizar_arrasto, clicar_folha, comecar_arrasto, proximo_campo};
+use super::super::clique::{
+    atualizar_arrasto, clicar_folha, comecar_arrasto, editando_no_ponto, proximo_campo,
+    selecionar_palavra_editor,
+};
 use super::super::dialogos::{
     abrir_com_confirmacao, confirmar_fechamento, confirmar_saida, pedir_senha,
 };
@@ -37,7 +40,7 @@ pub(in super::super) fn ligar(app: &Compartilhado, widgets: &Tela, botoes: Botoe
     // em `atualizar`, via `widgets.acoes_menu`.
     {
         let grupo = gtk4::gio::SimpleActionGroup::new();
-        let acoes: [(&str, AcaoJanela); 28] = [
+        let acoes: [(&str, AcaoJanela); 29] = [
             ("abrir", escolher_abrir),
             ("configuracoes", abrir_configuracoes),
             ("sobre", mostrar_sobre),
@@ -65,6 +68,7 @@ pub(in super::super) fn ligar(app: &Compartilhado, widgets: &Tela, botoes: Botoe
                 definir_zoom(app, widgets, 1.0);
             }),
             ("salvar", escolher_salvar),
+            ("salvar-original", escolher_salvar_original),
             ("forma-retangulo", |app, widgets| {
                 inserir_forma(app, widgets, TipoForma::Retangulo)
             }),
@@ -210,6 +214,22 @@ pub(in super::super) fn ligar(app: &Compartilhado, widgets: &Tela, botoes: Botoe
         let clique = gtk4::GestureClick::new();
         clique.set_button(1);
         clique.connect_pressed(move |_, n_press, x, y| {
+            // Dentro da edição o clique é do texto: cursor
+            // e seleção são do arrasto (comecar_arrasto),
+            // palavra/parágrafo no clique duplo/triplo aqui
+            // — depois do gesto de arrastar ancorar, senão
+            // ele apaga a palavra selecionada.
+            if editando_no_ponto(&app, &widgets2, x, y) {
+                if n_press >= 2 {
+                    let app = app.clone();
+                    let widgets2 = widgets2.clone();
+                    gtk4::glib::timeout_add_local_once(
+                        std::time::Duration::from_millis(0),
+                        move || selecionar_palavra_editor(&app, &widgets2, x, y, n_press),
+                    );
+                }
+                return;
+            }
             let (ox, oy) = origem_visual(&app, &widgets2);
             clicar_folha(&app, &widgets2, x - ox, y - oy, n_press);
         });
@@ -235,16 +255,23 @@ pub(in super::super) fn ligar(app: &Compartilhado, widgets: &Tela, botoes: Botoe
         let widgets4 = widgets.clone();
         let arrasto = gtk4::GestureDrag::new();
         arrasto.set_button(botao);
-        arrasto.connect_drag_begin(move |_, x, y| {
+        arrasto.connect_drag_begin(move |gesto, x, y| {
             let (ox, oy) = origem_visual(&app_inicio, &widgets_inicio);
-            comecar_arrasto(
+            if !comecar_arrasto(
                 &app_inicio,
                 &widgets_inicio,
                 x - ox,
                 y - oy,
                 (x, y),
                 forcar_folha,
-            );
+                gesto
+                    .current_event_state()
+                    .contains(gtk4::gdk::ModifierType::SHIFT_MASK),
+            ) {
+                // Inserindo caixa/forma ou sem documento:
+                // nega a sequência da folha.
+                gesto.set_state(gtk4::EventSequenceState::Denied);
+            }
         });
         arrasto.connect_drag_update(move |_, dx, dy| {
             atualizar_arrasto(&app2, &widgets3, dx, dy);
@@ -681,7 +708,12 @@ pub(in super::super) fn ligar(app: &Compartilhado, widgets: &Tela, botoes: Botoe
             let shift = estado.contains(gtk4::gdk::ModifierType::SHIFT_MASK);
             let tecla = tecla.to_lower();
             // Digitando num editor, Ctrl+C/Delete são do texto.
-            let digitando = widgets2.entrada.has_focus() || widgets2.texto.has_focus();
+            // Editando conta mesmo se o foco piscou pra fora:
+            // Delete não pode apagar o bloco que está aberto.
+            let digitando = widgets2.entrada.has_focus()
+                || widgets2.texto.has_focus()
+                || app.borrow().editando_bloco
+                || app.borrow().editando_campo;
             if ctrl {
                 match tecla {
                     gtk4::gdk::Key::c if !digitando => copiar_atual(&app, &widgets2),
@@ -690,6 +722,9 @@ pub(in super::super) fn ligar(app: &Compartilhado, widgets: &Tela, botoes: Botoe
                     gtk4::gdk::Key::y => refazer(&app, &widgets2),
                     gtk4::gdk::Key::o => escolher_abrir(&app, &widgets2),
                     gtk4::gdk::Key::q => widgets2.janela.close(),
+                    // Shift+S antes do S puro: Ctrl+Shift+S é
+                    // salvar no original, não salvar cópia.
+                    gtk4::gdk::Key::s if shift => escolher_salvar_original(&app, &widgets2),
                     gtk4::gdk::Key::s => escolher_salvar(&app, &widgets2),
                     gtk4::gdk::Key::plus | gtk4::gdk::Key::equal => {
                         mudar_zoom(&app, &widgets2, 0.05)

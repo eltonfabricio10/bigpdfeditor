@@ -22,7 +22,8 @@ modo. O clique decide pelo que está embaixo dele.
 > **Estado: alpha, em testes reais.** O app já faz o trabalho
 > principal e tem suíte de testes, mas ainda está sendo ajustado
 > com PDFs reais do uso diário. Use a cópia salva, confira o
-> resultado — o original nunca é tocado.
+> resultado — o original só é sobrescrito se você pedir
+> "Salvar no original" e confirmar.
 
 ## O que ele faz
 
@@ -62,7 +63,8 @@ modo. O clique decide pelo que está embaixo dele.
   Salvar cópia, Desfazer/Refazer, Data, Assinatura, lupa−,
   percentual, lupa+, página atual/total e mostrar/ocultar a
   lateral — tudo nomeado ou com dica. O **menu é agrupado**:
-  Arquivo (abrir, salvar cópia, fechar), Editar (desfazer,
+  Arquivo (abrir, salvar cópia, salvar no original, fechar),
+  Editar (desfazer,
   refazer, copiar, apagar seleção), Inserir (imagem, página
   em branco, data, assinatura), Página (girar, apagar,
   margens), Ver (zoom, lateral esquerda/direita, ocultar
@@ -107,8 +109,10 @@ modo. O clique decide pelo que está embaixo dele.
   cópia e escolher imagem usam o diálogo atual do GTK — pelo
   portal quando ele existe, pelo diálogo do próprio GTK
   quando não.
-- **Desfazer/refazer** e **salvar cópia achatada**, pronta pra
-  imprimir ou mandar. No salvar, um caminho por vez: corrigir
+- **Desfazer/refazer**, **salvar cópia achatada** (pronta pra
+  imprimir ou mandar) e **salvar no original** (Arquivo ou
+  Ctrl+Shift+S, sempre com confirmação). No salvar, um caminho
+  por vez: corrigir
   uma palavra no lugar (mesma fonte, tamanho, cor e posição)
   vai pelo motor PDFium, preservando a fonte original do
   documento; preencher, reescrever parágrafo empurrando o
@@ -122,13 +126,19 @@ prioridade — preencher é o uso pesado.
 
 ## Respeito ao documento
 
-- **Nunca sobrescreve o original.** Salvar é sempre uma cópia.
+- **O original só muda se você mandar.** O padrão é salvar
+  uma cópia; "Salvar no original" pede confirmação, escreve
+  num temporário na mesma pasta, valida reabrindo e só então
+  substitui o arquivo de uma vez — se algo falhar no meio, o
+  original fica intacto. Arquivo só-leitura ou que mudou no
+  disco desde a abertura é recusado.
 - **A permissão do PDF manda, por ação:** se o documento só
   permite preencher, clicar num parágrafo avisa curto e não edita
   — e vice-versa.
-- **PDF com senha** pede a senha ao abrir; a cópia salva sai
-  recifrada com a mesma senha e permissões por padrão. Tirar a
-  senha só por escolha explícita, e só com direito pra isso.
+- **PDF com senha** pede a senha ao abrir; a cópia (ou o
+  original salvo) sai recifrada com a mesma senha e
+  permissões por padrão. Tirar a senha só por escolha
+  explícita, e só com direito pra isso.
 - Fechar o documento, fechar o programa ou abrir outro PDF com
   edição não salva pergunta antes:
   trabalho não se perde calado.
@@ -232,6 +242,7 @@ passo do AUR é pulado com aviso, sem falhar o lançamento.
 |---|---|
 | Ctrl+O | Abrir PDF |
 | Ctrl+S | Salvar cópia |
+| Ctrl+Shift+S | Salvar no original (com confirmação) |
 | Ctrl+Z / Ctrl+Shift+Z (ou Ctrl+Y) | Desfazer / refazer |
 | Tab | Próximo campo (atravessa páginas) |
 | Esc | Desselecionar |
@@ -311,11 +322,13 @@ silently — and kept only on your computer); click a paragraph to
 rewrite it as a single block that wraps at the margin and pushes
 the rest down; click an image to move, resize, delete or replace
 it. Continuous scrolling, a formatting bar that either floats by
-the text or stays fixed at the top, undo/redo, and saving always
-writes a flattened copy — **the original is never overwritten**
-and the PDF's own permissions are respected per action.
-Password-protected PDFs open with the password and the copy is
-re-encrypted with the same password and permissions by default.
+the text or stays fixed at the top, undo/redo, and saving writes
+a flattened copy — **the original is only overwritten if you
+choose "Save to the original" and confirm** — and the PDF's own
+permissions are respected per action.
+Password-protected PDFs open with the password and the saved
+file is re-encrypted with the same password and permissions by
+default.
 
 The interface is fully translated into 12 languages via gettext
 (including Arabic and Hebrew with RTL). No paid subscription, no

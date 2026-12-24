@@ -93,6 +93,8 @@ pub(super) fn subset_glyf(
     glifos: &BTreeSet<u16>,
     cmap_pares: &[(char, u16)],
     nome: &str,
+    negrito: bool,
+    italico: bool,
 ) -> Result<Subset, String> {
     let head = sfnt.tabela(bytes, b"head").ok_or("sem tabela head")?;
     let formato_loca = i16be(head, 50).ok_or("head truncada")?;
@@ -193,7 +195,7 @@ pub(super) fn subset_glyf(
         (*b"hmtx", montar_hmtx(sfnt, bytes, &ordem)?),
         (*b"loca", nova_loca),
         (*b"maxp", nova_maxp),
-        (*b"name", montar_name(nome)),
+        (*b"name", montar_name(nome, negrito, italico)),
         (*b"post", montar_post(sfnt.tabela(bytes, b"post"))),
     ];
     if let Some(os2) = sfnt.tabela(bytes, b"OS/2") {

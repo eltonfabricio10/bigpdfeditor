@@ -529,8 +529,8 @@ msgid "About BigPDFEditor"
 msgstr "BigPDFEditor について"
 
 #. campo: sobre_texto
-msgid "Fill in forms and rewrite paragraphs in a PDF, saving a copy. The original is never overwritten."
-msgstr "PDF のフォーム入力や段落の書き換えをして、コピーを保存します。元のファイルは上書きされません。"
+msgid "Fill in forms and rewrite paragraphs in a PDF, saving a copy — or, only if you confirm, saving to the original itself."
+msgstr "PDF のフォーム入力や段落の書き換えを、コピーとして保存します。確認した場合のみ、元のファイル自体に保存することもできます。"
 
 #. campo: preencher
 msgid "Fill in"
@@ -552,9 +552,9 @@ msgstr "ドキュメント"
 msgid "Replace image"
 msgstr "画像を置き換える"
 
-#. campo: limpar_campo
-msgid "Clear field"
-msgstr "フィールドをクリア"
+#. campo: excluir_preenchimento
+msgid "Delete filling"
+msgstr "入力を削除"
 
 #. campo: dados_guardados
 msgid "Saved details"
@@ -853,6 +853,58 @@ msgstr "サイドパネルを右に"
 #. campo: fonte_equivalente_aviso
 msgid "The original font does not have {letras}; that part came out in an equivalent font."
 msgstr "元のフォントに {letras} がないため、その部分は同等のフォントで出力されました。"
+
+#. campo: salvar_original
+msgid "Save to the original"
+msgstr "元のファイルに保存"
+
+#. campo: salvar_original_titulo
+msgid "Overwrite the original?"
+msgstr "元のファイルを上書きしますか？"
+
+#. campo: salvar_original_texto
+msgid "The file {nome} will be replaced by the edited version. There is no undo for this."
+msgstr "ファイル {nome} は編集後の内容に置き換えられます。元に戻せません。"
+
+#. campo: salvando_original
+msgid "Saving to the original…"
+msgstr "元のファイルに保存中…"
+
+#. campo: original_salvo
+msgid "Saved to the original."
+msgstr "元のファイルに保存しました。"
+
+#. campo: protecao_texto_original
+msgid "This PDF is password-protected. How should the original be saved?"
+msgstr "この PDF はパスワードで保護されています。元のファイルをどう保存しますか？"
+
+#. campo: original_recifrado
+msgid "Saved to the original with the same password."
+msgstr "同じパスワードで元のファイルに保存しました。"
+
+#. campo: original_sem_senha
+msgid "Saved to the original without a password."
+msgstr "パスワードなしで元のファイルに保存しました。"
+
+#. campo: nao_consegui_salvar_original
+msgid "Could not save to the original: {erro}"
+msgstr "元のファイルに保存できませんでした: {erro}"
+
+#. campo: arquivo_mudou_no_disco
+msgid "The file changed on disk since it was opened. Save a copy or reopen the file."
+msgstr "ファイルは開いてからディスク上で変更されています。コピーを保存するか、ファイルを開き直してください。"
+
+#. campo: original_ja_salvo
+msgid "The original is already saved."
+msgstr "元のファイルはすでに保存されています。"
+
+#. campo: editou_enquanto_salvava
+msgid "You edited while it was saving; save again."
+msgstr "保存中に編集しました。もう一度保存してください。"
+
+#. campo: arquivo_somente_leitura
+msgid "This file is read-only, so the original cannot be overwritten. Save a copy instead."
+msgstr "このファイルは読み取り専用のため、元のファイルを上書きできません。コピーを保存してください。"
 
 #. campo: menu_sobre
 msgid "About"

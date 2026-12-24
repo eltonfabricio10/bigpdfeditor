@@ -529,8 +529,8 @@ msgid "About BigPDFEditor"
 msgstr "关于 BigPDFEditor"
 
 #. campo: sobre_texto
-msgid "Fill in forms and rewrite paragraphs in a PDF, saving a copy. The original is never overwritten."
-msgstr "填写 PDF 表单、改写段落，并另存为副本。原文件永远不会被覆盖。"
+msgid "Fill in forms and rewrite paragraphs in a PDF, saving a copy — or, only if you confirm, saving to the original itself."
+msgstr "填写 PDF 表单并改写段落，保存为副本——或者，仅在您确认后保存到原文件本身。"
 
 #. campo: preencher
 msgid "Fill in"
@@ -552,9 +552,9 @@ msgstr "文档"
 msgid "Replace image"
 msgstr "替换图片"
 
-#. campo: limpar_campo
-msgid "Clear field"
-msgstr "清除字段"
+#. campo: excluir_preenchimento
+msgid "Delete filling"
+msgstr "删除填写内容"
 
 #. campo: dados_guardados
 msgid "Saved details"
@@ -853,6 +853,58 @@ msgstr "侧边栏在右侧"
 #. campo: fonte_equivalente_aviso
 msgid "The original font does not have {letras}; that part came out in an equivalent font."
 msgstr "原字体没有 {letras}；这部分已用等效字体输出。"
+
+#. campo: salvar_original
+msgid "Save to the original"
+msgstr "保存到原文件"
+
+#. campo: salvar_original_titulo
+msgid "Overwrite the original?"
+msgstr "覆盖原文件？"
+
+#. campo: salvar_original_texto
+msgid "The file {nome} will be replaced by the edited version. There is no undo for this."
+msgstr "文件 {nome} 将被编辑后的版本替换。此操作无法撤销。"
+
+#. campo: salvando_original
+msgid "Saving to the original…"
+msgstr "正在保存到原文件…"
+
+#. campo: original_salvo
+msgid "Saved to the original."
+msgstr "已保存到原文件。"
+
+#. campo: protecao_texto_original
+msgid "This PDF is password-protected. How should the original be saved?"
+msgstr "此 PDF 受密码保护。原文件应如何保存？"
+
+#. campo: original_recifrado
+msgid "Saved to the original with the same password."
+msgstr "已用相同密码保存到原文件。"
+
+#. campo: original_sem_senha
+msgid "Saved to the original without a password."
+msgstr "已无密码保存到原文件。"
+
+#. campo: nao_consegui_salvar_original
+msgid "Could not save to the original: {erro}"
+msgstr "无法保存到原文件：{erro}"
+
+#. campo: arquivo_mudou_no_disco
+msgid "The file changed on disk since it was opened. Save a copy or reopen the file."
+msgstr "文件自打开后已在磁盘上发生变化。请保存副本或重新打开文件。"
+
+#. campo: original_ja_salvo
+msgid "The original is already saved."
+msgstr "原文件已保存。"
+
+#. campo: editou_enquanto_salvava
+msgid "You edited while it was saving; save again."
+msgstr "您在保存期间进行了编辑；请重新保存。"
+
+#. campo: arquivo_somente_leitura
+msgid "This file is read-only, so the original cannot be overwritten. Save a copy instead."
+msgstr "此文件为只读，无法覆盖原文件。请保存副本。"
 
 #. campo: menu_sobre
 msgid "About"

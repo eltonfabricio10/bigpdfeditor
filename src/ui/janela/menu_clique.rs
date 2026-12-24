@@ -240,7 +240,10 @@ pub(in super::super) fn apagar_selecao(app: &Compartilhado, widgets: &Tela) {
     }
     for &i in &sel.campos {
         if let Some(c) = a.estado.campos.get_mut(i) {
+            // Mesmo reset do Excluir preenchimento.
             c.texto = String::new();
+            c.deslocamento = (0.0, 0.0);
+            c.pagina = c.pagina_original;
         }
     }
     for &i in &sel.imagens {
@@ -302,7 +305,15 @@ pub(in super::super) fn mostrar_menu_clique(app: &Compartilhado, widgets: &Tela,
     } else {
         super::super::clique::selecionar_alvo(app, widgets, x - ox, y - oy)
     };
-    let (textos, pode_preencher, pode_modificar, texto_alvo, bloco_editado, bloco_inserido) = {
+    let (
+        textos,
+        pode_preencher,
+        pode_modificar,
+        texto_alvo,
+        bloco_editado,
+        bloco_inserido,
+        tem_preenchimento,
+    ) = {
         let a = app.borrow();
         if a.documento.is_none() {
             return;
@@ -340,6 +351,24 @@ pub(in super::super) fn mostrar_menu_clique(app: &Compartilhado, widgets: &Tela,
                 .unwrap_or(false),
             _ => false,
         };
+        // Excluir preenchimento só acende com valor pra
+        // excluir: texto, texto deslocado ou X marcado.
+        let tem_preenchimento = match selecao {
+            Selecao::Campo(i) => {
+                a.estado.campos.get(i).map(|c| {
+                    !c.texto.is_empty()
+                        || c.deslocamento != (0.0, 0.0)
+                        || c.pagina != c.pagina_original
+                }) == Some(true)
+            }
+            Selecao::Caixinha(i) => a
+                .estado
+                .caixinhas
+                .get(i)
+                .map(|c| c.marcada)
+                .unwrap_or(false),
+            _ => false,
+        };
         (
             a.textos(),
             a.pode_preencher(),
@@ -347,6 +376,7 @@ pub(in super::super) fn mostrar_menu_clique(app: &Compartilhado, widgets: &Tela,
             texto_alvo,
             bloco_editado,
             bloco_inserido,
+            tem_preenchimento,
         )
     };
     let mut itens: Vec<ItemMenu> = Vec::new();
@@ -386,10 +416,10 @@ pub(in super::super) fn mostrar_menu_clique(app: &Compartilhado, widgets: &Tela,
                 inserir_assinatura,
             ));
             itens.push(item(
-                textos.limpar_campo,
-                None,
-                pode_preencher,
-                |app, widgets| aplicar_barra(app, widgets, AcaoBarra::LimparCampo),
+                textos.excluir_preenchimento,
+                Some("Delete"),
+                pode_preencher && tem_preenchimento,
+                |app, widgets| aplicar_barra(app, widgets, AcaoBarra::ExcluirPreenchimento),
             ));
             let texto = texto_alvo.clone();
             itens.push(item(
@@ -397,6 +427,14 @@ pub(in super::super) fn mostrar_menu_clique(app: &Compartilhado, widgets: &Tela,
                 Some("Ctrl+C"),
                 !texto.is_empty(),
                 move |_, widgets| copiar_para_area(widgets, &texto),
+            ));
+        }
+        Selecao::Caixinha(_) => {
+            itens.push(item(
+                textos.excluir_preenchimento,
+                Some("Delete"),
+                pode_preencher && tem_preenchimento,
+                |app, widgets| aplicar_barra(app, widgets, AcaoBarra::ExcluirPreenchimento),
             ));
         }
         Selecao::Bloco(_) => {
@@ -594,9 +632,10 @@ pub(in super::super) fn mostrar_menu_clique(app: &Compartilhado, widgets: &Tela,
         } else if rotulo == textos.apagar_selecionados
             || rotulo == textos.apagar_imagem
             || rotulo == textos.apagar_bloco
+            || rotulo == textos.excluir_preenchimento
         {
             "trash"
-        } else if rotulo == textos.limpar_campo || rotulo == textos.limpar_selecao {
+        } else if rotulo == textos.limpar_selecao {
             "eraser"
         } else if rotulo == textos.data_de_hoje {
             "calendar"
@@ -716,6 +755,13 @@ pub(in super::super) fn apagar_atual(app: &Compartilhado, widgets: &Tela) {
         apagar_forma(app, widgets);
     } else if matches!(app.borrow().selecao, Selecao::Bloco(_)) {
         apagar_bloco(app, widgets);
+    } else if matches!(
+        app.borrow().selecao,
+        Selecao::Campo(_) | Selecao::Caixinha(_)
+    ) {
+        // Delete no campo/caixinha exclui o preenchimento,
+        // não a linha nem a caixinha.
+        aplicar_barra(app, widgets, AcaoBarra::ExcluirPreenchimento);
     } else {
         apagar_imagem(app, widgets);
     }

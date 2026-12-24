@@ -231,6 +231,8 @@ pub(in super::super) fn desfazer(app: &Compartilhado, widgets: &Tela) {
     } {
         let paginas_antes = a.estado.paginas.clone();
         a.estado = anterior;
+        // Tela voltou a diferir do arquivo no disco.
+        a.original_desatualizado = true;
         a.selecao = Selecao::Nenhuma;
         a.superficies_imagem.clear();
         if a.estado.paginas != paginas_antes {
@@ -264,6 +266,7 @@ pub(in super::super) fn refazer(app: &Compartilhado, widgets: &Tela) {
     } {
         let paginas_antes = a.estado.paginas.clone();
         a.estado = proximo;
+        a.original_desatualizado = true;
         a.selecao = Selecao::Nenhuma;
         a.superficies_imagem.clear();
         if a.estado.paginas != paginas_antes {

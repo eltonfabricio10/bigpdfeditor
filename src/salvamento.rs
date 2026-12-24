@@ -20,12 +20,20 @@
 //! o PDFium recusa o próprio original e aqui a permissão de
 //! modificar é conferida antes da troca; o escritor atual já
 //! confere as duas coisas por dentro.
+//!
+//! **Salvar no original** (só com confirmação na tela) não
+//! relaxa guarda nenhuma: os mesmos escritores escrevem num
+//! temporário único na mesma pasta do arquivo real, o
+//! temporário é validado reabrindo e só então um `rename`
+//! atômico o põe sobre o original. Qualquer falha antes do
+//! rename deixa o original byte a byte intacto.
 
-use crate::idioma::Idioma;
+use crate::cifrado::EscolhaProtecao;
+use crate::idioma::{Idioma, preencher};
 use crate::modelo::{Estado, Modo};
 use crate::pdf_copia::{self, ErroSalvar, OpcoesSalvar, Relatorio};
 use crate::pdfium::{self, EdicaoTrecho, ErroTroca};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// Aviso curto pra tela quando o caminho não foi o ideal.
 #[derive(Clone, Debug, PartialEq)]
@@ -205,5 +213,270 @@ fn tem_assinatura_digital(original: &Path) -> bool {
                 })
             })
             .unwrap_or(false)
+    })
+}
+
+// ---------------------------------------------------------------------
+// Salvar no original: temporário na mesma pasta + rename atômico
+// ---------------------------------------------------------------------
+
+/// Impressão do arquivo no disco (dispositivo, inode, tamanho
+/// e mtime): guardada na abertura pra recusar sobrescrever
+/// arquivo que mudou por fora enquanto editava.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ImpressaoArquivo {
+    pub dev: u64,
+    pub ino: u64,
+    pub len: u64,
+    pub mtime_seg: i64,
+    pub mtime_nano: i64,
+}
+
+/// Impressão atual do caminho (segue symlink: é do alvo).
+pub fn impressao(caminho: &Path) -> Option<ImpressaoArquivo> {
+    let meta = std::fs::metadata(caminho).ok()?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        Some(ImpressaoArquivo {
+            dev: meta.dev(),
+            ino: meta.ino(),
+            len: meta.len(),
+            mtime_seg: meta.mtime(),
+            mtime_nano: meta.mtime_nsec(),
+        })
+    }
+    #[cfg(not(unix))]
+    {
+        let (seg, nano) = meta
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| (d.as_secs() as i64, d.subsec_nanos() as i64))
+            .unwrap_or((0, 0));
+        Some(ImpressaoArquivo {
+            dev: 0,
+            ino: 0,
+            len: meta.len(),
+            mtime_seg: seg,
+            mtime_nano: nano,
+        })
+    }
+}
+
+/// Salvamento no original já escrito e validado no
+/// temporário, esperando o rename. Quem recebe decide:
+/// [`confirmar_salvar_original`] põe sobre o original,
+/// [`PreparadoSalvarOriginal::descartar`] apaga o temporário
+/// e o original fica como estava.
+pub struct PreparadoSalvarOriginal {
+    temporario: PathBuf,
+    /// Caminho real do original (symlink resolvido): o rename
+    /// é sobre ele, o link continua apontando pro mesmo lugar.
+    real: PathBuf,
+    impressao_esperada: ImpressaoArquivo,
+    pub relatorio: Relatorio,
+    pub aviso: Option<AvisoSalvar>,
+    pub caminho: CaminhoSalvar,
+}
+
+impl PreparadoSalvarOriginal {
+    /// Desiste: apaga o temporário, original intacto.
+    pub fn descartar(self) {
+        let _ = std::fs::remove_file(&self.temporario);
+    }
+}
+
+/// Nome único e imprevisível pro temporário (PID + urandom,
+/// mesmo precedente do aleatório da cifra).
+fn nome_temporario() -> String {
+    use std::io::Read;
+    let mut bytes = [0u8; 8];
+    let aleatorio = std::fs::File::open("/dev/urandom")
+        .and_then(|mut arquivo| arquivo.read_exact(&mut bytes))
+        .is_ok();
+    if !aleatorio {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos() as u64)
+            .unwrap_or(0);
+        bytes = nanos.to_le_bytes();
+    }
+    let hex: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
+    format!(
+        ".bigpdfeditor-original-{}-{hex}.tmp.pdf",
+        std::process::id()
+    )
+}
+
+/// Escreve o salvamento num temporário único na mesma pasta
+/// do arquivo real (mesmos escritores da cópia, destino =
+/// temporário — as guardas "cópia nunca é o original"
+/// continuam valendo), copia os bits de modo do original,
+/// sincroniza e valida reabrindo. NÃO toca o original:
+/// quem põe por cima é [`confirmar_salvar_original`], depois
+/// de a tela conferir que nada mudou durante o salvamento.
+///
+/// Recusa antes de escrever: arquivo só-leitura e impressão
+/// divergente da abertura (mudou no disco por fora).
+pub fn preparar_salvar_original(
+    original: &Path,
+    estado: &Estado,
+    idioma: Idioma,
+    opcoes: OpcoesSalvar<'_>,
+    cifrado: bool,
+    impressao_esperada: Option<ImpressaoArquivo>,
+) -> Result<PreparadoSalvarOriginal, ErroSalvar> {
+    let textos = idioma.textos();
+    let erro = |detalhe: &dyn std::fmt::Display| {
+        ErroSalvar::Mensagem(preencher(
+            textos.nao_consegui_salvar_original,
+            &[("erro", &detalhe.to_string())],
+        ))
+    };
+    // Symlink: trabalha no caminho real, o link é preservado.
+    let real = original.canonicalize().map_err(|e| erro(&e))?;
+    let meta = std::fs::metadata(&real).map_err(|e| erro(&e))?;
+    #[cfg(unix)]
+    let modo = {
+        use std::os::unix::fs::PermissionsExt;
+        meta.permissions().mode() & 0o777
+    };
+    #[cfg(not(unix))]
+    let modo = if meta.permissions().readonly() {
+        0o444
+    } else {
+        0o644
+    };
+    // Só-leitura recusa explicitamente: rename por cima de
+    // 0444 até funcionaria com pasta gravável, mas o arquivo
+    // foi marcado pra não mexer — salvar cópia é o caminho.
+    if modo & 0o200 == 0 {
+        return Err(ErroSalvar::Mensagem(
+            textos.arquivo_somente_leitura.to_string(),
+        ));
+    }
+    let impressao_atual = impressao(&real).ok_or_else(|| erro(&"arquivo sumiu"))?;
+    if let Some(esperada) = impressao_esperada
+        && esperada != impressao_atual
+    {
+        return Err(ErroSalvar::Mensagem(
+            textos.arquivo_mudou_no_disco.to_string(),
+        ));
+    }
+    let pasta = real
+        .parent()
+        .map(|p| p.to_path_buf())
+        .ok_or_else(|| erro(&"sem pasta"))?;
+    // Reserva o nome com create_new: ninguém planta arquivo
+    // no caminho do temporário entre criar e escrever.
+    let mut temporario = None;
+    for _ in 0..16 {
+        let candidato = pasta.join(nome_temporario());
+        match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&candidato)
+        {
+            Ok(arquivo) => {
+                drop(arquivo);
+                temporario = Some(candidato);
+                break;
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(erro(&e)),
+        }
+    }
+    let temporario = temporario.ok_or_else(|| erro(&"temporário ocupado"))?;
+    let resultado = (|| -> Result<(Relatorio, Option<AvisoSalvar>, CaminhoSalvar), ErroSalvar> {
+        let (relatorio, aviso, caminho) =
+            salvar_copia(&real, &temporario, estado, idioma, opcoes.clone(), cifrado)?;
+        // O escritor atual renomeia o temporário dele por cima
+        // do nosso (inode novo): os bits de modo do original
+        // entram depois da escrita, antes do rename final.
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&temporario, std::fs::Permissions::from_mode(modo))
+                .map_err(|e| erro(&e))?;
+        }
+        std::fs::File::open(&temporario)
+            .and_then(|arquivo| arquivo.sync_all())
+            .map_err(|e| erro(&e))?;
+        // Valida reabrindo o que vai virar o original: senha
+        // conforme a escolha de proteção (recifrado abre com
+        // a mesma; sem senha abre sem), ao menos uma página.
+        let senha_validacao = if cifrado && opcoes.protecao == EscolhaProtecao::RecifrarMesmaSenha {
+            opcoes.senha
+        } else {
+            None
+        };
+        if pdfium::disponivel() {
+            let documento =
+                pdfium::Documento::abrir(&temporario, senha_validacao).map_err(|e| erro(&e))?;
+            if documento.numero_paginas() == 0 {
+                return Err(erro(&textos.pdf_sem_paginas));
+            }
+        } else {
+            // Sem o motor, a conferência estrutural do próprio
+            // escritor segura o rename do mesmo jeito.
+            let documento =
+                crate::cifrado::carregar_documento_leve(&temporario).map_err(|e| erro(&e))?;
+            if documento.get_pages().is_empty() {
+                return Err(erro(&textos.pdf_sem_paginas));
+            }
+        }
+        Ok((relatorio, aviso, caminho))
+    })();
+    match resultado {
+        Ok((relatorio, aviso, caminho)) => Ok(PreparadoSalvarOriginal {
+            temporario,
+            real,
+            impressao_esperada: impressao_atual,
+            relatorio,
+            aviso,
+            caminho,
+        }),
+        Err(e) => {
+            let _ = std::fs::remove_file(&temporario);
+            Err(e)
+        }
+    }
+}
+
+/// Põe o temporário validado sobre o original: confere a
+/// impressão de novo (mudou no disco durante o salvamento,
+/// recusa e apaga o temporário), `rename` atômico na mesma
+/// pasta e fsync da pasta. Devolve a impressão nova.
+pub fn confirmar_salvar_original(
+    preparado: PreparadoSalvarOriginal,
+    idioma: Idioma,
+) -> Result<ImpressaoArquivo, ErroSalvar> {
+    let textos = idioma.textos();
+    if impressao(&preparado.real) != Some(preparado.impressao_esperada) {
+        let _ = std::fs::remove_file(&preparado.temporario);
+        return Err(ErroSalvar::Mensagem(
+            textos.arquivo_mudou_no_disco.to_string(),
+        ));
+    }
+    if let Err(e) = std::fs::rename(&preparado.temporario, &preparado.real) {
+        let _ = std::fs::remove_file(&preparado.temporario);
+        return Err(ErroSalvar::Mensagem(preencher(
+            textos.nao_consegui_salvar_original,
+            &[("erro", &e.to_string())],
+        )));
+    }
+    // Durabilidade do rename; se o fsync da pasta falhar, o
+    // arquivo já é o novo — erro aqui mentiria pra tela.
+    if let Some(pasta) = preparado.real.parent()
+        && let Ok(diretorio) = std::fs::File::open(pasta)
+    {
+        let _ = diretorio.sync_all();
+    }
+    impressao(&preparado.real).ok_or_else(|| {
+        ErroSalvar::Mensagem(preencher(
+            textos.nao_consegui_salvar_original,
+            &[("erro", "arquivo sumiu")],
+        ))
     })
 }

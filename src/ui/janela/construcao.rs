@@ -89,6 +89,8 @@ pub fn construir(
         retrato_pendente: false,
         arrasto: None,
         alterado: false,
+        original_desatualizado: false,
+        impressao_original: None,
         salvando: false,
         senha: None,
         cifrado: false,

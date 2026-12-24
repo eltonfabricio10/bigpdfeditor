@@ -2,6 +2,7 @@
 //! (LinhaTexto/Formatacao/Bloco) preservando a fonte real.
 
 use crate::fonte::inferir_estilo;
+use crate::fonte_tela::nome_exibicao;
 use crate::modelo::{Bloco, Cor, Formatacao, LinhaTexto, Retangulo};
 
 /// Permissões do documento pra quem abriu (senha de usuário).
@@ -199,7 +200,12 @@ impl Trecho {
             texto: self.texto.clone(),
             formato_original: formato.clone(),
             formato,
-            fonte_original: Some(self.fonte.nome.clone()),
+            // Nome humano (`DejaVu Serif`, sem o `-Bold`): é o
+            // que a lateral mostra e o que casa com a lista do
+            // sistema. O nome cru do PDFium (`DejaVuSerif`)
+            // duplicava a fonte na lista e parecia não
+            // reconhecida.
+            fonte_original: Some(nome_exibicao(&self.fonte.nome)),
             fonte_recurso: None,
             trechos: Vec::new(),
             trechos_originais: Vec::new(),
@@ -476,8 +482,10 @@ pub fn linhas_de_trechos(trechos: &[Trecho]) -> Vec<LinhaTexto> {
 /// a classe genérica continua só como reserva de tela/cópia.
 /// `nome_fonte` fica `None` de propósito: quem resolve a tela é
 /// a fonte embutida/exata pelo `fonte_original` (caminho já
-/// aprovado); pôr a família aqui trocaria a embutida pela do
-/// sistema sem necessidade.
+/// aprovado); pôr a família do PDFium aqui trocaria a embutida
+/// pela do sistema sem necessidade — e ela pode ser a
+/// substituta larga (Gabarito: `DejaVu Sans` pra
+/// `DejaVuSansCondensed`).
 pub fn aplicar_fonte_real(blocos: &mut [Bloco], trechos: &[Trecho]) {
     for bloco in blocos.iter_mut() {
         let dominante = trechos
@@ -489,7 +497,10 @@ pub fn aplicar_fonte_real(blocos: &mut [Bloco], trechos: &[Trecho]) {
             .map(|(_, t)| t);
         let Some(trecho) = dominante else { continue };
         let formato = trecho.formato();
-        bloco.fonte_original = Some(trecho.fonte.nome.clone());
+        // Nome humano, como a herança já punha: o cru
+        // (`DejaVuSerif-Bold`) jogava fora o reconhecimento e
+        // a lateral mostrava ★ duplicando a fonte do sistema.
+        bloco.fonte_original = Some(nome_exibicao(&trecho.fonte.nome));
         bloco.formato.familia = formato.familia;
         bloco.formato.tamanho = formato.tamanho;
         bloco.formato.cor = formato.cor;
