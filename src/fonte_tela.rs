@@ -678,9 +678,12 @@ fn extrair_do_dict(doc: &Document, dict: lopdf::Dictionary, texto: &str) -> Opti
         .collect();
     let precisos: std::collections::HashSet<char> =
         texto.chars().filter(|c| !c.is_whitespace()).collect();
-    // Aproveitável se cobre o texto sendo editado (quase todo:
-    // caractere solto sem glifo cai no fallback por caractere).
-    if precisos.is_empty() || cobertura.len() * 2 < precisos.len() {
+    // Aproveitável só se cobre TODO o texto sendo editado:
+    // subset de outro trecho sem o I (EXPERIENCIA) era
+    // aceito pela metade e o I virava borrão sobreposto no
+    // editor e □ na prévia. Sem cobertura inteira, cai pra
+    // família exata/equivalente, que tem a letra.
+    if precisos.is_empty() || cobertura.len() < precisos.len() {
         return None;
     }
     Some(EmbutidaTela {

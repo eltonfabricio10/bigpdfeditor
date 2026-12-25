@@ -373,6 +373,17 @@ pub struct Estado {
 }
 
 impl Estado {
+    /// “Aplicar em todos”: o formato escolhido vai exato pra
+    /// cada campo, inclusive o tamanho. O teto automático
+    /// (`ajustar_tamanho_ao_campo`) é só pro tamanho herdado
+    /// na detecção; reaplicá-lo aqui resetava o tamanho que
+    /// o usuário acabou de escolher (16 virava 13,5).
+    pub fn aplicar_formato_em_todos_campos(&mut self, formato: &Formatacao) {
+        for campo in &mut self.campos {
+            campo.formato = formato.clone();
+        }
+    }
+
     /// A ordem final difere da original? (página girada, inserida
     /// ou apagada — conta como modificação do documento).
     /// Duplica a página `pagina` logo depois dela: mesma origem

@@ -517,6 +517,47 @@ fn deteccao_campo_baixo_ja_entra_com_tamanho_que_cabe() {
 }
 
 #[test]
+fn aplicar_em_todos_nao_reseta_tamanho_escolhido() {
+    // Relato do Elton: subiu pra 16 e o “Aplicar em todos”
+    // resetava (o teto automático da detecção reaplicado).
+    // Formato escolhido vai exato, mesmo em campo baixo.
+    let campo_baixo = |rotulo: &str| Campo {
+        pagina: 0,
+        pagina_original: 0,
+        rotulo: rotulo.into(),
+        area: Retangulo::new(0.0, 0.0, 200.0, 17.5),
+        texto: String::new(),
+        texto_original: String::new(),
+        formato: formato(),
+        deslocamento: (0.0, 0.0),
+        apagado: false,
+        valor_no_fluxo: false,
+    };
+    let mut estado = Estado {
+        campos: vec![campo_baixo("Nome"), campo_baixo("Cidade")],
+        ..Estado::default()
+    };
+    let escolhido = Formatacao {
+        tamanho: 16.0,
+        negrito: true,
+        ..formato()
+    };
+    estado.aplicar_formato_em_todos_campos(&escolhido);
+    assert!(
+        estado
+            .campos
+            .iter()
+            .all(|c| c.formato.tamanho == 16.0 && c.formato.negrito),
+        "tamanho resetou: {:?}",
+        estado
+            .campos
+            .iter()
+            .map(|c| c.formato.tamanho)
+            .collect::<Vec<_>>()
+    );
+}
+
+#[test]
 fn excluir_preenchimento_mantem_campo_excluir_campo_apaga() {
     let mut campo = Campo {
         pagina: 1,

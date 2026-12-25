@@ -547,6 +547,37 @@ fn fonte_embutida_extraivel_e_restrita_nao() {
     assert!(face_regular.negrito_tela(true));
     assert!(face_regular.italico_tela(true));
     assert!(!face_regular.negrito_tela(false));
+    // Subset sem uma letra do texto (I de EXPERIENCIA):
+    // recusado inteiro, senão o I vira borrão no editor e
+    // □ na prévia. Ω não está no subset da declaração.
+    assert!(
+        fonte_tela::extrair_embutida(
+            &original,
+            None,
+            0,
+            "F1",
+            "Declaração com fonte embutida e acentuação: coração, açúcar, Ω",
+        )
+        .is_none(),
+        "subset sem cobertura inteira foi aceito"
+    );
+    // Família única por conteúdo: subsets da mesma família
+    // não colidem no fontconfig.
+    let renomeada =
+        bigpdfeditor::subset_fonte::renomear_familia(&extraida.bytes, "BPE0123456789abcdef")
+            .expect("renomear família do subset");
+    let utf16: Vec<u8> = "BPE0123456789abcdef"
+        .encode_utf16()
+        .flat_map(|u| u.to_be_bytes())
+        .collect();
+    assert!(
+        renomeada.windows(utf16.len()).any(|j| j == utf16),
+        "família única não entrou na tabela name"
+    );
+    assert!(
+        bigpdfeditor::fonte_sistema::ler_fonte(renomeada, "x".into(), 0).is_some(),
+        "fonte renomeada não parseia mais"
+    );
 }
 
 #[test]

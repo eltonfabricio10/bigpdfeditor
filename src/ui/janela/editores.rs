@@ -237,6 +237,15 @@ pub(in super::super) fn resolver_fonte_tela(app: &Compartilhado, widgets: &Tela)
                 bigpdfeditor::reflow::registrar_fonte_medida(&registrada.0, embutida.bytes.clone());
                 embutida_nome = Some(registrada);
             } else {
+                // Família única por conteúdo: subsets da mesma
+                // família registrados pelo mesmo nome colidem no
+                // fontconfig e a letra que falta no subset
+                // escolhido vira borrão/□ (EXPERIENCIA do Elton).
+                let familia_unica = format!("BPE{hash:016x}");
+                let bytes_tela =
+                    bigpdfeditor::subset_fonte::renomear_familia(&embutida.bytes, &familia_unica);
+                let renomeou = bytes_tela.is_some();
+                let bytes_tela = bytes_tela.unwrap_or_else(|| embutida.bytes.clone());
                 // Arquivo temporário seguro, fora do projeto, só pra
                 // edição; nome único por conteúdo (subsets diferentes
                 // da mesma família não se sobrescrevem) e apagado só
@@ -244,7 +253,14 @@ pub(in super::super) fn resolver_fonte_tela(app: &Compartilhado, widgets: &Tela)
                 let temporario =
                     std::env::temp_dir().join(bigpdfeditor::fonte_tela::nome_temporario_fonte(
                         std::process::id(),
-                        &nome,
+                        // "u" = família única renomeada: arquivo
+                        // velho de processo anterior com o nome
+                        // antigo não pode ser reusado.
+                        &if renomeou {
+                            format!("{nome}u")
+                        } else {
+                            nome.clone()
+                        },
                         hash,
                         embutida.extensao,
                     ));
@@ -258,7 +274,7 @@ pub(in super::super) fn resolver_fonte_tela(app: &Compartilhado, widgets: &Tela)
                         .create_new(true)
                         .open(&temporario)
                     {
-                        Ok(mut arquivo) => arquivo.write_all(&embutida.bytes).is_ok(),
+                        Ok(mut arquivo) => arquivo.write_all(&bytes_tela).is_ok(),
                         Err(_) => temporario.exists(),
                     }
                 };
@@ -275,16 +291,20 @@ pub(in super::super) fn resolver_fonte_tela(app: &Compartilhado, widgets: &Tela)
                     // corresponde ao nome do documento: a lista
                     // vem `DejaVu Sans,DejaVu Sans Condensed` e a
                     // primeira perdia a largura condensada.
-                    let familia = std::process::Command::new("fc-query")
-                        .args(["-f", "%{family}", temporario.to_string_lossy().as_ref()])
-                        .output()
-                        .ok()
-                        .and_then(|saida| {
-                            bigpdfeditor::fonte_tela::familia_preferida(
-                                &String::from_utf8_lossy(&saida.stdout),
-                                &nome,
-                            )
-                        });
+                    let familia = if renomeou {
+                        Some(familia_unica.clone())
+                    } else {
+                        std::process::Command::new("fc-query")
+                            .args(["-f", "%{family}", temporario.to_string_lossy().as_ref()])
+                            .output()
+                            .ok()
+                            .and_then(|saida| {
+                                bigpdfeditor::fonte_tela::familia_preferida(
+                                    &String::from_utf8_lossy(&saida.stdout),
+                                    &nome,
+                                )
+                            })
+                    };
                     let carregou = familia.is_some()
                     && widgets
                         .texto
@@ -337,11 +357,11 @@ pub(in super::super) fn resolver_fonte_tela(app: &Compartilhado, widgets: &Tela)
                     if carregou {
                         // Medir quebra com a fonte real, não a
                         // genérica (prévia/editor fiéis à folha).
-                        bigpdfeditor::reflow::registrar_fonte_medida(&nome, embutida.bytes.clone());
+                        bigpdfeditor::reflow::registrar_fonte_medida(&nome, bytes_tela.clone());
                         if let Some(familia) = &familia {
                             bigpdfeditor::reflow::registrar_fonte_medida(
                                 familia,
-                                embutida.bytes.clone(),
+                                bytes_tela.clone(),
                             );
                         }
                         // Estilo da face: metadado da fonte OU nome

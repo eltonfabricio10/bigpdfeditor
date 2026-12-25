@@ -694,11 +694,10 @@ fn aplicar_barra(app: &Compartilhado, widgets: &Tela, acao: AcaoBarra) {
             if let Selecao::Campo(i) = a.selecao
                 && let Some(formato) = a.estado.campos.get(i).map(|c| c.formato.clone())
             {
-                for campo in a.estado.campos.iter_mut() {
-                    campo.formato = formato.clone();
-                    // Campo baixo não recebe tamanho que corta.
-                    campo.ajustar_tamanho_ao_campo();
-                }
+                // Formato escolhido exato em todos, tamanho
+                // inclusive: nada de teto automático resetando
+                // o que ele acabou de ajustar.
+                a.estado.aplicar_formato_em_todos_campos(&formato);
                 // Só cor/estilo viram padrão; fonte e tamanho
                 // são sempre do PDF, não se guardam.
                 a.config.formato_padrao.cor = formato.cor;

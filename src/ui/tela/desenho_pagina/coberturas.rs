@@ -335,9 +335,12 @@ pub(super) fn desenhar_coberturas(
             if selecionado && !editando {
                 // Alças de largura (esquerda/direita, no meio):
                 // arrastar estica/diminui e o texto requebra.
+                // Fora da moldura e proporcionais à altura:
+                // centradas na borda, cobriam a primeira/última
+                // letra do bloco baixo (EXPERIENCIA do Elton).
                 let meio_y = area.y + desloc + altura_bloco / 2.0;
-                let raio = 5.0 / zoom.max(0.1);
-                for cx in [area.x - 2.0, area.x + area.largura + 2.0] {
+                let (raio, centros) = alcas_largura_bloco(area.x, area.largura, altura_bloco, zoom);
+                for cx in centros {
                     contexto.set_source_rgb(1.0, 1.0, 1.0);
                     contexto.arc(cx, meio_y, raio, 0.0, std::f64::consts::TAU);
                     let _ = contexto.fill();
@@ -392,9 +395,32 @@ fn retangulo_encaixado(
     (x0, y0, encaixe(x + largura) - x0, encaixe(y + altura) - y0)
 }
 
+/// Geometria das alças de largura do bloco: círculos
+/// tangentes por fora da moldura (que fica 2pt além da área),
+/// sem cobrir a primeira nem a última letra, e com raio
+/// proporcional à altura do bloco baixo. O clique continua
+/// com alcance largo em volta da borda, então mover a alça
+/// pra fora não piora o arrasto.
+fn alcas_largura_bloco(x: f64, largura: f64, altura: f64, zoom: f64) -> (f64, [f64; 2]) {
+    let raio = (4.0 / zoom.max(0.1)).min((altura * 0.32).max(1.5 / zoom.max(0.1)));
+    (raio, [x - 2.0 - raio, x + largura + 2.0 + raio])
+}
+
 #[cfg(test)]
 mod tests {
-    use super::retangulo_encaixado;
+    use super::{alcas_largura_bloco, retangulo_encaixado};
+
+    #[test]
+    fn alcas_do_bloco_nao_cobrem_as_letras_das_pontas() {
+        // Bloco baixo tipo EXPERIENCIA PROFISSIONAL: alça
+        // centrada na borda cobria o E e os dois-pontos.
+        for zoom in [0.75, 1.0, 1.5] {
+            let (raio, [esquerda, direita]) = alcas_largura_bloco(56.0, 210.0, 14.0, zoom);
+            assert!(esquerda + raio <= 54.0, "alça esquerda invade a área");
+            assert!(direita - raio >= 268.0, "alça direita invade a área");
+            assert!(raio * 2.0 <= 14.0, "alça maior que a altura do bloco");
+        }
+    }
 
     #[test]
     fn cobertura_encaixada_nao_encolhe() {

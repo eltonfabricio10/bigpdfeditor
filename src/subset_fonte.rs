@@ -297,6 +297,33 @@ pub fn extrair_face(bytes: &[u8], indice: u32) -> Option<Vec<u8>> {
     Some(montar_sfnt(sfnt.versao, tabelas))
 }
 
+/// Renomeia a família de um SFNT pra um nome único: subsets
+/// diferentes da mesma família (Arial-Bold de trechos
+/// diferentes, um sem o glifo do I) registrados no fontconfig
+/// pelo mesmo nome colidem — Pango/Cairo escolhem qualquer
+/// um e a letra que falta no escolhido vira borrão no
+/// editor e □ na prévia (fotos do Elton). Com família única
+/// por conteúdo, editor e prévia usam exatamente o subset
+/// extraído. `None` se não é SFNT (CFF puro).
+pub fn renomear_familia(bytes: &[u8], familia_unica: &str) -> Option<Vec<u8>> {
+    let sfnt = ler_sfnt(bytes, 0).ok()?;
+    let mut tabelas = Vec::new();
+    for tag in sfnt.tabelas.keys() {
+        if tag == b"DSIG" {
+            continue;
+        }
+        if tag == b"name" {
+            tabelas.push((*tag, montar_name(familia_unica, false, false)));
+        } else {
+            tabelas.push((*tag, sfnt.tabela(bytes, tag)?.to_vec()));
+        }
+    }
+    if !sfnt.tabelas.contains_key(b"name") {
+        tabelas.push((*b"name", montar_name(familia_unica, false, false)));
+    }
+    Some(montar_sfnt(sfnt.versao, tabelas))
+}
+
 // ---------------------------------------------------------------------
 // Tabelas comuns reconstruídas (cmap/name/post/OS/2/hmtx).
 
