@@ -273,8 +273,10 @@ pub(in super::super::super) fn mostrar_sobre(app: &Compartilhado, widgets: &Tela
     sobre.present();
 }
 
-/// Ajuda → Atalhos / Como usar: janela modal com o texto
-/// real do programa, rolável e selecionável, no idioma.
+/// Ajuda → Atalhos / Como usar: janela modal limpa, sem
+/// fundo de seleção nem caixa em volta do texto. Atalhos
+/// em duas colunas (tecla | o que faz); Como usar com
+/// título de seção em negrito e texto corrido.
 pub(in super::super::super) fn mostrar_ajuda(app: &Compartilhado, widgets: &Tela, atalhos: bool) {
     let textos = app.borrow().textos();
     let (titulo, texto) = if atalhos {
@@ -286,26 +288,34 @@ pub(in super::super::super) fn mostrar_ajuda(app: &Compartilhado, widgets: &Tela
     janela.set_title(Some(titulo));
     janela.set_transient_for(Some(&widgets.janela));
     janela.set_modal(true);
-    janela.set_default_size(560, 520);
+    janela.set_default_size(620, 560);
     janela.set_direction(if app.borrow().idioma.direita_para_esquerda() {
         gtk4::TextDirection::Rtl
     } else {
         gtk4::TextDirection::Ltr
     });
-    let caixa = gtk4::Box::new(gtk4::Orientation::Vertical, 12);
-    caixa.set_margin_start(18);
-    caixa.set_margin_end(18);
-    caixa.set_margin_top(18);
-    caixa.set_margin_bottom(18);
-    let rotulo = gtk4::Label::new(Some(texto));
-    rotulo.set_wrap(true);
-    rotulo.set_xalign(0.0);
-    rotulo.set_yalign(0.0);
-    rotulo.set_selectable(true);
+    let cabecalho = libadwaita::HeaderBar::new();
+    let titulo_rotulo = gtk4::Label::new(Some(titulo));
+    titulo_rotulo.add_css_class("title");
+    cabecalho.set_title_widget(Some(&titulo_rotulo));
+    janela.set_titlebar(Some(&cabecalho));
+
+    let conteudo = if atalhos {
+        grade_atalhos(texto)
+    } else {
+        secoes_ajuda(texto)
+    };
     let rolagem = gtk4::ScrolledWindow::new();
-    rolagem.set_child(Some(&rotulo));
+    rolagem.set_has_frame(false);
+    rolagem.set_child(Some(&conteudo));
     rolagem.set_vexpand(true);
     rolagem.set_policy(gtk4::PolicyType::Never, gtk4::PolicyType::Automatic);
+
+    let caixa = gtk4::Box::new(gtk4::Orientation::Vertical, 12);
+    caixa.set_margin_start(24);
+    caixa.set_margin_end(24);
+    caixa.set_margin_top(18);
+    caixa.set_margin_bottom(18);
     caixa.append(&rolagem);
     let fechar = gtk4::Button::with_label(textos.fechar);
     fechar.set_halign(gtk4::Align::End);
@@ -317,6 +327,75 @@ pub(in super::super::super) fn mostrar_ajuda(app: &Compartilhado, widgets: &Tela
     }
     janela.present();
     fechar.grab_focus();
+}
+
+/// Uma linha por atalho: "Tecla — o que faz" vira tecla em
+/// negrito na primeira coluna e descrição na segunda, sem
+/// fundo nem chip em volta da tecla.
+fn grade_atalhos(texto: &str) -> gtk4::Widget {
+    let grade = gtk4::Grid::new();
+    grade.set_column_spacing(28);
+    grade.set_row_spacing(11);
+    for (linha, entrada) in texto.lines().enumerate() {
+        let (tecla, descricao) = match entrada.split_once(" — ") {
+            Some((t, d)) => (t, d),
+            None => (entrada, ""),
+        };
+        let rotulo_tecla = gtk4::Label::new(Some(tecla));
+        rotulo_tecla.set_xalign(0.0);
+        rotulo_tecla.set_yalign(0.0);
+        rotulo_tecla.add_css_class("heading");
+        let rotulo_descricao = gtk4::Label::new(Some(descricao));
+        rotulo_descricao.set_xalign(0.0);
+        rotulo_descricao.set_yalign(0.0);
+        rotulo_descricao.set_wrap(true);
+        rotulo_descricao.set_hexpand(true);
+        grade.attach(&rotulo_tecla, 0, linha as i32, 1, 1);
+        grade.attach(&rotulo_descricao, 1, linha as i32, 1, 1);
+    }
+    grade.upcast()
+}
+
+/// Parágrafos separados por linha em branco; "Título: texto"
+/// ganha o título em negrito numa linha própria.
+fn secoes_ajuda(texto: &str) -> gtk4::Widget {
+    let caixa = gtk4::Box::new(gtk4::Orientation::Vertical, 16);
+    for paragrafo in texto.split("\n\n") {
+        let paragrafo = paragrafo.trim();
+        if paragrafo.is_empty() {
+            continue;
+        }
+        let (titulo, corpo) = match paragrafo.split_once(": ") {
+            Some((t, c)) if t.chars().count() <= 32 && !t.contains('.') => (Some(t), c),
+            _ => (None, paragrafo),
+        };
+        let secao = gtk4::Box::new(gtk4::Orientation::Vertical, 4);
+        if let Some(titulo) = titulo {
+            let rotulo = gtk4::Label::new(Some(titulo));
+            rotulo.set_xalign(0.0);
+            rotulo.add_css_class("heading");
+            secao.append(&rotulo);
+        }
+        // "Título: texto" — o corpo nasce minúsculo depois
+        // dos dois-pontos; com título próprio, capitaliza.
+        let corpo_capitalizado;
+        let corpo = if titulo.is_some() {
+            let mut letras = corpo.chars();
+            corpo_capitalizado = match letras.next() {
+                Some(primeira) => primeira.to_uppercase().collect::<String>() + letras.as_str(),
+                None => String::new(),
+            };
+            &corpo_capitalizado
+        } else {
+            corpo
+        };
+        let rotulo = gtk4::Label::new(Some(corpo));
+        rotulo.set_xalign(0.0);
+        rotulo.set_wrap(true);
+        secao.append(&rotulo);
+        caixa.append(&secao);
+    }
+    caixa.upcast()
 }
 
 pub(in super::super::super) fn status(widgets: &Tela, mensagem: &str) {

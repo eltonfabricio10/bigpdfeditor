@@ -674,7 +674,7 @@ fn extrair_do_dict(doc: &Document, dict: lopdf::Dictionary, texto: &str) -> Opti
     let cobertura: std::collections::HashSet<char> = texto
         .chars()
         .filter(|c| !c.is_whitespace())
-        .filter(|c| fonte.glifo(*c).is_some())
+        .filter(|c| fonte.glifo_desenhavel(*c))
         .collect();
     let precisos: std::collections::HashSet<char> =
         texto.chars().filter(|c| !c.is_whitespace()).collect();
@@ -693,6 +693,28 @@ fn extrair_do_dict(doc: &Document, dict: lopdf::Dictionary, texto: &str) -> Opti
         negrito_face: fonte.negrito() || crate::fonte::inferir_estilo(&base_font).1,
         italico_face: fonte.italico() || crate::fonte::inferir_estilo(&base_font).2,
     })
+}
+
+/// Chave do cache de fonte de tela por BLOCO, não só pelo
+/// nome: o mesmo documento traz vários subsets da mesma
+/// família (um por trecho), e reusar pelo nome o subset de
+/// outro bloco — sem o I, por exemplo — fazia a letra virar
+/// borrão/□ no editor e na prévia (EXPERIENCIA do Elton,
+/// mesmo depois da cobertura inteira e da família única:
+/// o cache nem chegava a extrair o subset certo).
+pub fn chave_cache(
+    nome: &str,
+    recurso: Option<&str>,
+    pagina: usize,
+    texto_original: &str,
+) -> String {
+    format!(
+        "{}|{}|{}|{:016x}",
+        nome,
+        recurso.unwrap_or(""),
+        pagina,
+        hash_fonte(texto_original.as_bytes())
+    )
 }
 
 /// De onde veio a fonte de tela escolhida.

@@ -175,7 +175,14 @@ pub(in super::super) fn resolver_fonte_tela(app: &Compartilhado, widgets: &Tela)
         let Some(nome) = bloco.fonte_original.clone() else {
             return;
         };
-        if a.fontes_tela.contains_key(&nome) {
+        if a.fontes_tela
+            .contains_key(&bigpdfeditor::fonte_tela::chave_cache(
+                &nome,
+                bloco.fonte_recurso.as_deref(),
+                bloco.pagina,
+                &bloco.texto_original,
+            ))
+        {
             return;
         }
         let origem = a
@@ -185,6 +192,12 @@ pub(in super::super) fn resolver_fonte_tela(app: &Compartilhado, widgets: &Tela)
             .and_then(|p| p.origem)
             .unwrap_or(bloco.pagina);
         (
+            bigpdfeditor::fonte_tela::chave_cache(
+                &nome,
+                bloco.fonte_recurso.as_deref(),
+                bloco.pagina,
+                &bloco.texto_original,
+            ),
             nome,
             bloco.fonte_recurso.clone(),
             origem,
@@ -195,7 +208,7 @@ pub(in super::super) fn resolver_fonte_tela(app: &Compartilhado, widgets: &Tela)
             a.senha.as_ref().map(|s| s.copia()),
         )
     };
-    let (nome, recurso, origem, texto, negrito, italico, caminho, mut senha) = pedido;
+    let (chave, nome, recurso, origem, texto, negrito, italico, caminho, mut senha) = pedido;
     // 1) Embutida no PDF, se aproveitável e a licença permitir.
     let mut embutida_nome: Option<(String, bool, bool)> = None;
     if let Some(caminho) = &caminho {
@@ -400,7 +413,7 @@ pub(in super::super) fn resolver_fonte_tela(app: &Compartilhado, widgets: &Tela)
         None
     };
     let escolhida = bigpdfeditor::fonte_tela::escolher(sistema, embutida_nome);
-    app.borrow_mut().fontes_tela.insert(nome, escolhida);
+    app.borrow_mut().fontes_tela.insert(chave, escolhida);
 }
 
 /// Alocação do editor sobre a folha: x/y podem ser negativos

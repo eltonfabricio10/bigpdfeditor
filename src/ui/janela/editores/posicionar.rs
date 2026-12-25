@@ -208,10 +208,14 @@ pub(in super::super::super) fn posicionar_editores(app: &Compartilhado, widgets:
                                 }
                                 f
                             },
-                            bloco
-                                .fonte_original
-                                .as_ref()
-                                .and_then(|nome| a.fontes_tela.get(nome)),
+                            bloco.fonte_original.as_ref().and_then(|nome| {
+                                a.fontes_tela.get(&bigpdfeditor::fonte_tela::chave_cache(
+                                    nome,
+                                    bloco.fonte_recurso.as_deref(),
+                                    bloco.pagina,
+                                    &bloco.texto_original,
+                                ))
+                            }),
                         ),
                         recuo_px: (bloco.formato.recuo_primeira_linha * a.zoom).round() as i32,
                         margem_topo_px,
@@ -267,7 +271,14 @@ pub(in super::super::super) fn posicionar_editores(app: &Compartilhado, widgets:
                                 bloco
                                     .fonte_original
                                     .as_ref()
-                                    .and_then(|nome| a.fontes_tela.get(nome))
+                                    .and_then(|nome| {
+                                        a.fontes_tela.get(&bigpdfeditor::fonte_tela::chave_cache(
+                                            nome,
+                                            bloco.fonte_recurso.as_deref(),
+                                            bloco.pagina,
+                                            &bloco.texto_original,
+                                        ))
+                                    })
                                     .is_none_or(|f| {
                                         matches!(
                                             f,
@@ -289,7 +300,14 @@ pub(in super::super::super) fn posicionar_editores(app: &Compartilhado, widgets:
                             bloco
                                 .fonte_original
                                 .as_ref()
-                                .and_then(|nome| a.fontes_tela.get(nome))
+                                .and_then(|nome| {
+                                    a.fontes_tela.get(&bigpdfeditor::fonte_tela::chave_cache(
+                                        nome,
+                                        bloco.fonte_recurso.as_deref(),
+                                        bloco.pagina,
+                                        &bloco.texto_original,
+                                    ))
+                                })
                                 .map(|f| f.estilo_face())
                                 .unwrap_or((false, false))
                         },

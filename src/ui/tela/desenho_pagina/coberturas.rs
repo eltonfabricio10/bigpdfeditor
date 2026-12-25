@@ -248,7 +248,14 @@ pub(super) fn desenhar_coberturas(
                 bloco
                     .fonte_original
                     .as_ref()
-                    .and_then(|nome| a.fontes_tela.get(nome))
+                    .and_then(|nome| {
+                        a.fontes_tela.get(&bigpdfeditor::fonte_tela::chave_cache(
+                            nome,
+                            bloco.fonte_recurso.as_deref(),
+                            bloco.pagina,
+                            &bloco.texto_original,
+                        ))
+                    })
                     .map(|f| f.familia_principal(bloco.formato.familia))
             });
             let estilo_face = if bloco.formato.nome_fonte.is_some() {
@@ -257,7 +264,14 @@ pub(super) fn desenhar_coberturas(
                 bloco
                     .fonte_original
                     .as_ref()
-                    .and_then(|nome| a.fontes_tela.get(nome))
+                    .and_then(|nome| {
+                        a.fontes_tela.get(&bigpdfeditor::fonte_tela::chave_cache(
+                            nome,
+                            bloco.fonte_recurso.as_deref(),
+                            bloco.pagina,
+                            &bloco.texto_original,
+                        ))
+                    })
                     .map(|f| f.estilo_face())
                     .unwrap_or((false, false))
             };

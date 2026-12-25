@@ -1447,3 +1447,75 @@ fn linha_do_documento_e_caixa_texto_na_copia() {
     assert!(!conteudo2.contains("279"), "linha original voltou");
     assert!(conteudo2.contains("Assinatura"), "resto da página sumiu");
 }
+
+#[test]
+fn cache_fonte_tela_e_por_subset_nao_so_pelo_nome() {
+    // Dois subsets da mesma família no mesmo documento: a
+    // chave pelo nome reusava o subset de outro bloco (sem
+    // o I) e EXPERIENCIA virava borrão/□ mesmo com cobertura
+    // inteira na extração.
+    let a = fonte_tela::chave_cache("Arial-Bold", Some("F1"), 0, "CURSO EXTRACURRICULAR:");
+    let b = fonte_tela::chave_cache("Arial-Bold", Some("F2"), 0, "EXPERIENCIA PROFISSIONAL:");
+    let c = fonte_tela::chave_cache("Arial-Bold", Some("F1"), 0, "EXPERIENCIA PROFISSIONAL:");
+    assert_ne!(a, b);
+    assert_ne!(a, c);
+    assert_eq!(
+        a,
+        fonte_tela::chave_cache("Arial-Bold", Some("F1"), 0, "CURSO EXTRACURRICULAR:")
+    );
+}
+
+#[test]
+fn glifo_vazio_no_cmap_nao_e_desenhavel() {
+    // cmap cobre, mas o contorno do glifo está vazio (loca
+    // início = fim): fora do PDF vira □. Não pode contar
+    // como cobertura da fonte embutida.
+    let pasta = pasta("fonte-glifo-vazio");
+    let original = pasta.join("embutida.pdf");
+    pdf_teste::criar_com_fonte_embutida(&original).unwrap();
+    let extraida = fonte_tela::extrair_embutida(
+        &original,
+        None,
+        0,
+        "F1",
+        "Declaração com fonte embutida e acentuação: coração, açúcar,",
+    )
+    .unwrap();
+    let integra =
+        bigpdfeditor::fonte_sistema::ler_fonte(extraida.bytes.clone(), "x".into(), 0).unwrap();
+    assert!(integra.glifo_desenhavel('o'), "glifo íntegro recusado");
+    let gid = integra.glifo('o').unwrap() as usize;
+    let mut bytes = extraida.bytes.clone();
+    let u16be = |b: &[u8], p: usize| u16::from_be_bytes([b[p], b[p + 1]]) as usize;
+    let u32be =
+        |b: &[u8], p: usize| u32::from_be_bytes([b[p], b[p + 1], b[p + 2], b[p + 3]]) as usize;
+    let total_tabelas = u16be(&bytes, 4);
+    let (mut loca, mut head) = (None, None);
+    for i in 0..total_tabelas {
+        let registro = 12 + i * 16;
+        let tag = &bytes[registro..registro + 4];
+        if tag == b"loca" {
+            loca = Some(u32be(&bytes, registro + 8));
+        }
+        if tag == b"head" {
+            head = Some(u32be(&bytes, registro + 8));
+        }
+    }
+    let (loca, head) = (loca.unwrap(), head.unwrap());
+    let formato_longo = i16::from_be_bytes([bytes[head + 50], bytes[head + 51]]) != 0;
+    if formato_longo {
+        let inicio = u32be(&bytes, loca + gid * 4);
+        bytes[loca + (gid + 1) * 4..loca + (gid + 1) * 4 + 4]
+            .copy_from_slice(&(inicio as u32).to_be_bytes());
+    } else {
+        let inicio = u16be(&bytes, loca + gid * 2);
+        bytes[loca + (gid + 1) * 2..loca + (gid + 1) * 2 + 2]
+            .copy_from_slice(&(inicio as u16).to_be_bytes());
+    }
+    let vazia = bigpdfeditor::fonte_sistema::ler_fonte(bytes, "x".into(), 0).unwrap();
+    assert!(vazia.glifo('o').is_some(), "cmap devia continuar cobrindo");
+    assert!(
+        !vazia.glifo_desenhavel('o'),
+        "glifo vazio aceito como desenhável"
+    );
+}

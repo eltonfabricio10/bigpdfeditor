@@ -54,6 +54,51 @@ impl FonteSistema {
     pub fn glifo(&self, c: char) -> Option<u16> {
         self.mapa.get(&c).copied().filter(|g| *g != 0)
     }
+    /// O caractere tem glifo de verdade pra desenhar fora do
+    /// PDF? cmap apontando pra glifo vazio (loca com início =
+    /// fim) ou avanço apagado passa no `glifo()` mas vira
+    /// borrão/□ no editor — subset de gerador que só guarda
+    /// o desenho de parte dos caracteres do cmap.
+    pub fn glifo_desenhavel(&self, c: char) -> bool {
+        let Some(gid) = self.glifo(c) else {
+            return false;
+        };
+        if !c.is_whitespace() && self.largura_glifo(gid) < 0.05 {
+            return false;
+        }
+        // Sem glyf (CFF/bitmap) não dá pra conferir contorno
+        // aqui; com glyf, contorno vazio não desenha.
+        let Ok(sfnt) = subset_fonte::ler_sfnt(&self.bytes, self.indice) else {
+            return false;
+        };
+        if !sfnt.tabelas.contains_key(b"glyf") {
+            return true;
+        }
+        let Some(head) = sfnt.tabela(&self.bytes, b"head") else {
+            return false;
+        };
+        let Some(loca) = sfnt.tabela(&self.bytes, b"loca") else {
+            return false;
+        };
+        let formato_longo = i16be(head, 50).unwrap_or(0) != 0;
+        let deslocamento = |g: usize| -> Option<u32> {
+            if formato_longo {
+                let p = g * 4;
+                Some(u32::from_be_bytes([
+                    *loca.get(p)?,
+                    *loca.get(p + 1)?,
+                    *loca.get(p + 2)?,
+                    *loca.get(p + 3)?,
+                ]))
+            } else {
+                Some(u16be(loca, g * 2)? as u32 * 2)
+            }
+        };
+        match (deslocamento(gid as usize), deslocamento(gid as usize + 1)) {
+            (Some(inicio), Some(fim)) => fim > inicio,
+            _ => false,
+        }
+    }
     /// Código a escrever no PDF pro caractere (subset ou GID).
     pub fn codigo(&self, c: char) -> Option<u16> {
         match &self.codigos {
