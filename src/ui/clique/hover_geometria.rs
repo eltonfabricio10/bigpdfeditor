@@ -274,17 +274,9 @@ pub(in super::super) fn atualizar_hover(
         && !bloco.apagado()
     {
         let desloc = deslocamentos_blocos(&a).get(&i).copied().unwrap_or(0.0);
-        let altura = if bloco.foi_editado() {
-            reflow::altura(&bloco.texto, reflow::largura_bloco(bloco), &bloco.formato)
-        } else {
-            bloco.area.altura
-        };
-        let area = Retangulo::new(
-            bloco.area.x + bloco.deslocamento.0,
-            bloco.area.y + bloco.deslocamento.1 + desloc,
-            reflow::largura_bloco(bloco),
-            altura,
-        );
+        // Mesma área da moldura nos três estados.
+        let area = reflow::area_bloco(bloco).deslocado(0.0, desloc);
+        let altura = area.altura;
         let na_lateral =
             (x - (area.x - 2.0)).abs() < alcance || (x - (area.direita() + 2.0)).abs() < alcance;
         if na_lateral && (y - (area.y + altura / 2.0)).abs() < alcance + 6.0 {

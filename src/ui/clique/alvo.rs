@@ -293,16 +293,13 @@ pub(super) fn bloco_no_ponto(a: &App, pagina: usize, x: f64, y: f64) -> Option<u
             return false;
         }
         let desloc = deslocamentos.get(i).copied().unwrap_or(0.0);
-        let altura = if bloco.foi_editado() {
-            reflow::altura(&bloco.texto, reflow::largura_bloco(bloco), &bloco.formato)
-        } else {
-            bloco.area.altura
-        };
+        // Mesma área da moldura nos três estados.
+        let area = reflow::area_bloco(bloco).deslocado(0.0, desloc);
         Retangulo::new(
-            bloco.area.x + bloco.deslocamento.0 - 2.0,
-            bloco.area.y + bloco.deslocamento.1 + desloc - 2.0,
-            reflow::largura_bloco(bloco) + 4.0,
-            altura + 4.0,
+            area.x - 2.0,
+            area.y - 2.0,
+            area.largura + 4.0,
+            area.altura + 4.0,
         )
         .contem(x, y)
     };

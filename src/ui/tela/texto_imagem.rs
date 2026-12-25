@@ -154,7 +154,7 @@ pub(in super::super) fn desenhar_texto_bloco(
         for (texto, formato, _, elevacao) in &segmentos {
             let mut formato_desenho = formato.clone();
             formato_desenho.alinhamento = Alinhamento::Esquerda;
-            desenhar_linha_texto_fonte_base(
+            desloc_x += desenhar_linha_texto_fonte_base(
                 contexto,
                 bloco.area.x + bloco.deslocamento.0 + recuo + dx + desloc_x,
                 y - elevacao,
@@ -166,7 +166,6 @@ pub(in super::super) fn desenhar_texto_bloco(
                 estilo_face,
                 bloco.formato.tamanho,
             );
-            desloc_x += reflow::largura_texto(texto, formato);
         }
     }
 }
@@ -183,7 +182,7 @@ fn mostrar_espacado_fonte(
     linha: &str,
     formato: &Formatacao,
     fonte_tela: Option<&str>,
-) {
+) -> f64 {
     let sem_glifo = |c: char| {
         fonte_tela.is_some_and(|nome| {
             reflow::fonte_registrada_publica(nome).is_some_and(|fonte| fonte.glifo(c).is_none())
@@ -195,7 +194,10 @@ fn mostrar_espacado_fonte(
     {
         contexto.move_to(x, base);
         let _ = contexto.show_text(linha);
-        return;
+        return contexto
+            .text_extents(linha)
+            .map(|e| e.x_advance())
+            .unwrap_or(0.0);
     }
     let mut cx = x;
     for c in linha.chars() {
@@ -250,6 +252,7 @@ fn mostrar_espacado_fonte(
                 0.0
             };
     }
+    cx - x
 }
 
 pub(in super::super) fn desenhar_linha_texto(
@@ -260,7 +263,7 @@ pub(in super::super) fn desenhar_linha_texto(
     linha: &str,
     formato: &Formatacao,
     ultima: bool,
-) {
+) -> f64 {
     desenhar_linha_texto_fonte(
         contexto,
         x,
@@ -285,7 +288,7 @@ pub(in super::super) fn desenhar_linha_texto_fonte(
     ultima: bool,
     fonte_tela: Option<&str>,
     estilo_face: (bool, bool),
-) {
+) -> f64 {
     desenhar_linha_texto_fonte_base(
         contexto,
         x,
@@ -316,9 +319,9 @@ pub(in super::super) fn desenhar_linha_texto_fonte_base(
     fonte_tela: Option<&str>,
     estilo_face: (bool, bool),
     tamanho_base: f64,
-) {
+) -> f64 {
     if linha.is_empty() {
-        return;
+        return 0.0;
     }
     contexto.select_font_face(
         fonte_tela.unwrap_or_else(|| formato.nome_tela_fonte()),
@@ -354,7 +357,7 @@ pub(in super::super) fn desenhar_linha_texto_fonte_base(
         Alinhamento::Direita => (largura - largura_texto).max(0.0),
     };
     let base = y_topo + tamanho_base * 0.9;
-    if formato.alinhamento == Alinhamento::Justificado && !ultima {
+    let avanco = if formato.alinhamento == Alinhamento::Justificado && !ultima {
         // Justifica palavra por palavra.
         let palavras: Vec<&str> = linha.split(' ').collect();
         if palavras.len() > 1 {
@@ -365,21 +368,27 @@ pub(in super::super) fn desenhar_linha_texto_fonte_base(
             let espaco = ((largura - soma) / (palavras.len() - 1) as f64).max(2.0);
             let mut cx = x;
             for palavra in palavras {
-                mostrar_espacado_fonte(contexto, cx, base, palavra, formato, fonte_tela);
-                cx += reflow::largura_texto(palavra, formato) + espaco;
+                let avanco_palavra =
+                    mostrar_espacado_fonte(contexto, cx, base, palavra, formato, fonte_tela);
+                cx += avanco_palavra + espaco;
             }
+            cx - espaco - x
         } else {
-            mostrar_espacado_fonte(contexto, x, base, linha, formato, fonte_tela);
+            mostrar_espacado_fonte(contexto, x, base, linha, formato, fonte_tela)
         }
     } else {
-        mostrar_espacado_fonte(contexto, x + dx, base, linha, formato, fonte_tela);
-    }
+        mostrar_espacado_fonte(contexto, x + dx, base, linha, formato, fonte_tela)
+    };
     if formato.sublinhado {
         contexto.set_line_width(0.7);
         contexto.move_to(x + dx, y_topo + formato.tamanho * 1.05);
         contexto.line_to(x + dx + largura_texto, y_topo + formato.tamanho * 1.05);
         let _ = contexto.stroke();
     }
+    // Avanço do que foi desenhado, não o medido na genérica:
+    // trecho seguinte nascia deslocado e abria vão no meio
+    // da palavra ('opa bl z' ao sair da edição).
+    dx + avanco
 }
 
 /// Superfície da prévia em resolução de tela (alvo em pixels

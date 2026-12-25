@@ -110,12 +110,8 @@ pub(super) fn desenhar_formas_selecao(
                 } else {
                     0.0
                 };
-                contexto.rectangle(
-                    b.area.x + b.deslocamento.0,
-                    b.area.y + b.deslocamento.1 + refluxo,
-                    b.largura_atual(),
-                    b.area.altura,
-                );
+                let area = reflow::area_bloco(b).deslocado(0.0, refluxo);
+                contexto.rectangle(area.x, area.y, area.largura, area.altura);
                 let _ = contexto.stroke();
             }
         }

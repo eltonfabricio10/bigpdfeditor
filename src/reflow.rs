@@ -4,7 +4,7 @@
 //! Enter duplo deixa linha em branco, palavra gigante quebra na
 //! margem sem vazar, e o bloco cresce empurrando o resto.
 
-use crate::modelo::{Bloco, Familia, Formatacao};
+use crate::modelo::{Bloco, Familia, Formatacao, Retangulo};
 
 /// Largura aproximada de um caractere, em fração do tamanho da fonte.
 /// Valores médios das fontes padrão do PDF (Helvetica/Times/Courier),
@@ -105,6 +105,15 @@ fn fonte_do_estilo(
     thread_local! {
         static ULTIMA: std::cell::RefCell<UltimaFonte> = const { std::cell::RefCell::new(None) };
     }
+    // Fonte embutida registrada manda sobre o cache da
+    // thread: medir antes de registrar guardava a genérica
+    // e a largura do bloco divergia da prévia (Aula 29
+    // quebrava ao sair, com a mesma área).
+    if let Some(nome) = formato.nome_fonte.as_deref()
+        && let Some(fonte) = fonte_registrada(nome)
+    {
+        return Some(fonte);
+    }
     let da_thread = ULTIMA.with(|ultima| {
         let ultima = ultima.borrow();
         match &*ultima {
@@ -121,11 +130,6 @@ fn fonte_do_estilo(
     });
     if let Some(fonte) = da_thread {
         return fonte;
-    }
-    if let Some(nome) = formato.nome_fonte.as_deref()
-        && let Some(fonte) = fonte_registrada(nome)
-    {
-        return Some(fonte);
     }
     let chave = (
         formato.familia as u8,
@@ -325,7 +329,11 @@ pub fn largura_bloco(bloco: &Bloco) -> f64 {
         // mover não requebra nem corta. Texto editado quebra
         // na largura da área e empurra o resto (parágrafo que
         // cresce não vira linha única gigante fora da folha).
-        return atual.max(folga(largura_texto(&bloco.texto, &bloco.formato)));
+        // Small caps pelos trechos, igual à editada: medir
+        // tudo no tamanho base alargava a moldura do título.
+        return atual.max(folga(
+            largura_texto(&bloco.texto, &bloco.formato) * escala_trechos(bloco, &bloco.formato),
+        ));
     }
     if bloco.largura_extra == 0.0
         && bloco.texto == bloco.texto_original
@@ -703,8 +711,7 @@ pub fn excesso_quebras_vazio(bloco: &Bloco) -> f64 {
 pub fn altura_editor_bloco(bloco: &Bloco) -> f64 {
     let altura_linha = bloco.formato.altura_linha();
     if bloco.eh_inserido() {
-        let linhas = quebrar_paragrafo(&bloco.texto, largura_bloco(bloco), &bloco.formato).len();
-        return (linhas as f64 * altura_linha).max(altura_linha);
+        return (linhas_bloco(bloco) as f64 * altura_linha).max(altura_linha);
     }
     if !bloco.foi_editado() {
         return bloco.area.altura.max(altura_linha * 0.8);
@@ -712,8 +719,55 @@ pub fn altura_editor_bloco(bloco: &Bloco) -> f64 {
     if bloco.texto.trim().is_empty() {
         return (bloco.area.altura + excesso_quebras_vazio(bloco)).max(altura_linha);
     }
-    let linhas = quebrar_paragrafo(&bloco.texto, largura_bloco(bloco), &bloco.formato).len();
-    (bloco.area.altura + delta_empurra(bloco, linhas)).max(altura_linha)
+    (bloco.area.altura + delta_empurra(bloco, linhas_bloco(bloco))).max(altura_linha)
+}
+
+/// Linhas do bloco medindo pelos trechos de estilo (small
+/// caps: resto menor que o tamanho base). Medir tudo no
+/// base contava 2 linhas no título de 1 (Aula 29) e a
+/// moldura ao sair da edição caía pra baixo.
+pub fn linhas_bloco(bloco: &Bloco) -> usize {
+    let mut formato = bloco.formato.clone();
+    if formato.nome_fonte.is_none() {
+        formato.nome_fonte = bloco.fonte_original.clone();
+    }
+    let escala = escala_trechos(bloco, &formato);
+    quebrar_paragrafo_medido(&bloco.texto, largura_bloco(bloco), &formato, &|t| {
+        largura_texto(t, &formato) * escala
+    })
+    .len()
+}
+
+/// Área única do bloco nos três estados — hover, edição e
+/// seleção fora dela mostram a MESMA caixa (foto do Elton:
+/// hover certo, editor maior, seleção diferente). Sem o
+/// deslocamento de reflow da página, que quem desenha soma.
+/// Inalterado é a área reconhecida; editado mantém x e
+/// largura originais (só alça muda largura_extra) e cresce
+/// em altura só pelo delta que empurra o resto. A folga
+/// de largura_bloco é só pra quebra não jogar a última
+/// palavra pra baixo: usá-la na moldura fazia a seleção
+/// pós-edição maior e deslocada da prévia (Aula 29, foto
+/// do Elton; a linha de baixo, sem editar, estava certa).
+pub fn area_bloco(bloco: &Bloco) -> Retangulo {
+    let altura = if bloco.eh_inserido() {
+        (linhas_bloco(bloco) as f64 * bloco.formato.altura_linha())
+            .max(bloco.formato.altura_linha())
+    } else if !bloco.foi_editado() {
+        bloco.area.altura
+    } else if bloco.texto.trim().is_empty() {
+        bloco.area.altura + excesso_quebras_vazio(bloco)
+    } else {
+        // Sem piso de altura de linha: editou sem mudar o
+        // nº de linhas, a caixa é a mesma do hover.
+        (bloco.area.altura + delta_empurra(bloco, linhas_bloco(bloco))).max(1.0)
+    };
+    Retangulo::new(
+        bloco.area.x + bloco.deslocamento.0,
+        bloco.area.y + bloco.deslocamento.1,
+        bloco.largura_atual(),
+        altura,
+    )
 }
 
 /// Altura do editor do parágrafo: clicar pra editar NÃO
@@ -743,5 +797,18 @@ pub fn altura_editor(
         altura(texto, largura, formato).max(formato.altura_linha())
     } else {
         altura_original.max(formato.altura_linha() * 0.8)
+    }
+}
+
+/// Fator do tamanho no editor: 0,965 só pra texto do
+/// documento desenhado na equivalente (Liberation mais
+/// larga que a Helvetica do PDF). Caixa inserida é fonte
+/// do programa: encolher fazia 'opa blz' editando menor
+/// que a prévia ao sair, espaçamento mudando.
+pub fn fator_tamanho_editor(bloco: &Bloco, equivalente: bool) -> f64 {
+    if bloco.eh_inserido() || bloco.formato.nome_fonte.is_some() || !equivalente {
+        1.0
+    } else {
+        0.965
     }
 }

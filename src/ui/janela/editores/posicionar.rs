@@ -94,10 +94,14 @@ pub(in super::super::super) fn posicionar_editores(app: &Compartilhado, widgets:
                     }
                     formato_editor.escala_horizontal = 1.0;
                     formato_editor.espacamento_palavras = 0.0;
+                    // Small caps pelos trechos: medir tudo no
+                    // tamanho base alargava o editor do título
+                    // (Aula 29) muito além da área reconhecida.
+                    let escala_trechos = reflow::escala_trechos(bloco, &formato_editor);
                     let largura_natural = bloco
                         .texto
                         .lines()
-                        .map(|l| reflow::largura_texto(l, &formato_editor))
+                        .map(|l| reflow::largura_texto(l, &formato_editor) * escala_trechos)
                         .fold(0.0f64, f64::max);
                     let largura_pagina = a.tamanhos.get(bloco.pagina).map(|t| t.0).unwrap_or(595.0);
                     // Parágrafo de várias linhas (Enter ou
@@ -110,15 +114,18 @@ pub(in super::super::super) fn posicionar_editores(app: &Compartilhado, widgets:
                     // condensado escondia metade do texto).
                     let multilinha = linhas > 1
                         || bloco.area.altura > bloco.formato.altura_linha_simples() * 1.6;
-                    let largura_editor = if multilinha {
-                        bloco.largura_atual()
-                    } else {
-                        reflow::largura_bloco(bloco).max(
-                            (largura_natural + bloco.formato.tamanho).min(
+                    let largura_editor =
+                        if multilinha {
+                            bloco.largura_atual()
+                        } else {
+                            // Só passa da área se o texto natural
+                            // (condensado no PDF) não couber nela;
+                            // a moldura continua a da área, o
+                            // widget transparente é que respira.
+                            reflow::largura_bloco(bloco).max((largura_natural + 2.0).min(
                                 (largura_pagina - bloco.area.x).max(reflow::largura_bloco(bloco)),
-                            ),
-                        )
-                    };
+                            ))
+                        };
                     // Linhas do bloco original também contam:
                     // caixa cortava a última linha quando a
                     // medida estimava menos linhas que a folha.
@@ -132,7 +139,6 @@ pub(in super::super::super) fn posicionar_editores(app: &Compartilhado, widgets:
                     // estimava 2 linhas no título de 1: caixa
                     // crescia, margem do topo empurrava o
                     // texto e cortava topo/base (Aula 29).
-                    let escala_trechos = reflow::escala_trechos(bloco, &formato_editor);
                     let linhas_editor = reflow::quebrar_paragrafo_medido(
                         &bloco.texto,
                         largura_editor,
@@ -148,15 +154,9 @@ pub(in super::super::super) fn posicionar_editores(app: &Compartilhado, widgets:
                         linhas_editor as f64 * bloco.formato.altura_linha() + 6.0 / a.zoom;
                     let extra = (altura_minima - altura_editor).max(0.0);
                     let margem_topo_px = (extra * 0.75 * a.zoom).round() as i32;
-                    // Linha única (célula de tabela): a caixa do
-                    // trecho é a largura exata do texto e a fonte
-                    // da tela pode ser um fio mais larga — sem
-                    // folga, a última letra cortava ao clicar.
-                    let folga = if !bloco.texto.contains('\n') {
-                        (bloco.formato.tamanho * 0.6).max(8.0 / a.zoom)
-                    } else {
-                        0.0
-                    };
+                    // Sem folga extra: largura_bloco já traz a
+                    // folga do conteúdo; somar outra alargava
+                    // o editor além da área do hover (Aula 29).
                     let area = Retangulo::new(
                         bloco.area.x + bloco.deslocamento.0 - 1.0 / a.zoom,
                         // TextView põe a 1ª linha ~2px abaixo do
@@ -165,7 +165,7 @@ pub(in super::super::super) fn posicionar_editores(app: &Compartilhado, widgets:
                         bloco.area.y - 2.0 / a.zoom - margem_topo_px as f64 / a.zoom
                             + bloco.deslocamento.1
                             + deslocamento_em(&a, bloco.pagina, bloco.area.y),
-                        largura_editor + 2.0 / a.zoom + folga,
+                        largura_editor + 2.0 / a.zoom,
                         altura_editor + extra,
                     );
                     Foto::Bloco {
@@ -242,22 +242,19 @@ pub(in super::super::super) fn posicionar_editores(app: &Compartilhado, widgets:
                                 1.0
                             }
                             * a.zoom
-                            * if bloco.formato.nome_fonte.is_some()
-                                || bloco
+                            * reflow::fator_tamanho_editor(
+                                bloco,
+                                bloco
                                     .fonte_original
                                     .as_ref()
                                     .and_then(|nome| a.fontes_tela.get(nome))
-                                    .is_some_and(|f| {
-                                        !matches!(
+                                    .is_none_or(|f| {
+                                        matches!(
                                             f,
                                             bigpdfeditor::fonte_tela::FonteTela::Equivalente
                                         )
-                                    })
-                            {
-                                1.0
-                            } else {
-                                0.965
-                            })
+                                    }),
+                            ))
                         .max(1.0),
                         trechos: bloco.trechos.clone(),
                         espacamento: (

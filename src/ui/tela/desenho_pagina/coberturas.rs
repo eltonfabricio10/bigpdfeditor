@@ -274,51 +274,66 @@ pub(super) fn desenhar_coberturas(
         for (i, bloco) in a.estado.blocos.iter().enumerate() {
             // Apagado: nem moldura de hover/seleção — a área
             // sumiu junto com o texto.
-            if bloco.pagina != pagina || bloco.apagado() {
-                continue;
-            }
             let selecionado = a.selecao == Selecao::Bloco(i);
-            if selecionado && a.editando_bloco {
-                // Uma caixa só: a borda do editor GTK já marca o
-                // bloco; desenhar outra moldura aqui duplicava.
+            let editando = selecionado && a.editando_bloco;
+            if bloco.pagina != pagina || (bloco.apagado() && !editando) {
                 continue;
             }
             if !selecionado && a.hover != Some((2, i)) {
                 // Folha limpa fora do hover.
                 continue;
             }
-            contexto.set_source_rgba(0.85, 0.45, 0.1, 0.95);
-            contexto.set_line_width(1.4);
-            contexto.set_dash(&[4.0, 3.0], 0.0);
+            // Mesma caixa nos três estados (hover, edição,
+            // seleção): a moldura é desenhada aqui, não é a
+            // borda do widget do editor — o widget pode passar
+            // da caixa por dentro (respiro pra letra não
+            // cortar, título condensado) sem a área crescer.
             let desloc = deslocamentos.get(&i).copied().unwrap_or(0.0);
-            let mut altura_bloco = if bloco.foi_editado() {
-                reflow::altura(&bloco.texto, reflow::largura_bloco(bloco), &bloco.formato)
-            } else {
-                bloco.area.altura
-            };
+            let area = reflow::area_bloco(bloco);
+            let mut altura_bloco = area.altura;
             // Bloco editado que estourou a margem de baixo
             // continua na página nova da cópia: a moldura para
             // na margem em vez de atravessar o rodapé.
-            if bloco.foi_editado() {
-                altura_bloco = altura_bloco.min((limite - (bloco.area.y + desloc)).max(0.0));
+            if bloco.foi_editado() && !editando {
+                altura_bloco = altura_bloco.min((limite - (area.y + desloc)).max(0.0));
+            }
+            if editando {
+                // Fundo da edição só dentro da caixa: texto
+                // claro ganha fundo escuro pra leitura, o
+                // resto o laranja translúcido de sempre.
+                let cor = bloco.formato.cor;
+                if cor.r * 0.3 + cor.g * 0.59 + cor.b * 0.11 > 0.7 {
+                    contexto.set_source_rgb(0.35, 0.35, 0.35);
+                } else {
+                    contexto.set_source_rgba(1.0, 0.67, 0.31, 0.10);
+                }
+                contexto.rectangle(
+                    area.x - 2.0,
+                    area.y + desloc - 2.0,
+                    area.largura + 4.0,
+                    altura_bloco + 4.0,
+                );
+                let _ = contexto.fill();
+            }
+            contexto.set_source_rgba(0.85, 0.45, 0.1, 0.95);
+            contexto.set_line_width(1.4);
+            if !editando {
+                contexto.set_dash(&[4.0, 3.0], 0.0);
             }
             contexto.rectangle(
-                bloco.area.x + bloco.deslocamento.0 - 2.0,
-                bloco.area.y + bloco.deslocamento.1 + desloc - 2.0,
-                reflow::largura_bloco(bloco) + 4.0,
+                area.x - 2.0,
+                area.y + desloc - 2.0,
+                area.largura + 4.0,
                 altura_bloco + 4.0,
             );
             let _ = contexto.stroke();
             contexto.set_dash(&[], 0.0);
-            if selecionado {
+            if selecionado && !editando {
                 // Alças de largura (esquerda/direita, no meio):
                 // arrastar estica/diminui e o texto requebra.
-                let meio_y = bloco.area.y + bloco.deslocamento.1 + desloc + altura_bloco / 2.0;
+                let meio_y = area.y + desloc + altura_bloco / 2.0;
                 let raio = 5.0 / zoom.max(0.1);
-                for cx in [
-                    bloco.area.x + bloco.deslocamento.0 - 2.0,
-                    bloco.area.x + bloco.deslocamento.0 + reflow::largura_bloco(bloco) + 2.0,
-                ] {
+                for cx in [area.x - 2.0, area.x + area.largura + 2.0] {
                     contexto.set_source_rgb(1.0, 1.0, 1.0);
                     contexto.arc(cx, meio_y, raio, 0.0, std::f64::consts::TAU);
                     let _ = contexto.fill();

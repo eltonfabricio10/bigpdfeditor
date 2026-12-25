@@ -222,3 +222,65 @@ fn cobertura_faixa_densa_nao_pinta_cor_da_letra() {
     let salvamento = std::fs::read_to_string("src/salvamento.rs").unwrap();
     assert!(salvamento.contains("letras_novas"));
 }
+
+#[test]
+fn aula29_mesma_area_hover_edicao_selecao() {
+    // Fotos do Elton: hover certo, editor maior, seleção ao
+    // sair diferente (caía pra baixo). A área é uma só.
+    let formato = Formatacao {
+        tamanho: 22.0,
+        negrito: true,
+        ..Formatacao::default()
+    };
+    let mut titulo = bloco("Aula 29", 85.0, 15.0, formato);
+    titulo.trechos.push(TrechoEstilo {
+        inicio: 1,
+        fim: 4,
+        negrito: true,
+        italico: false,
+        cor: None,
+        tamanho: Some(15.4),
+        elevacao: 0.0,
+    });
+    titulo.trechos_originais = titulo.trechos.clone();
+    assert_eq!(
+        reflow::linhas_bloco(&titulo),
+        1,
+        "small caps contou 2 linhas"
+    );
+    let area = reflow::area_bloco(&titulo);
+    assert_eq!(area, titulo.area, "hover fora da área reconhecida");
+    // Editou sem mudar o nº de linhas: mesma caixa exata —
+    // a folga de quebra não alarga nem desloca a seleção
+    // pós-edição (foto do Elton: Aula 29 editada maior que
+    // a prévia; a linha de baixo, sem editar, estava certa).
+    titulo.texto = "Aula 29!".into();
+    let editada = reflow::area_bloco(&titulo);
+    assert_eq!(editada, area, "seleção pós-edição diferente do original");
+    assert_eq!(reflow::linhas_bloco(&titulo), 1);
+    // Ida e volta pelo editor arredonda em milésimos: não
+    // é edição (documento não ganha ponto de alterado).
+    let lidos = vec![TrechoEstilo {
+        tamanho: Some(15.4004),
+        ..titulo.trechos[0]
+    }];
+    assert!(trechos_equivalentes(&titulo.trechos, &lidos));
+    let diferentes = vec![TrechoEstilo {
+        tamanho: Some(16.0),
+        ..titulo.trechos[0]
+    }];
+    assert!(!trechos_equivalentes(&titulo.trechos, &diferentes));
+}
+
+#[test]
+fn caixa_inserida_editor_mesmo_tamanho_da_previa() {
+    // 'opa blz' editando menor que a prévia: 0,965 é só pra
+    // texto do documento na fonte equivalente.
+    let formato = Formatacao::default();
+    let mut caixa = bloco("opa blz", 220.0, 14.0, formato.clone());
+    caixa.texto_original = String::new();
+    assert_eq!(reflow::fator_tamanho_editor(&caixa, true), 1.0);
+    let documento = bloco("opa blz", 220.0, 14.0, formato);
+    assert_eq!(reflow::fator_tamanho_editor(&documento, true), 0.965);
+    assert_eq!(reflow::fator_tamanho_editor(&documento, false), 1.0);
+}

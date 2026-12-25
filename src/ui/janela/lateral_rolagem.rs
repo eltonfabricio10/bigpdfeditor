@@ -822,9 +822,17 @@ pub(in super::super) fn flush_editor(app: &Compartilhado, widgets: &Tela) {
     let Some(texto) = texto_editor else { return };
     let mut a = app.borrow_mut();
     match selecao {
+        // Abrir e sair sem digitar não é edição: trechos
+        // lidos de volta só diferem pelo arredondamento em
+        // milésimos das tags — sem isto o documento ganhava
+        // o ponto de alterado e a moldura mudava (Aula 29).
         Selecao::Bloco(i)
             if a.estado.blocos.get(i).map(|b| &b.texto) != Some(&texto)
-                || a.estado.blocos.get(i).map(|b| &b.trechos) != Some(&trechos_editor) =>
+                || !a
+                    .estado
+                    .blocos
+                    .get(i)
+                    .is_some_and(|b| trechos_equivalentes(&b.trechos, &trechos_editor)) =>
         {
             a.retrato();
             if let Some(bloco) = a.estado.blocos.get_mut(i) {

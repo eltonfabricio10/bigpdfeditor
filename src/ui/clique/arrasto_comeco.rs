@@ -559,17 +559,9 @@ pub(in super::super) fn comecar_arrasto(
     {
         let deslocamentos = deslocamentos_blocos(&a);
         let desloc = deslocamentos.get(&i).copied().unwrap_or(0.0);
-        let altura = if bloco.foi_editado() {
-            reflow::altura(&bloco.texto, reflow::largura_bloco(bloco), &bloco.formato)
-        } else {
-            bloco.area.altura
-        };
-        let area = Retangulo::new(
-            bloco.area.x + bloco.deslocamento.0,
-            bloco.area.y + bloco.deslocamento.1 + desloc,
-            reflow::largura_bloco(bloco),
-            altura,
-        );
+        // Mesma área da moldura nos três estados.
+        let area = reflow::area_bloco(bloco).deslocado(0.0, desloc);
+        let altura = area.altura;
         let alcance = 12.0 / a.zoom.max(0.1);
         let dir = if (x - (area.x - 2.0)).abs() < alcance {
             -1
@@ -630,17 +622,8 @@ pub(in super::super) fn comecar_arrasto(
     if let Some(i) = bloco_sob {
         let bloco = &a.estado.blocos[i];
         let desloc = deslocamentos.get(&i).copied().unwrap_or(0.0);
-        let altura = if bloco.foi_editado() {
-            reflow::altura(&bloco.texto, reflow::largura_bloco(bloco), &bloco.formato)
-        } else {
-            bloco.area.altura
-        };
-        let area = Retangulo::new(
-            bloco.area.x + bloco.deslocamento.0,
-            bloco.area.y + bloco.deslocamento.1 + desloc,
-            reflow::largura_bloco(bloco),
-            altura,
-        );
+        // Mesma área da moldura nos três estados.
+        let area = reflow::area_bloco(bloco).deslocado(0.0, desloc);
         let mut arrasto = arrasto_base(
             super::super::janela::TipoArrasto::Bloco(i),
             area,

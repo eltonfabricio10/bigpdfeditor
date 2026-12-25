@@ -366,6 +366,35 @@ pub struct TrechoEstilo {
     pub elevacao: f64,
 }
 
+impl TrechoEstilo {
+    /// Igual a menos do arredondamento de ida e volta pelo
+    /// editor (valores em milésimos no nome da tag): abrir
+    /// pra editar e sair sem digitar não é edição.
+    pub fn equivalente(&self, outro: &TrechoEstilo) -> bool {
+        let perto = |a: f64, b: f64| (a - b).abs() < 0.002;
+        self.inicio == outro.inicio
+            && self.fim == outro.fim
+            && self.negrito == outro.negrito
+            && self.italico == outro.italico
+            && match (self.cor, outro.cor) {
+                (None, None) => true,
+                (Some(a), Some(b)) => perto(a.r, b.r) && perto(a.g, b.g) && perto(a.b, b.b),
+                _ => false,
+            }
+            && match (self.tamanho, outro.tamanho) {
+                (None, None) => true,
+                (Some(a), Some(b)) => perto(a, b),
+                _ => false,
+            }
+            && perto(self.elevacao, outro.elevacao)
+    }
+}
+
+/// Listas de trechos equivalentes, trecho a trecho.
+pub fn trechos_equivalentes(a: &[TrechoEstilo], b: &[TrechoEstilo]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).all(|(x, y)| x.equivalente(y))
+}
+
 /// Bloco de texto do documento (parágrafo) no modo Editar.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Bloco {

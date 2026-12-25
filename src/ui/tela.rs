@@ -60,8 +60,7 @@ pub(super) fn delta_bloco(bloco: &Bloco) -> f64 {
     if bloco.eh_inserido() || !bloco.foi_editado() || bloco.texto.trim().is_empty() {
         return reflow::delta_empurra(bloco, 0);
     }
-    let linhas =
-        reflow::quebrar_paragrafo(&bloco.texto, reflow::largura_bloco(bloco), &bloco.formato).len();
+    let linhas = reflow::linhas_bloco(bloco);
     reflow::delta_empurra(bloco, linhas)
 }
 

@@ -122,7 +122,9 @@ pub(in super::super) fn css_editor(
         ".bloco-folha, .bloco-folha text, .campo-folha, .campo-folha text {{ \
          font-family: {}, {}; line-height: {}; {} \
          color: {}; font-weight: {}; font-style: {}; \
-         text-decoration: {}; padding: 0; min-height: 0; background-color: {}; }} \
+         text-decoration: {}; padding: 0; min-height: 0; }} \
+         .campo-folha, .campo-folha text {{ background-color: {}; }} \
+         .bloco-folha, .bloco-folha text {{ background-color: transparent; }} \
          .campo-folha text, .bloco-folha text {{ background: transparent; }} \
          .campo-folha text selection, .bloco-folha text selection, \
          entry.campo-folha > text > selection, \
