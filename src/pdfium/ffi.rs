@@ -56,6 +56,12 @@ macro_rules! simbolos {
         #[allow(non_snake_case, clippy::type_complexity)]
         pub struct Simbolos {
             $(pub $nome: $tipo,)*
+            /// Opcional: modo de renderização do texto (Tr 3/7 =
+            /// invisível, camada OCR). Biblioteca antiga sem o
+            /// símbolo não derruba o resto; sem ele, invisível
+            /// só se detecta pelo alfa zero da cor.
+            pub FPDFTextObj_GetTextRenderMode:
+                Option<unsafe extern "C" fn(Ponteiro) -> c_int>,
         }
 
         impl Simbolos {
@@ -77,6 +83,16 @@ macro_rules! simbolos {
                             }
                             std::mem::transmute_copy(&endereco)
                         },)*
+                        FPDFTextObj_GetTextRenderMode: {
+                            let nome_c =
+                                CString::new("FPDFTextObj_GetTextRenderMode").unwrap();
+                            let endereco = dlsym(biblioteca, nome_c.as_ptr());
+                            if endereco.is_null() {
+                                None
+                            } else {
+                                Some(std::mem::transmute_copy(&endereco))
+                            }
+                        },
                     })
                 }
             }

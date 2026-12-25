@@ -5,7 +5,7 @@
 //! cima); aqui tamanho de fonte é "Tamanho" com −/+.
 
 use super::icones;
-use bigpdfeditor::modelo::{Alinhamento, Cor, Familia, Retangulo, TipoForma};
+use bigpdfeditor::modelo::{Alinhamento, Cor, Familia, Retangulo};
 use gtk4::prelude::*;
 
 mod construcao;
@@ -30,7 +30,6 @@ pub enum AcaoBarra {
     ApagarBloco,
     Espacamento(f64),
     RecuoPrimeiraLinha(bool),
-    InserirImagem,
     SubstituirImagem,
     ApagarImagem,
     GirarImagem(i64),
@@ -54,8 +53,6 @@ pub enum AcaoBarra {
     ApagarPagina,
     InserirPaginaBranco,
     DuplicarPagina,
-    InserirForma(TipoForma),
-    InserirCaixaTexto,
     PreenchimentoForma(Option<Cor>),
     EspessuraForma(f64),
     ApagarForma,
@@ -116,6 +113,11 @@ pub struct PainelExtras {
     pub selecao_area: bool,
     /// (espessura, preenchimento) da forma selecionada.
     pub forma: Option<(f64, Option<Cor>)>,
+    /// Permissão do PDF: a lateral apaga (desabilita) o que
+    /// ele não deixa fazer, igual ao menu — nada aceso
+    /// fingindo que funciona.
+    pub pode_modificar: bool,
+    pub pode_preencher: bool,
 }
 
 /// Fontes reais do sistema: (nome, monoespaçada).
@@ -178,8 +180,6 @@ pub struct Barra {
     rotulo_espacamento: gtk4::Label,
     espacamento: gtk4::DropDown,
     recuo: gtk4::CheckButton,
-    botao_inserir_imagem: gtk4::Button,
-    botao_inserir_caixa_texto: gtk4::Button,
     botao_substituir: gtk4::Button,
     botao_apagar: gtk4::Button,
     botao_girar_esq: gtk4::Button,
@@ -208,7 +208,6 @@ pub struct Barra {
     botao_inserir_pagina: gtk4::Button,
     botao_duplicar_pagina: gtk4::Button,
     botoes_selecao: Vec<gtk4::Button>,
-    botoes_formas: Vec<gtk4::Button>,
     rotulo_preenchimento: gtk4::Label,
     preenchimento_ligado: gtk4::CheckButton,
     cor_preenchimento: gtk4::ColorDialogButton,
@@ -222,6 +221,7 @@ fn botao_alternar(icone: &str, dica: &str) -> gtk4::ToggleButton {
     let botao = gtk4::ToggleButton::new();
     botao.set_child(Some(&icones::imagem(icone, 16)));
     botao.set_tooltip_text(Some(dica));
+    botao.update_property(&[gtk4::accessible::Property::Label(dica)]);
     botao
 }
 

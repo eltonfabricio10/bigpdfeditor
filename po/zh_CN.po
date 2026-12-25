@@ -58,6 +58,9 @@ msgstr "放大"
 msgid "Restore zoom"
 msgstr "重置缩放"
 
+msgid "Fit to width"
+msgstr "适合宽度"
+
 #. campo: zoom
 msgid "Zoom"
 msgstr "缩放"
@@ -982,8 +985,8 @@ msgid "Close"
 msgstr "关闭"
 
 #. campo: ajuda_atalhos_texto
-msgid "Ctrl+O — Open a PDF\nCtrl+S — Save a copy (the original is not touched)\nCtrl+Shift+S — Save to the original (asks for confirmation first)\nCtrl+Z — Undo\nCtrl+Shift+Z or Ctrl+Y — Redo\nCtrl+C — Copy the selected text or area\nDelete — Delete the selected item, or clear the filling of a field or checkbox\nTab / Shift+Tab — Next / previous field while filling in\nEnter in a field — Next field\nCtrl++ / Ctrl+- — Zoom in / out\nCtrl+0 — Restore zoom to 100%\nCtrl+mouse wheel — Zoom at the cursor\nPage Up / Page Down — Previous / next page\nF9 — Show or hide the side panel\nSpace+drag — Move the sheet\nEsc — Cancel inserting or cropping, or clear the selection\nCtrl+Q — Quit"
-msgstr "Ctrl+O — 打开 PDF\nCtrl+S — 保存副本（不触碰原件）\nCtrl+Shift+S — 保存到原件（会先请求确认）\nCtrl+Z — 撤销\nCtrl+Shift+Z 或 Ctrl+Y — 重做\nCtrl+C — 复制选中的文字或区域\nDelete — 删除选中项，或清除字段/复选框的填写内容\nTab / Shift+Tab — 填写时下一个 / 上一个字段\n字段中按 Enter — 下一个字段\nCtrl++ / Ctrl+- — 放大 / 缩小\nCtrl+0 — 恢复缩放为 100%\nCtrl+鼠标滚轮 — 在光标处缩放\nPage Up / Page Down — 上一页 / 下一页\nF9 — 显示或隐藏侧边栏\n空格+拖动 — 移动页面\nEsc — 取消插入或裁剪，或清除选择\nCtrl+Q — 退出"
+msgid "Ctrl+O — Open a PDF\nCtrl+S — Save a copy (the original is not touched)\nCtrl+Shift+S — Save to the original (asks for confirmation first)\nCtrl+Z — Undo\nCtrl+Shift+Z or Ctrl+Y — Redo\nCtrl+C — Copy the selected text or area\nCtrl+V — Paste text or an image\nDelete — Delete the selected item, or clear the filling of a field or checkbox\nTab / Shift+Tab — Next / previous field while filling in\nEnter in a field — Next field\nCtrl++ / Ctrl+- — Zoom in / out\nCtrl+0 — Restore zoom to 100%\nCtrl+2 — Fit to width\nCtrl+mouse wheel — Zoom at the cursor\nPage Up / Page Down — Previous / next page\nF9 — Show or hide the side panel\nF1 — How to use\nSpace+drag — Move the sheet\nEsc — Cancel inserting or cropping, or clear the selection\nCtrl+Q — Quit"
+msgstr "Ctrl+O — 打开 PDF\nCtrl+S — 保存副本（不触碰原件）\nCtrl+Shift+S — 保存到原件（会先请求确认）\nCtrl+Z — 撤销\nCtrl+Shift+Z 或 Ctrl+Y — 重做\nCtrl+C — 复制选中的文字或区域\nCtrl+V — 粘贴文本或图片\nDelete — 删除选中项，或清除字段/复选框的填写内容\nTab / Shift+Tab — 填写时下一个 / 上一个字段\n字段中按 Enter — 下一个字段\nCtrl++ / Ctrl+- — 放大 / 缩小\nCtrl+0 — 恢复缩放为 100%\nCtrl+2 — 适合宽度\nCtrl+鼠标滚轮 — 在光标处缩放\nPage Up / Page Down — 上一页 / 下一页\nF9 — 显示或隐藏侧边栏\nF1 — 使用方法\n空格+拖动 — 移动页面\nEsc — 取消插入或裁剪，或清除选择\nCtrl+Q — 退出"
 
 #. campo: ajuda_como_usar_texto
 msgid "Open a PDF with the button, Ctrl+O, or by dragging the file into the window.\n\nFilling in: click a line or box to select it, click twice to type. Tab moves to the next field. A checkbox is marked with one click. With a field selected, Today's date fills it and Signature places your saved signature. Saved data is suggested, never filled in hidden.\n\nEditing text: click twice on a paragraph to rewrite it; the rest moves down or up to make room. One click selects it: drag to move it, drag the side handles to change its width. Font, size and color are in the side panel.\n\nInserting: choose Insert text box, image or shape, then click where it goes. Drag to move, drag the handles to resize. Right-click shows the actions for what is under the pointer. Dragging on a blank area selects several items at once.\n\nPages: the Page menu rotates, duplicates and deletes pages, and Insert adds a blank page.\n\nSaving: Save a copy writes a new file and never touches the original. Save to the original only happens if you confirm. The PDF's own permissions are always respected."
@@ -1000,3 +1003,9 @@ msgstr "删除已学习的模式"
 #. campo: memoria_padroes_apagada
 msgid "Learned patterns deleted."
 msgstr "已学习的模式已删除。"
+
+msgid "Nothing to paste."
+msgstr "没有可粘贴的内容。"
+
+msgid "That page does not exist in this PDF."
+msgstr "此 PDF 中没有该页。"

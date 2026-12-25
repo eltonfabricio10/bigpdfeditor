@@ -211,6 +211,7 @@ pub(super) fn escolher_protecao(
         });
     }
     janela.present();
+    cancelar.grab_focus();
 }
 
 /// Fechar documento com edição não salva: pergunta antes.

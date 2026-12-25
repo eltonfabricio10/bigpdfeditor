@@ -205,6 +205,7 @@ pub(in super::super) fn duplicar_pagina(app: &Compartilhado, widgets: &Tela) {
     a.cache.clear();
     a.cache_ordem.clear();
     a.superficies_imagem.clear();
+    a.superficies_imagem_ordem.clear();
     drop(a);
     atualizar(app, widgets);
     super::super::janela::ir_para_pagina(app, widgets, (pagina + 1) as i64);
@@ -281,6 +282,7 @@ pub(in super::super) fn apagar_pagina_agora(app: &Compartilhado, widgets: &Tela,
     a.cache.clear();
     a.cache_ordem.clear();
     a.superficies_imagem.clear();
+    a.superficies_imagem_ordem.clear();
     drop(a);
     detectar_pagina(app, Some(widgets), false);
     atualizar(app, widgets);
@@ -312,6 +314,7 @@ pub(in super::super) fn preparar_ajuste(a: &mut super::super::janela::App, i: us
         }
     }
     a.superficies_imagem.remove(&i);
+    a.superficies_imagem_ordem.retain(|&x| x != i);
 }
 
 pub(in super::super) fn ajustar_imagem(app: &Compartilhado, widgets: &Tela, tipo: u8, valor: f64) {
@@ -377,6 +380,7 @@ pub(in super::super) fn voltar_original_imagem(app: &Compartilhado, widgets: &Te
     imagem.sombra_suavidade = 0.0;
     imagem.corte = None;
     a.superficies_imagem.remove(&i);
+    a.superficies_imagem_ordem.retain(|&x| x != i);
     drop(a);
     atualizar(app, widgets);
 }
@@ -434,6 +438,7 @@ pub(in super::super) fn confirmar_corte(app: &Compartilhado, widgets: &Tela) {
         a.estado.imagens[i].cobrir_original = Some(original.area);
     }
     a.superficies_imagem.remove(&i);
+    a.superficies_imagem_ordem.retain(|&x| x != i);
     drop(a);
     atualizar(app, widgets);
 }

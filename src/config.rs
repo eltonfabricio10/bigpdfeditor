@@ -90,8 +90,8 @@ impl Config {
         // Arquivo enorme/ilegível não derruba nem é sobrescrito
         // calado na próxima gravação sem o usuário mexer: lê no
         // máximo 256 KB e tolera BOM/UTF-8 inválido.
-        let bytes = std::fs::read(Self::caminho()).unwrap_or_default();
-        let texto = String::from_utf8_lossy(&bytes[..bytes.len().min(256 * 1024)]);
+        let bytes = crate::arquivo::ler_limitado(&Self::caminho(), 256 * 1024);
+        let texto = String::from_utf8_lossy(&bytes);
         Self::de_texto(texto.trim_start_matches('\u{feff}'))
     }
 
@@ -101,14 +101,7 @@ impl Config {
             std::fs::create_dir_all(pasta)?;
         }
         // Escrita atômica e só do dono: tem nome/endereço/telefone.
-        let temporario = caminho.with_extension("tmp");
-        std::fs::write(&temporario, self.para_texto())?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let _ = std::fs::set_permissions(&temporario, std::fs::Permissions::from_mode(0o600));
-        }
-        std::fs::rename(&temporario, &caminho)
+        crate::arquivo::gravar_atomico(&caminho, self.para_texto().as_bytes(), 0o600)
     }
 
     pub fn de_texto(texto: &str) -> Config {

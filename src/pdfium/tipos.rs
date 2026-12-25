@@ -63,6 +63,10 @@ pub struct Trecho {
     pub tamanho: f64,
     pub cor: CorRgba,
     pub area: Retangulo,
+    /// Texto invisível (Tr 3/7 ou alfa zero): camada OCR
+    /// sobre a imagem escaneada. Não se oferece edição dele
+    /// — editar o que não se vê quebra a busca e a folha.
+    pub invisivel: bool,
 }
 
 /// Área de uma imagem que já estava na página.
@@ -236,7 +240,8 @@ pub fn linhas_de_trechos(trechos: &[Trecho]) -> Vec<LinhaTexto> {
     // sobre parágrafo não cai: altura/começo diferem.
     let coberto = |i: usize, t: &Trecho| {
         trechos.iter().enumerate().skip(i + 1).any(|(_, outro)| {
-            if outro.texto.trim().is_empty()
+            if outro.invisivel
+                || outro.texto.trim().is_empty()
                 || outro.area.largura <= 0.0
                 || outro.area.altura <= 0.0
             {
@@ -269,7 +274,8 @@ pub fn linhas_de_trechos(trechos: &[Trecho]) -> Vec<LinhaTexto> {
         .iter()
         .enumerate()
         .filter(|(i, t)| {
-            !t.texto.trim().is_empty()
+            !t.invisivel
+                && !t.texto.trim().is_empty()
                 && t.area.largura > 0.0
                 && t.area.altura > 0.0
                 && !coberto(*i, t)
@@ -554,7 +560,7 @@ pub fn aplicar_fonte_real(blocos: &mut [Bloco], trechos: &[Trecho]) {
         let mut por_estilo: Vec<((bool, bool, String), f64)> = Vec::new();
         for t in trechos
             .iter()
-            .filter(|t| t.pagina == bloco.pagina && !t.texto.trim().is_empty())
+            .filter(|t| t.pagina == bloco.pagina && !t.invisivel && !t.texto.trim().is_empty())
         {
             let sobreposicao = t.area.sobreposicao(&bloco.area);
             if sobreposicao <= 0.0 {
@@ -576,6 +582,7 @@ pub fn aplicar_fonte_real(blocos: &mut [Bloco], trechos: &[Trecho]) {
             trechos.iter().find(|t| {
                 let formato_t = t.formato();
                 t.pagina == bloco.pagina
+                    && !t.invisivel
                     && !t.texto.trim().is_empty()
                     && t.area.sobreposicao(&bloco.area) > 0.0
                     && (formato_t.negrito, formato_t.italico, t.fonte.nome.clone()) == *chave
@@ -604,6 +611,7 @@ pub fn aplicar_fonte_real(blocos: &mut [Bloco], trechos: &[Trecho]) {
             .iter()
             .filter(|t| {
                 t.pagina == bloco.pagina
+                    && !t.invisivel
                     && !t.texto.trim().is_empty()
                     && t.area.x >= bloco.area.x - 4.0
                     && t.area.x <= bloco.area.direita() + 2.0
@@ -663,7 +671,8 @@ pub fn ajustar_caixinhas(caixinhas: &mut [Caixinha], trechos: &[Trecho]) {
     for caixinha in caixinhas.iter_mut() {
         let centro_y = caixinha.area.y + caixinha.area.altura / 2.0;
         let abre = trechos.iter().find(|t| {
-            t.pagina == caixinha.pagina
+            !t.invisivel
+                && t.pagina == caixinha.pagina
                 && matches!(t.texto.trim(), "(" | "[")
                 && (t.area.y + t.area.altura / 2.0 - centro_y).abs() <= caixinha.area.altura
                 && t.area.direita() >= caixinha.area.x - 24.0
@@ -674,7 +683,8 @@ pub fn ajustar_caixinhas(caixinhas: &mut [Caixinha], trechos: &[Trecho]) {
         let fecha = trechos
             .iter()
             .filter(|t| {
-                t.pagina == caixinha.pagina
+                !t.invisivel
+                    && t.pagina == caixinha.pagina
                     && t.texto.trim() == fecha_texto
                     && (t.area.y + t.area.altura / 2.0 - centro_y).abs() <= caixinha.area.altura
                     && t.area.x > abre.area.direita()

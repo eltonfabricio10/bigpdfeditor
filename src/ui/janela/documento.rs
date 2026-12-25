@@ -143,6 +143,7 @@ fn abrir_documento_vista(
             a.cache.clear();
             a.cache_ordem.clear();
             a.superficies_imagem.clear();
+            a.superficies_imagem_ordem.clear();
             a.retrato_pendente = false;
             a.alterado = false;
             a.original_desatualizado = false;

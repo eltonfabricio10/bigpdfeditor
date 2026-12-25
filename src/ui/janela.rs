@@ -9,8 +9,7 @@
 
 use super::acoes::{
     ajustar_forma, alinhar_na_folha, apagar_forma, apagar_imagem, apagar_pagina, duplicar_pagina,
-    escolher_imagem, girar_imagem, girar_pagina, inserir_caixa_texto, inserir_forma,
-    inserir_pagina_branco, tamanho_imagem_cm,
+    escolher_imagem, girar_imagem, girar_pagina, inserir_pagina_branco, tamanho_imagem_cm,
 };
 use super::barra::{AcaoBarra, Barra, RECUO_PT};
 use super::{icones, motor};
@@ -37,6 +36,8 @@ mod atualizacao;
 pub(super) use atualizacao::*;
 mod editores;
 pub(super) use editores::*;
+mod menu_principal;
+pub(super) use menu_principal::{focar_primeiro_menu, ligar_setas_menu, montar_menus};
 mod documento;
 pub(super) use documento::*;
 mod menu_clique;
@@ -49,6 +50,10 @@ const LARGURA_BARRA_ROLAGEM: i32 = 16;
 /// Respiro entre folhas na rolagem contínua.
 pub(super) const RESPIRO_FOLHA: f64 = 24.0;
 pub(super) const LIMITE_CACHE_BYTES: usize = 192 * 1024 * 1024;
+/// Teto das prévias de imagem colocada (superfícies em
+/// resolução de tela): sem teto, documento com muita imagem
+/// grande em zoom alto segurava tudo na memória.
+pub(super) const LIMITE_SUPERFICIES_IMAGEM_BYTES: usize = 128 * 1024 * 1024;
 
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Selecao {
@@ -150,6 +155,9 @@ pub(super) struct App {
     /// Prévia de imagem em resolução de tela: (superfície, alvo
     /// em px pra que ela foi gerada). Zoom além do alvo refaz.
     pub(super) superficies_imagem: HashMap<usize, (cairo::ImageSurface, u32)>,
+    /// Ordem de entrada das prévias, pra despejar a mais antiga
+    /// quando passa do teto de bytes.
+    pub(super) superficies_imagem_ordem: VecDeque<usize>,
     pub(super) retrato_pendente: bool,
     pub(super) arrasto: Option<Arrasto>,
     /// Mudou desde abrir/salvar: fechar ou abrir outro avisa antes.
@@ -475,7 +483,7 @@ fn aplicar_barra(app: &Compartilhado, widgets: &Tela, acao: AcaoBarra) {
     // Ações nomeadas do painel lateral, cada uma no seu tipo de
     // seleção — sem misturar preencher com editar texto.
     match acao {
-        AcaoBarra::InserirImagem | AcaoBarra::SubstituirImagem => {
+        AcaoBarra::SubstituirImagem => {
             return escolher_imagem(app, widgets);
         }
         AcaoBarra::ApagarImagem => return apagar_imagem(app, widgets),
@@ -508,8 +516,6 @@ fn aplicar_barra(app: &Compartilhado, widgets: &Tela, acao: AcaoBarra) {
         AcaoBarra::ApagarPagina => return apagar_pagina(app, widgets),
         AcaoBarra::InserirPaginaBranco => return inserir_pagina_branco(app, widgets),
         AcaoBarra::DuplicarPagina => return duplicar_pagina(app, widgets),
-        AcaoBarra::InserirForma(tipo) => return inserir_forma(app, widgets, tipo),
-        AcaoBarra::InserirCaixaTexto => return inserir_caixa_texto(app, widgets),
         AcaoBarra::ApagarForma => return apagar_forma(app, widgets),
         AcaoBarra::ApagarBloco => return super::acoes::apagar_bloco(app, widgets),
         AcaoBarra::PreenchimentoForma(cor) => {

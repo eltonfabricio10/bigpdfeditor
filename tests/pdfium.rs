@@ -340,6 +340,7 @@ fn frase_palavra_a_palavra_volta_inteira() {
             a: 255,
         },
         area: Retangulo::new(x, y, largura, 9.0),
+        invisivel: false,
     };
     // Vãos de 9pt (0,75 corpo) entre palavras, entrelinha 18pt.
     let trechos = vec![
@@ -466,6 +467,7 @@ fn frase_letra_a_letra_volta_inteira() {
                 a: 255,
             },
             area: Retangulo::new(x, y, 5.5, altura),
+            invisivel: false,
         });
         x += 6.7;
     }
@@ -560,6 +562,7 @@ fn lista_numerada_negrito_preserva_espacos() {
             a: 255,
         },
         area: Retangulo::new(x, y, largura, 11.0),
+        invisivel: false,
     };
     // Vão de tinta de 1,2pt (0,09 corpo) entre palavras.
     let trechos = vec![
@@ -614,6 +617,7 @@ fn trecho_coberto_por_posterior_nao_duplica_na_deteccao() {
             a: 255,
         },
         area: Retangulo::new(x, y, largura, 9.0),
+        invisivel: false,
     };
     let trechos = vec![
         trecho("Primeiro Nome", 150.0, 100.0, 80.0),
@@ -659,6 +663,7 @@ fn glifo_por_objeto_espaco_grudado_e_parenteses_vazios() {
             a: 255,
         },
         area: Retangulo::new(x, y, largura, 13.0),
+        invisivel: false,
     };
     let mut trechos = Vec::new();
     let mut x = 100.0;
@@ -684,4 +689,40 @@ fn glifo_por_objeto_espaco_grudado_e_parenteses_vazios() {
             .any(|t| t.starts_with('(') && t.contains(") Os pescadores")),
         "{textos:?}"
     );
+}
+
+/// Camada OCR invisível (Tr 3) sobre a imagem escaneada não
+/// vira linha/bloco editável; o texto visível continua.
+#[test]
+fn texto_invisivel_ocr_nao_vira_linha() {
+    use bigpdfeditor::modelo::Retangulo;
+    use bigpdfeditor::pdfium::{CorRgba, FonteTrecho, Trecho};
+    let trecho = |texto: &str, y: f64, invisivel: bool| Trecho {
+        pagina: 0,
+        indice_objeto: 0,
+        texto: texto.to_string(),
+        fonte: FonteTrecho {
+            nome: "Helvetica".into(),
+            nome_completo: "Helvetica".into(),
+            familia: "Helvetica".into(),
+            embutida: false,
+            peso: 400,
+        },
+        tamanho: 12.0,
+        cor: CorRgba {
+            r: 0,
+            g: 0,
+            b: 0,
+            a: 255,
+        },
+        area: Retangulo::new(72.0, y, 200.0, 11.0),
+        invisivel,
+    };
+    let linhas = pdfium::linhas_de_trechos(&[
+        trecho("Texto visivel da folha", 100.0, false),
+        trecho("OCR escondido sobre a imagem", 100.0, true),
+        trecho("So OCR nesta pagina", 140.0, true),
+    ]);
+    let textos: Vec<&str> = linhas.iter().map(|l| l.texto.as_str()).collect();
+    assert_eq!(textos, ["Texto visivel da folha"], "{textos:?}");
 }

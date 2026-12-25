@@ -58,6 +58,9 @@ msgstr "הגדלה"
 msgid "Restore zoom"
 msgstr "איפוס זום"
 
+msgid "Fit to width"
+msgstr "התאמה לרוחב"
+
 #. campo: zoom
 msgid "Zoom"
 msgstr "זום"
@@ -982,8 +985,8 @@ msgid "Close"
 msgstr "סגור"
 
 #. campo: ajuda_atalhos_texto
-msgid "Ctrl+O — Open a PDF\nCtrl+S — Save a copy (the original is not touched)\nCtrl+Shift+S — Save to the original (asks for confirmation first)\nCtrl+Z — Undo\nCtrl+Shift+Z or Ctrl+Y — Redo\nCtrl+C — Copy the selected text or area\nDelete — Delete the selected item, or clear the filling of a field or checkbox\nTab / Shift+Tab — Next / previous field while filling in\nEnter in a field — Next field\nCtrl++ / Ctrl+- — Zoom in / out\nCtrl+0 — Restore zoom to 100%\nCtrl+mouse wheel — Zoom at the cursor\nPage Up / Page Down — Previous / next page\nF9 — Show or hide the side panel\nSpace+drag — Move the sheet\nEsc — Cancel inserting or cropping, or clear the selection\nCtrl+Q — Quit"
-msgstr "Ctrl+O — פתיחת PDF\nCtrl+S — שמירת עותק (המקור לא נגע)\nCtrl+Shift+S — שמירה במקור (מבקש אישור קודם)\nCtrl+Z — ביטול\nCtrl+Shift+Z או Ctrl+Y — ביצוע מחדש\nCtrl+C — העתקת הטקסט או האזור שנבחר\nDelete — מחיקת הפריט שנבחר, או ניקוי המילוי של שדה או תיבת סימון\nTab / Shift+Tab — השדה הבא / הקודם בעת מילוי\nEnter בשדה — השדה הבא\nCtrl++ / Ctrl+- — הגדלה / הקטנה\nCtrl+0 — החזרת הזום ל־100%\nCtrl+גלגלת עכבר — זום בסמן\nPage Up / Page Down — העמוד הקודם / הבא\nF9 — הצגה או הסתרה של החלונית הצדדית\nSpace+גרירה — הזזת הגיליון\nEsc — ביטול הוספה או חיתוך, או ניקוי הבחירה\nCtrl+Q — יציאה"
+msgid "Ctrl+O — Open a PDF\nCtrl+S — Save a copy (the original is not touched)\nCtrl+Shift+S — Save to the original (asks for confirmation first)\nCtrl+Z — Undo\nCtrl+Shift+Z or Ctrl+Y — Redo\nCtrl+C — Copy the selected text or area\nCtrl+V — Paste text or an image\nDelete — Delete the selected item, or clear the filling of a field or checkbox\nTab / Shift+Tab — Next / previous field while filling in\nEnter in a field — Next field\nCtrl++ / Ctrl+- — Zoom in / out\nCtrl+0 — Restore zoom to 100%\nCtrl+2 — Fit to width\nCtrl+mouse wheel — Zoom at the cursor\nPage Up / Page Down — Previous / next page\nF9 — Show or hide the side panel\nF1 — How to use\nSpace+drag — Move the sheet\nEsc — Cancel inserting or cropping, or clear the selection\nCtrl+Q — Quit"
+msgstr "Ctrl+O — פתיחת PDF\nCtrl+S — שמירת עותק (המקור לא נגע)\nCtrl+Shift+S — שמירה במקור (מבקש אישור קודם)\nCtrl+Z — ביטול\nCtrl+Shift+Z או Ctrl+Y — ביצוע מחדש\nCtrl+C — העתקת הטקסט או האזור שנבחר\nCtrl+V — הדבק טקסט או תמונה\nDelete — מחיקת הפריט שנבחר, או ניקוי המילוי של שדה או תיבת סימון\nTab / Shift+Tab — השדה הבא / הקודם בעת מילוי\nEnter בשדה — השדה הבא\nCtrl++ / Ctrl+- — הגדלה / הקטנה\nCtrl+0 — החזרת הזום ל־100%\nCtrl+2 — התאמה לרוחב\nCtrl+גלגלת עכבר — זום בסמן\nPage Up / Page Down — העמוד הקודם / הבא\nF9 — הצגה או הסתרה של החלונית הצדדית\nF1 — איך להשתמש\nSpace+גרירה — הזזת הגיליון\nEsc — ביטול הוספה או חיתוך, או ניקוי הבחירה\nCtrl+Q — יציאה"
 
 #. campo: ajuda_como_usar_texto
 msgid "Open a PDF with the button, Ctrl+O, or by dragging the file into the window.\n\nFilling in: click a line or box to select it, click twice to type. Tab moves to the next field. A checkbox is marked with one click. With a field selected, Today's date fills it and Signature places your saved signature. Saved data is suggested, never filled in hidden.\n\nEditing text: click twice on a paragraph to rewrite it; the rest moves down or up to make room. One click selects it: drag to move it, drag the side handles to change its width. Font, size and color are in the side panel.\n\nInserting: choose Insert text box, image or shape, then click where it goes. Drag to move, drag the handles to resize. Right-click shows the actions for what is under the pointer. Dragging on a blank area selects several items at once.\n\nPages: the Page menu rotates, duplicates and deletes pages, and Insert adds a blank page.\n\nSaving: Save a copy writes a new file and never touches the original. Save to the original only happens if you confirm. The PDF's own permissions are always respected."
@@ -1000,3 +1003,9 @@ msgstr "מחיקת דפוסים שנלמדו"
 #. campo: memoria_padroes_apagada
 msgid "Learned patterns deleted."
 msgstr "הדפוסים שנלמדו נמחקו."
+
+msgid "Nothing to paste."
+msgstr "אין מה להדביק."
+
+msgid "That page does not exist in this PDF."
+msgstr "העמוד הזה לא קיים ב־PDF הזה."

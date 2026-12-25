@@ -256,6 +256,8 @@ pub(in super::super) fn atualizar(app: &Compartilhado, widgets: &Tela) {
                     .as_ref()
                     .map(|sel| !sel.vazia())
                     .unwrap_or(false),
+                pode_modificar: a.pode_modificar(),
+                pode_preencher: a.pode_preencher(),
                 forma: match a.selecao {
                     Selecao::Forma(i) => a
                         .estado
@@ -383,15 +385,30 @@ pub(in super::super) fn atualizar(app: &Compartilhado, widgets: &Tela) {
         widgets.entrada_pagina.set_text(&(pagina + 1).to_string());
     }
     widgets.rotulo_pagina.set_text(&rotulo);
+    // Folha nomeada pro leitor de tela: página atual e
+    // total, ou a tela vazia sem documento.
+    let folha_acessivel = if tem_doc {
+        format!("{} {} {}", textos.grupo_pagina, pagina + 1, rotulo)
+    } else {
+        textos.tela_vazia_titulo.to_string()
+    };
+    widgets
+        .area
+        .update_property(&[gtk4::accessible::Property::Label(&folha_acessivel)]);
+    let (pode_modificar, pode_preencher, pode_copiar, pode_apagar) = permissoes_menu;
     widgets.rotulo_zoom.set_label(&rotulo_zoom);
     widgets.vazio.set_visible(!tem_doc);
     widgets.desfazer.set_sensitive(pode_desfazer);
     widgets.refazer.set_sensitive(pode_refazer);
     widgets.salvar.set_sensitive(tem_doc && !salvando);
+    // Data/assinatura são preencher: sem a permissão do
+    // PDF, apagam igual ao menu e à lateral.
     widgets
         .botao_data
-        .set_sensitive(tem_doc && contexto == ContextoPainel::Campo);
-    widgets.botao_assinatura.set_sensitive(tem_doc);
+        .set_sensitive(tem_doc && pode_preencher && contexto == ContextoPainel::Campo);
+    widgets
+        .botao_assinatura
+        .set_sensitive(tem_doc && pode_preencher);
     widgets.anterior.set_sensitive(tem_doc && pagina > 0);
     widgets.proxima.set_sensitive(tem_doc && pagina + 1 < total);
     widgets.zoom_menos.set_sensitive(tem_doc);
@@ -401,7 +418,6 @@ pub(in super::super) fn atualizar(app: &Compartilhado, widgets: &Tela) {
     widgets.acao_fechar.set_enabled(tem_doc);
     // Menu agrupado: item sem uso no contexto fica apagado,
     // visível — nada some nem finge que faz.
-    let (pode_modificar, pode_preencher, pode_copiar, pode_apagar) = permissoes_menu;
     let _ = (tem_selecao_area, tem_selecao, imagem_selecionada);
     for (nome, acao) in widgets.acoes_menu.borrow().iter() {
         // Sensibilidade igual à do clique direito e à
@@ -415,14 +431,14 @@ pub(in super::super) fn atualizar(app: &Compartilhado, widgets: &Tela) {
             "desfazer" => pode_desfazer,
             "refazer" => pode_refazer,
             "copiar" => tem_doc && pode_copiar,
+            "zoom-largura" => tem_doc,
             "apagar-selecao" => tem_doc && pode_apagar,
-            "data" => pode_preencher && contexto == ContextoPainel::Campo,
             "inserir-caixa-texto"
             | "pagina-branco"
             | "girar-pagina"
             | "duplicar-pagina"
             | "apagar-pagina" => pode_modificar,
-            "inserir-imagem" | "assinatura" => pode_preencher,
+            "inserir-imagem" => pode_preencher,
             nome if nome.starts_with("forma-") => pode_modificar,
             _ => tem_doc,
         };

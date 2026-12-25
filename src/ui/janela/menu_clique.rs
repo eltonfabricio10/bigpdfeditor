@@ -72,7 +72,7 @@ pub(in super::super) fn colar_area_transferencia(app: &Compartilhado, widgets: &
                         Err(erro) => status(&widgets, &erro),
                     }
                 }
-                _ => status(&widgets, app.borrow().textos().pdf_nao_permite_alteracao),
+                _ => status(&widgets, app.borrow().textos().nada_para_colar),
             }
         });
         return;
@@ -131,7 +131,7 @@ pub(in super::super) fn colar_area_transferencia(app: &Compartilhado, widgets: &
                 drop(a);
                 atualizar(&app, &widgets);
             }
-            _ => status(&widgets, app.borrow().textos().pdf_nao_permite_alteracao),
+            _ => status(&widgets, app.borrow().textos().nada_para_colar),
         }
     });
 }
@@ -404,18 +404,6 @@ pub(in super::super) fn mostrar_menu_clique(app: &Compartilhado, widgets: &Tela,
         Selecao::Campo(_) => {
             itens.push(item(textos.preencher, None, pode_preencher, editar_selecao));
             itens.push(item(
-                textos.data_de_hoje,
-                None,
-                pode_preencher,
-                inserir_data,
-            ));
-            itens.push(item(
-                textos.assinatura,
-                None,
-                pode_preencher,
-                inserir_assinatura,
-            ));
-            itens.push(item(
                 textos.excluir_preenchimento,
                 Some("Delete"),
                 pode_preencher && tem_preenchimento,
@@ -451,19 +439,6 @@ pub(in super::super) fn mostrar_menu_clique(app: &Compartilhado, widgets: &Tela,
                 !texto.is_empty(),
                 move |_, widgets| copiar_para_area(widgets, &texto),
             ));
-            for (rotulo, tipo) in [
-                (textos.centro_horizontal, 0u8),
-                (textos.centro_vertical, 1),
-                (textos.margem_esquerda, 2),
-                (textos.margem_direita, 3),
-            ] {
-                itens.push(item(
-                    &format!("{}: {rotulo}", textos.alinhar_na_folha),
-                    None,
-                    pode_modificar,
-                    move |app, widgets| aplicar_barra(app, widgets, AcaoBarra::AlinharFolha(tipo)),
-                ));
-            }
             // Excluir o bloco inteiro sempre — intacto,
             // editado ou caixa inserida.
             itens.push(item(
@@ -523,19 +498,6 @@ pub(in super::super) fn mostrar_menu_clique(app: &Compartilhado, widgets: &Tela,
                 pode_modificar,
                 apagar_imagem,
             ));
-            for (rotulo, tipo) in [
-                (textos.centro_horizontal, 0u8),
-                (textos.centro_vertical, 1),
-                (textos.margem_esquerda, 2),
-                (textos.margem_direita, 3),
-            ] {
-                itens.push(item(
-                    &format!("{}: {rotulo}", textos.alinhar_na_folha),
-                    None,
-                    pode_modificar,
-                    move |app, widgets| aplicar_barra(app, widgets, AcaoBarra::AlinharFolha(tipo)),
-                ));
-            }
             // Propriedades por último (decisão do Elton).
             itens.push(item(textos.propriedades, None, true, |app, widgets| {
                 // Abre de verdade: lateral visível, aba
@@ -580,32 +542,6 @@ pub(in super::super) fn mostrar_menu_clique(app: &Compartilhado, widgets: &Tela,
                 inserir_pagina_branco,
             ));
             itens.push(item(
-                textos.duplicar_pagina,
-                None,
-                pode_modificar,
-                duplicar_pagina,
-            ));
-            itens.push(item(
-                textos.girar_pagina,
-                None,
-                pode_modificar,
-                girar_pagina,
-            ));
-            for (rotulo, tipo) in [
-                (textos.retangulo, bigpdfeditor::modelo::TipoForma::Retangulo),
-                (textos.elipse, bigpdfeditor::modelo::TipoForma::Elipse),
-                (textos.linha_forma, bigpdfeditor::modelo::TipoForma::Linha),
-                (textos.seta, bigpdfeditor::modelo::TipoForma::Seta),
-                (textos.triangulo, bigpdfeditor::modelo::TipoForma::Triangulo),
-            ] {
-                itens.push(item(
-                    &format!("{}: {rotulo}", textos.inserir_forma),
-                    None,
-                    pode_modificar,
-                    move |app, widgets| inserir_forma(app, widgets, tipo),
-                ));
-            }
-            itens.push(item(
                 textos.colar,
                 Some("Ctrl+V"),
                 pode_preencher || pode_modificar,
@@ -619,7 +555,14 @@ pub(in super::super) fn mostrar_menu_clique(app: &Compartilhado, widgets: &Tela,
     caixa.set_margin_bottom(6);
     caixa.set_margin_start(6);
     caixa.set_margin_end(6);
+    caixa.add_css_class("menu-itens");
+    ligar_setas_menu(&caixa);
     let popover = gtk4::Popover::new();
+    popover.set_direction(if app.borrow().idioma.direita_para_esquerda() {
+        gtk4::TextDirection::Rtl
+    } else {
+        gtk4::TextDirection::Ltr
+    });
     popover.set_parent(&widgets.area);
     popover.set_has_arrow(false);
     popover.set_pointing_to(Some(&gtk4::gdk::Rectangle::new(x as i32, y as i32, 1, 1)));
@@ -711,6 +654,7 @@ pub(in super::super) fn mostrar_menu_clique(app: &Compartilhado, widgets: &Tela,
     popover.set_child(Some(&caixa));
     popover.connect_closed(|p| p.unparent());
     popover.popup();
+    focar_primeiro_menu(&popover);
 }
 
 /// Menu Editar → Copiar: seleção de área, senão o texto do

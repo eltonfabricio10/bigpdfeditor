@@ -425,7 +425,22 @@ pub(super) fn conferir_perms(dados: &DicionarioCifra, chave: &[u8]) -> Result<()
         return Ok(());
     };
     let claro = primitivas::aes_ecb_decifrar(chave, &perms);
-    if claro[4..8] != [0xFF, 0xFF, 0xFF, 0xFF] || &claro[9..12] != b"adb" {
+    // Bytes 0–3: o próprio `/P` (little-endian); 4–7: 0xFF;
+    // byte 8: 'T'/'F' do EncryptMetadata; 9–11: "adb". Sem
+    // conferir o `/P` daqui, adulterar o `/P` do dicionário
+    // (permissão a mais) passava batido: o /Perms existe
+    // justamente pra amarrar os dois.
+    let p_perms = i32::from_le_bytes([claro[0], claro[1], claro[2], claro[3]]);
+    let metadados = if dados.criptografa_metadados {
+        b'T'
+    } else {
+        b'F'
+    };
+    if p_perms != dados.permissoes.bruto()
+        || claro[4..8] != [0xFF, 0xFF, 0xFF, 0xFF]
+        || claro[8] != metadados
+        || &claro[9..12] != b"adb"
+    {
         return Err(ErroCifrado::Malformado("/Perms não confere".to_string()));
     }
     Ok(())

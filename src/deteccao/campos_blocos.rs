@@ -1,0 +1,461 @@
+//! Parte de `deteccao.rs` quebrada por responsabilidade (módulo pequeno).
+
+#![allow(unused_imports)]
+use super::*;
+
+/// Campos e caixinhas de uma página, já em ordem de Tab
+/// (coluna esquerda inteira, depois a direita).
+pub fn campos_e_caixinhas(
+    pagina: usize,
+    linhas: &[LinhaTexto],
+    largura_pagina: f64,
+    formato_padrao: Formatacao,
+) -> (Vec<Campo>, Vec<Caixinha>) {
+    campos_e_caixinhas_com_padroes(
+        pagina,
+        linhas,
+        largura_pagina,
+        formato_padrao,
+        &MemoriaPadroes::default(),
+    )
+}
+
+/// Igual, reaproveitando padrões aprendidos de outros arquivos.
+pub fn campos_e_caixinhas_com_padroes(
+    pagina: usize,
+    linhas: &[LinhaTexto],
+    largura_pagina: f64,
+    formato_padrao: Formatacao,
+    padroes: &MemoriaPadroes,
+) -> (Vec<Campo>, Vec<Caixinha>) {
+    let colunas = detectar_colunas(linhas, largura_pagina);
+    let mut campos = Vec::new();
+    let mut caixinhas = Vec::new();
+    for (indice, linha) in linhas.iter().enumerate() {
+        let texto = linha.texto.trim();
+        if texto.is_empty() {
+            continue;
+        }
+        let da_linha = caixinhas_na_linha(linha, padroes.conhece(Padrao::CaixinhaApertada));
+        if !da_linha.is_empty() {
+            for (rotulo, marcada, area, largura_vao) in da_linha {
+                caixinhas.push(Caixinha {
+                    pagina,
+                    rotulo,
+                    area,
+                    marcada,
+                    texto: String::new(),
+                    largura_vao,
+                });
+            }
+            continue;
+        }
+        // "Nome:" / "Endereço:" / "Telefone:" -> campo à direita do rótulo.
+        let Some((rotulo, true)) = rotulo_valido(texto) else {
+            continue;
+        };
+        // Linha larga de parágrafo terminando em ":" não é rótulo;
+        // rótulo curto em formulário denso (linhas coladas) é.
+        if rotulo.chars().count() > 40
+            || (linha.area.largura > 220.0 && parte_de_paragrafo(linhas, indice))
+        {
+            continue;
+        }
+        let minha_coluna = colunas.as_ref().and_then(|c| c.indice_coluna(&linha.area));
+        // Próxima linha da mesma coluna: caixinha logo abaixo é
+        // título de grupo; parágrafo logo abaixo é título de
+        // seção. Nenhum dos dois é campo.
+        let proxima = linhas
+            .iter()
+            .filter(|l| !l.texto.trim().is_empty() && l.area.y > linha.area.y + 2.0)
+            .filter(|l| match (&colunas, minha_coluna) {
+                (Some(c), Some(minha)) => {
+                    c.indice_coluna(&l.area) == Some(minha) || c.indice_coluna(&l.area).is_none()
+                }
+                _ => true,
+            })
+            .min_by(|a, b| a.area.y.total_cmp(&b.area.y));
+        if let Some(proxima) = proxima {
+            let gap = proxima.area.y - linha.area.baixo();
+            if (-2.0..30.0).contains(&gap) {
+                if eh_caixinha(proxima.texto.trim()).is_some() {
+                    continue;
+                }
+                let cara_de_paragrafo = proxima.texto.split_whitespace().count() >= 6
+                    && proxima.area.largura > 220.0_f64.max(linha.area.largura * 3.0)
+                    && (proxima.area.x - linha.area.x).abs() < 24.0;
+                if cara_de_paragrafo {
+                    continue;
+                }
+            }
+        }
+        // Limite do campo: margem da página, calha (se o rótulo é
+        // da esquerda) e qualquer texto na mesma altura à direita
+        // (valor já preenchido, rótulo da outra coluna, caixinha
+        // de opção na mesma linha).
+        let x = linha.area.direita() + 6.0;
+        let mut limite = largura_pagina - MARGEM_DIREITA;
+        if let Some(c) = &colunas
+            && let Some(indice) = c.indice_coluna(&linha.area)
+            && let Some(limite_coluna) = c.limite_da_coluna(indice)
+        {
+            limite = limite.min(limite_coluna);
+        }
+        let mut opcao_na_linha = false;
+        for outra in linhas {
+            if outra.area.x < linha.area.direita() + 4.0 {
+                continue;
+            }
+            let centro = outra.area.y + outra.area.altura / 2.0;
+            let meu_centro = linha.area.y + linha.area.altura / 2.0;
+            if (centro - meu_centro).abs() < linha.area.altura.max(10.0) * 0.75 {
+                if eh_caixinha(outra.texto.trim()).is_some() {
+                    opcao_na_linha = true;
+                }
+                limite = limite.min(outra.area.x - 8.0);
+            }
+        }
+        if opcao_na_linha || limite - x < 36.0 {
+            continue;
+        }
+        campos.push(Campo {
+            pagina,
+            pagina_original: pagina,
+            rotulo,
+            area: Retangulo::new(x, linha.area.y - 2.0, limite - x, linha.tamanho + 2.0),
+            texto: String::new(),
+            texto_original: String::new(),
+            formato: Formatacao {
+                tamanho: linha.tamanho.clamp(6.0, 72.0),
+                ..formato_padrao.clone()
+            },
+            deslocamento: (0.0, 0.0),
+        });
+    }
+    ordenar_por_coluna(&mut campos, colunas.as_ref(), |c| c.area);
+    ordenar_por_coluna(&mut caixinhas, colunas.as_ref(), |c| c.area);
+    (campos, caixinhas)
+}
+
+/// Linha de item de lista com marcador ("- item", "• item"):
+/// cada item é uma unidade com o recuo dele. Juntar os itens
+/// num bloco só achatava o recuo pra margem do cabeçalho ao
+/// clicar pra editar — e juntava ou não conforme a largura da
+/// linha mais longa, então duas listas iguais na mesma página
+/// eram reconhecidas de jeitos diferentes.
+pub(super) fn eh_item_marcador(texto: &str) -> bool {
+    let t = texto.trim_start();
+    let mut chars = t.chars();
+    match chars.next() {
+        Some('-' | '–' | '—' | '•') => {
+            matches!(chars.next(), Some(' ' | '\t' | '\u{00a0}'))
+        }
+        _ => false,
+    }
+}
+
+/// Agrupa linhas vizinhas em blocos de parágrafo: mesma coluna,
+/// espaçamento parecido, tamanho de fonte parecido. Com duas
+/// colunas, cada lado agrupa sozinho e os blocos saem em ordem
+/// de leitura (esquerda inteira, depois direita).
+pub fn blocos(pagina: usize, linhas: &[LinhaTexto]) -> Vec<Bloco> {
+    blocos_com_padroes(pagina, linhas, &MemoriaPadroes::default())
+}
+
+/// Igual, reaproveitando padrões aprendidos de outros arquivos.
+pub fn blocos_com_padroes(
+    pagina: usize,
+    linhas: &[LinhaTexto],
+    padroes: &MemoriaPadroes,
+) -> Vec<Bloco> {
+    // Sem largura da página aqui: estima pela direita do conteúdo.
+    let largura_estimada = linhas
+        .iter()
+        .map(|l| l.area.direita())
+        .fold(0.0f64, f64::max)
+        + MARGEM_DIREITA;
+    let colunas = detectar_colunas(linhas, largura_estimada);
+    let uteis: Vec<&LinhaTexto> = linhas
+        .iter()
+        .filter(|l| !l.texto.trim().is_empty() && eh_caixinha(l.texto.trim()).is_none())
+        .collect();
+    // Faixas abrangentes (título/parágrafo de largura total)
+    // impedem juntar parágrafo de um lado através delas.
+    let abrangentes: Vec<Retangulo> = match &colunas {
+        Some(c) => uteis
+            .iter()
+            .map(|l| l.area)
+            .filter(|a| c.coluna(a) == Coluna::Abrangente)
+            .collect(),
+        None => Vec::new(),
+    };
+
+    let total_colunas = colunas.as_ref().map(|c| c.inicios.len()).unwrap_or(1);
+    let mut resultado: Vec<Bloco> = Vec::new();
+    // (x da 1ª linha, menor x, maior direita, nº linhas,
+    // margens (x, direita) de cada linha pro justificado)
+    type MetaBloco = (f64, f64, f64, usize, Vec<(f64, f64)>);
+    let mut metas: Vec<MetaBloco> = Vec::new();
+    // Um lado por coluna; o último lado é o dos abrangentes.
+    for indice in 0..=total_colunas {
+        let mut do_lado: Vec<&LinhaTexto> = uteis
+            .iter()
+            .copied()
+            .filter(|l| match &colunas {
+                Some(c) => {
+                    c.indice_coluna(&l.area) == Some(indice)
+                        || (indice == total_colunas && c.indice_coluna(&l.area).is_none())
+                }
+                None => indice == 0,
+            })
+            .collect();
+        do_lado.sort_by(|a, b| {
+            a.area
+                .y
+                .total_cmp(&b.area.y)
+                .then(a.area.x.total_cmp(&b.area.x))
+        });
+        // Último bloco aberto deste lado (não o último da lista:
+        // é isso que misturava as colunas), com quantas linhas ele
+        // já tem (recuo de primeira linha só vale na segunda).
+        let mut aberto: Option<(usize, usize)> = None;
+        let mut ultima_linha: Option<&LinhaTexto> = None;
+        for linha in do_lado {
+            let junta = aberto
+                .and_then(|(i, n)| resultado.get(i).map(|b| (b, n)))
+                .map(|(b, n_linhas)| {
+                    let gap = linha.area.y - b.area.baixo();
+                    let separador_entre = abrangentes
+                        .iter()
+                        .any(|a| a.y >= b.area.baixo() - 2.0 && a.baixo() <= linha.area.y + 2.0);
+                    // Alinhado, ou segunda linha voltando do recuo
+                    // da primeira (parágrafo recuado).
+                    let alinhado = (linha.area.x - b.area.x).abs() < 24.0
+                        || (n_linhas == 1
+                            && linha.area.x < b.area.x
+                            && b.area.x - linha.area.x <= 48.0
+                            && (linha.area.direita() - b.area.direita()).abs() <= 64.0);
+                    // Célula de tabela (linha curta sobre linha
+                    // curta) não junta: cada célula é unidade.
+                    // Mas parágrafo em coluna estreita (três
+                    // colunas) também é "curto" na página e
+                    // enche a coluna dele: esse junta.
+                    let enche_coluna = colunas
+                        .as_ref()
+                        .and_then(|c| c.indice_coluna(&linha.area).map(|i| (c, i)))
+                        .map(|(c, i)| {
+                            let inicio = c.inicios[i];
+                            let fim = c
+                                .inicios
+                                .get(i + 1)
+                                .copied()
+                                .unwrap_or(largura_estimada - MARGEM_DIREITA);
+                            linha.area.largura > (fim - inicio) * 0.6
+                        })
+                        .unwrap_or(false);
+                    let celula = !enche_coluna
+                        && linha.area.largura < largura_estimada * 0.35
+                        && b.area.largura < largura_estimada * 0.35
+                        && ultima_linha
+                            .map(|l| l.area.largura < largura_estimada * 0.35)
+                            .unwrap_or(false);
+                    // Item de lista com marcador nunca gruda no
+                    // bloco anterior (cabeçalho ou item de cima):
+                    // abre bloco próprio, no recuo dele. A linha
+                    // de continuação do item (sem marcador) é
+                    // que junta nele.
+                    !eh_item_marcador(&linha.texto)
+                        && !celula
+                        && gap >= -2.0
+                        // Caixa do trecho é só a tinta (x-height):
+                        // entrelinha de 1,5 corpo vira vão de
+                        // ~0,75 corpo entre caixas. Título logo
+                        // acima do parágrafo tem vão maior que
+                        // isso e não pode grudar no bloco.
+                        && gap < linha.tamanho * 0.95
+                        && alinhado
+                        && (linha.tamanho - b.formato.tamanho).abs() < 1.5
+                        && !separador_entre
+                });
+            if junta == Some(true) {
+                let (indice, n_linhas) = aberto.unwrap();
+                aberto = Some((indice, n_linhas + 1));
+                // Quebra de verdade: linha anterior terminou
+                // antes da margem (item de lista, linha curta)
+                // ou a nova começa item numerado/marcador.
+                // Isso é Enter, não espaço — abrir pra editar
+                // mantém cada item na sua linha.
+                // Curta em relação à largura do próprio bloco,
+                // não à margem da página: parágrafo que não
+                // enche a folha quebrava cada linha com Enter
+                // e a frase vinha picada ao clicar.
+                let direita_bloco = metas.get(indice).map(|m| m.2).unwrap_or(0.0);
+                let anterior_curta = ultima_linha
+                    .map(|l| l.area.direita() < direita_bloco - l.tamanho * 4.0)
+                    .unwrap_or(false);
+                let novo_item = {
+                    let t = linha.texto.trim_start();
+                    let digitos: String = t.chars().take_while(|c| c.is_ascii_digit()).collect();
+                    let numerado =
+                        !digitos.is_empty() && t[digitos.len()..].starts_with(['.', ')']) && {
+                            // "1. item" sempre; "1.item" só com o
+                            // padrão de lista já aprendido, pra
+                            // "1.5 kg" não virar item.
+                            let depois = &t[digitos.len() + 1..];
+                            depois.starts_with([' ', '\t'])
+                                || (padroes.conhece(Padrao::ListaNumerada)
+                                    && depois.chars().next().is_some_and(|c| c.is_alphabetic()))
+                        };
+                    numerado || t.starts_with(['•', '-', '–'])
+                };
+                let b = &mut resultado[indice];
+                if anterior_curta || novo_item {
+                    if !b.texto_original.ends_with('\n') {
+                        b.texto_original.push('\n');
+                    }
+                } else if !b.texto_original.ends_with(' ') {
+                    b.texto_original.push(' ');
+                }
+                b.texto_original.push_str(linha.texto.trim());
+                b.texto = b.texto_original.clone();
+                if linha.area.x < b.area.x {
+                    b.area.largura += b.area.x - linha.area.x;
+                    b.area.x = linha.area.x;
+                }
+                b.area.largura = b.area.largura.max(linha.area.direita() - b.area.x);
+                b.area.altura = linha.area.baixo() - b.area.y;
+                if let Some(meta) = metas.get_mut(indice) {
+                    meta.1 = meta.1.min(linha.area.x);
+                    meta.2 = meta.2.max(linha.area.direita());
+                    meta.3 += 1;
+                    meta.4.push((linha.area.x, linha.area.direita()));
+                }
+            } else {
+                let formato = Formatacao {
+                    tamanho: linha.tamanho,
+                    cor: crate::modelo::Cor::PRETO,
+                    ..Formatacao::default()
+                };
+                resultado.push(Bloco {
+                    pagina,
+                    pagina_original: pagina,
+                    area: linha.area,
+                    texto_original: linha.texto.trim().to_string(),
+                    texto: linha.texto.trim().to_string(),
+                    formato: formato.clone(),
+                    formato_original: formato,
+                    fonte_original: None,
+                    fonte_recurso: None,
+                    trechos: Vec::new(),
+                    trechos_originais: Vec::new(),
+                    deslocamento: (0.0, 0.0),
+                    largura_extra: 0.0,
+                });
+                metas.push((
+                    linha.area.x,
+                    linha.area.x,
+                    linha.area.direita(),
+                    1,
+                    vec![(linha.area.x, linha.area.direita())],
+                ));
+                aberto = Some((resultado.len() - 1, 1));
+            }
+            ultima_linha = Some(linha);
+        }
+    }
+    // Recuo e alinhamento reais do parágrafo: abrir pra
+    // editar não perde nenhum dos dois.
+    for (bloco, meta) in resultado.iter_mut().zip(metas.iter()) {
+        if meta.3 > 1 && meta.0 - meta.1 > 8.0 {
+            bloco.formato.recuo_primeira_linha = meta.0 - meta.1;
+        }
+        // Item de lista: o recuo dele é a posição, não
+        // alinhamento — heurística de centro/direita deslocava
+        // o item ao abrir pra editar.
+        // Justificado: linhas (menos a última) encostam na
+        // mesma margem direita e esquerda — abrir pra editar
+        // mantinha esquerda e o parágrafo desjustificava.
+        let justificado = meta.4.len() >= 3 && {
+            let corpo = &meta.4[..meta.4.len() - 1];
+            let direita = corpo.iter().map(|l| l.1).fold(f64::MIN, f64::max);
+            let esquerda = corpo.iter().skip(1).map(|l| l.0).fold(f64::MAX, f64::min);
+            direita - meta.1 > 200.0
+                && corpo.iter().all(|l| direita - l.1 <= 2.5)
+                && corpo.iter().skip(1).all(|l| l.0 - esquerda <= 2.5)
+        };
+        let centro = (meta.1 + meta.2) / 2.0;
+        if justificado && !eh_item_marcador(&bloco.texto_original) {
+            bloco.formato.alinhamento = crate::modelo::Alinhamento::Justificado;
+        } else if eh_item_marcador(&bloco.texto_original) {
+            bloco.formato.alinhamento = crate::modelo::Alinhamento::Esquerda;
+        } else if meta.1 > largura_estimada * 0.45 {
+            bloco.formato.alinhamento = crate::modelo::Alinhamento::Direita;
+        } else if (centro - largura_estimada / 2.0).abs() < largura_estimada * 0.08
+            && meta.1 > largura_estimada * 0.18
+        {
+            bloco.formato.alinhamento = crate::modelo::Alinhamento::Centro;
+        }
+        bloco.formato_original = bloco.formato.clone();
+    }
+    // Linha que começa com caixinha ficou fora dos blocos
+    // (senão editar arrastava a caixinha junto), mas o rótulo
+    // depois dela é texto editável como qualquer outro:
+    // "[x] Hidráulica" — clicar em Hidráulica abre editar,
+    // clicar na caixinha marca.
+    for linha in linhas
+        .iter()
+        .filter(|l| eh_caixinha(l.texto.trim()).is_some())
+    {
+        for (rotulo, area) in rotulos_caixinha(linha) {
+            let formato = Formatacao {
+                tamanho: linha.tamanho,
+                cor: crate::modelo::Cor::PRETO,
+                ..Formatacao::default()
+            };
+            resultado.push(Bloco {
+                pagina,
+                pagina_original: pagina,
+                area,
+                texto_original: rotulo.clone(),
+                texto: rotulo,
+                formato: formato.clone(),
+                formato_original: formato,
+                fonte_original: None,
+                fonte_recurso: None,
+                trechos: Vec::new(),
+                trechos_originais: Vec::new(),
+                deslocamento: (0.0, 0.0),
+                largura_extra: 0.0,
+            });
+        }
+    }
+    ordenar_por_coluna(&mut resultado, colunas.as_ref(), |b| b.area);
+    resultado
+}
+
+/// Padrões que esta página confirma por repetição: três ou
+/// mais "()" apertados, ou três ou mais itens numerados com
+/// espaço. Só o tipo do padrão sai daqui — nenhum texto.
+pub fn padroes_confirmados(linhas: &[LinhaTexto]) -> Vec<Padrao> {
+    let mut apertadas = 0usize;
+    let mut numerados = 0usize;
+    for linha in linhas {
+        let texto = linha.texto.trim();
+        apertadas += texto.matches("()").count() + texto.matches("[]").count();
+        let digitos: String = texto.chars().take_while(|c| c.is_ascii_digit()).collect();
+        if !digitos.is_empty()
+            && texto[digitos.len()..].starts_with(['.', ')'])
+            && texto[digitos.len() + 1..].starts_with([' ', '\t'])
+        {
+            numerados += 1;
+        }
+    }
+    let mut confirmados = Vec::new();
+    if apertadas >= 3 {
+        confirmados.push(Padrao::CaixinhaApertada);
+    }
+    if numerados >= 3 {
+        confirmados.push(Padrao::ListaNumerada);
+    }
+    confirmados
+}

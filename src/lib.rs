@@ -4,6 +4,7 @@
 //! histórico, configurações, detecção de campos e a escrita da cópia.
 //! A interface GTK fica no binário (`src/ui/`).
 
+pub(crate) mod arquivo;
 pub mod assinatura;
 pub mod cifrado;
 pub mod config;

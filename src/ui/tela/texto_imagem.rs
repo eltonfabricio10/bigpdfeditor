@@ -39,7 +39,7 @@ pub(in super::super) fn desenhar_alcas(contexto: &cairo::Context, area: Retangul
 /// isto pra posicionar editor/moldura/clique fica consistente
 /// com o que a folha mostra.
 pub(in super::super) fn deslocamento_em(a: &App, pagina: usize, y: f64) -> f64 {
-    deslocamento_deltas(&deltas_da_pagina(a, pagina), y, None)
+    deslocamento_deltas(&deltas_da_pagina(a, pagina), y, None, None)
 }
 
 /// Quanto cada bloco se desloca por causa dos editados acima dele.
@@ -53,12 +53,10 @@ pub(in super::super) fn deslocamentos_blocos(a: &App) -> HashMap<usize, f64> {
             if bloco.pagina != bloco.pagina_original {
                 return (i, 0.0);
             }
-            let da_pagina: Vec<DeltaBloco> = deltas
-                .iter()
-                .copied()
-                .filter(|d| d.pagina == bloco.pagina_original)
-                .collect();
-            (i, deslocamento_deltas(&da_pagina, bloco.area.y, Some(i)))
+            (
+                i,
+                deslocamento_deltas(&deltas, bloco.area.y, Some(i), Some(bloco.pagina_original)),
+            )
         })
         .collect()
 }
@@ -348,12 +346,12 @@ mod tests {
             baixo: 144.0,
             delta: 45.0,
         }];
-        assert_eq!(deslocamento_deltas(&deltas, 170.0, None), 45.0);
-        assert_eq!(deslocamento_deltas(&deltas, 130.0, None), 0.0);
+        assert_eq!(deslocamento_deltas(&deltas, 170.0, None, None), 45.0);
+        assert_eq!(deslocamento_deltas(&deltas, 130.0, None, None), 0.0);
         // Folga de 2 pt igual à cópia: conteúdo logo abaixo desce.
-        assert_eq!(deslocamento_deltas(&deltas, 142.0, None), 45.0);
+        assert_eq!(deslocamento_deltas(&deltas, 142.0, None, None), 45.0);
         // O próprio bloco não se empurra.
-        assert_eq!(deslocamento_deltas(&deltas, 170.0, Some(0)), 0.0);
+        assert_eq!(deslocamento_deltas(&deltas, 170.0, Some(0), None), 0.0);
     }
 
     #[test]

@@ -2,16 +2,27 @@
 
 #![allow(unused_imports)]
 use super::*;
+
 use crate::cifrado::{self, AlgoritmoCifra, ErroCifrado, EscolhaProtecao, ProtecaoAplicada};
+
 use crate::conteudo::{self, Grupo, Tipo};
+
 use crate::copia_desenho::{Fontes, LinhaDesenho, Tela, real};
+
 use crate::fonte::FontePronta;
+
 use crate::idioma::{Idioma, Textos, preencher};
+
 use crate::modelo::{Estado, Modo, PaginaDoc, Retangulo, girar_retangulo};
+
 use crate::reflow;
+
 use lopdf::content::{Content, Operation};
+
 use lopdf::{Dictionary, Document, Object, ObjectId, Stream};
+
 use std::collections::BTreeMap;
+
 use std::path::Path;
 
 /// Grupo de texto que pertence à área editada: centro dentro
@@ -307,10 +318,29 @@ pub(super) fn anexar_conteudo(
     textos: &Textos,
 ) -> Result<(), String> {
     // A CTM do conteúdo original continua vigente no fluxo
-    // anexado (array de Contents é um fluxo só).
-    let ctm = Content::decode(&doc.get_page_content(pagina_id))
+    // anexado (array de Contents é um fluxo só). Fluxo que
+    // não descomprime/parseia é erro claro: anexar overlay
+    // com CTM chutada desenhava o preenchimento no lugar
+    // errado, e o original corrompido seguia calado.
+    let bytes = conteudo::bytes_conteudo_pagina(doc, pagina_id)
+        .map_err(|_| textos.pagina_ilegivell.to_string())?;
+    // Imagem inline nos bytes quebra o decode do lopdf sem o
+    // conteúdo estar corrompido: extrai antes, como na leitura.
+    let recursos_pagina = conteudo::recursos_pagina(doc, pagina_id);
+    let ocupados: std::collections::HashSet<String> = recursos_pagina
+        .get(b"XObject")
+        .map(|x| conteudo::dicionario(doc, x))
+        .map(|dict| {
+            dict.iter()
+                .map(|(nome, _)| String::from_utf8_lossy(nome).to_string())
+                .collect()
+        })
+        .unwrap_or_default();
+    let extracao = crate::imagem_inline::extrair(&bytes, &ocupados)
+        .map_err(|_| textos.pagina_ilegivell.to_string())?;
+    let ctm = Content::decode(&extracao.conteudo)
         .map(|c| conteudo::ctm_final_ops(&c.operations))
-        .unwrap_or([1.0, 0.0, 0.0, 1.0, 0.0, 0.0]);
+        .map_err(|_| textos.pagina_ilegivell.to_string())?;
     let fluxo_id = fluxo_de(doc, neutralizar_ctm(ops, ctm), textos)?;
     let recursos = recursos_com(doc, base, fontes, imagens);
     let antigo_bruto = doc
@@ -414,303 +444,9 @@ pub(super) fn clonar_pagina(doc: &mut Document, pagina_id: ObjectId) -> ObjectId
     novo_id
 }
 
-/// Monta a lista final de páginas: ordem do estado (girar =
-/// /Rotate somado, apagar = fora da lista, em branco = página
-/// nova do mesmo tamanho), com as páginas de estouro logo depois
-/// da página que estourou. Árvore achatada consistente.
-#[allow(clippy::too_many_arguments)]
-pub(super) fn montar_paginas(
-    doc: &mut Document,
-    paginas: &BTreeMap<u32, ObjectId>,
-    finais: &[PaginaDoc],
-    ids_finais: &[Option<ObjectId>],
-    extras: Vec<PaginaExtra>,
-    brancas: Vec<PaginaBranca>,
-    fontes: &Fontes,
-    textos: &Textos,
-) -> Result<(), String> {
-    let catalogo_id = doc
-        .trailer
-        .get(b"Root")
-        .and_then(|o| o.as_reference())
-        .map_err(|_| textos.pdf_sem_catalogo.to_string())?;
-    let catalogo = doc
-        .get_object(catalogo_id)
-        .and_then(|o| o.as_dict().cloned())
-        .map_err(|_| textos.pdf_sem_catalogo.to_string())?;
-    let pages_id = catalogo
-        .get(b"Pages")
-        .and_then(|o| o.as_reference())
-        .map_err(|_| textos.pdf_sem_paginas.to_string())?;
-
-    let mut extras_por_indice: BTreeMap<usize, Vec<ObjectId>> = BTreeMap::new();
-    for extra in extras {
-        let fluxo_id = fluxo_de(doc, extra.ops, textos)?;
-        let recursos = recursos_com(doc, &extra.recursos_base, fontes, &extra.nomes_imagens);
-        let mut pagina = Dictionary::new();
-        pagina.set("Type", Object::Name(b"Page".to_vec()));
-        pagina.set("Parent", Object::Reference(pages_id));
-        pagina.set(
-            "MediaBox",
-            Object::Array(vec![
-                real(0.0),
-                real(0.0),
-                real(extra.largura),
-                real(extra.altura),
-            ]),
-        );
-        if extra.caixa.rotacao != 0 {
-            pagina.set("Rotate", Object::Integer(extra.caixa.rotacao));
-        }
-        pagina.set(
-            "CropBox",
-            Object::Array(vec![
-                real(extra.caixa.crop.0),
-                real(extra.caixa.crop.1),
-                real(extra.caixa.crop.2),
-                real(extra.caixa.crop.3),
-            ]),
-        );
-        pagina.set("Resources", Object::Dictionary(recursos));
-        pagina.set("Contents", Object::Reference(fluxo_id));
-        let pagina_id = doc.add_object(Object::Dictionary(pagina));
-        extras_por_indice
-            .entry(extra.apos_indice)
-            .or_default()
-            .push(pagina_id);
-    }
-
-    let mut brancas_por_indice: BTreeMap<usize, ConteudoBranca> = BTreeMap::new();
-    for (indice, (ops, imagens)) in brancas {
-        brancas_por_indice.insert(indice, (ops, imagens));
-    }
-
-    let mut kids: Vec<Object> = Vec::new();
-    for (indice, pagina_doc) in finais.iter().enumerate() {
-        match pagina_doc.origem {
-            Some(origem) => {
-                // Duplicada tem objeto clonado próprio (ids_finais);
-                // sem ele, cai no objeto da origem.
-                let pagina_id = ids_finais
-                    .get(indice)
-                    .copied()
-                    .flatten()
-                    .unwrap_or_else(|| paginas[&((origem + 1) as u32)]);
-                // Giro extra soma no /Rotate que a página já tinha.
-                if pagina_doc.rotacao != 0 {
-                    let caixa = conteudo::caixa_pagina(doc, pagina_id);
-                    let giro = ((caixa.rotacao + pagina_doc.rotacao) % 360 + 360) % 360;
-                    if let Ok(pagina) = doc.get_object_mut(pagina_id).and_then(|o| o.as_dict_mut())
-                    {
-                        pagina.set("Rotate", Object::Integer(giro));
-                    }
-                }
-                kids.push(Object::Reference(pagina_id));
-            }
-            None => {
-                let mut pagina = Dictionary::new();
-                pagina.set("Type", Object::Name(b"Page".to_vec()));
-                pagina.set("Parent", Object::Reference(pages_id));
-                pagina.set(
-                    "MediaBox",
-                    Object::Array(vec![
-                        real(0.0),
-                        real(0.0),
-                        real(pagina_doc.largura),
-                        real(pagina_doc.altura),
-                    ]),
-                );
-                pagina.set(
-                    "CropBox",
-                    Object::Array(vec![
-                        real(0.0),
-                        real(0.0),
-                        real(pagina_doc.largura),
-                        real(pagina_doc.altura),
-                    ]),
-                );
-                if pagina_doc.rotacao != 0 {
-                    pagina.set("Rotate", Object::Integer(pagina_doc.rotacao));
-                }
-                if let Some((ops, imagens)) = brancas_por_indice.remove(&indice) {
-                    let fluxo_id = fluxo_de(doc, ops, textos)?;
-                    let recursos = recursos_com(doc, &Dictionary::new(), fontes, &imagens);
-                    pagina.set("Resources", Object::Dictionary(recursos));
-                    pagina.set("Contents", Object::Reference(fluxo_id));
-                }
-                let pagina_id = doc.add_object(Object::Dictionary(pagina));
-                kids.push(Object::Reference(pagina_id));
-            }
-        }
-        if let Some(novas) = extras_por_indice.get(&indice) {
-            for nova in novas {
-                kids.push(Object::Reference(*nova));
-            }
-        }
-    }
-    let total = kids.len() as i64;
-    for kid in &kids {
-        if let Object::Reference(id) = kid
-            && let Ok(pagina) = doc.get_object_mut(*id).and_then(|o| o.as_dict_mut())
-        {
-            pagina.set("Parent", Object::Reference(pages_id));
-        }
-    }
-    let pages = doc
-        .get_object_mut(pages_id)
-        .and_then(|o| o.as_dict_mut())
-        .map_err(|_| textos.lista_paginas_ilegivell.to_string())?;
-    pages.set("Kids", Object::Array(kids));
-    pages.set("Count", Object::Integer(total));
-    Ok(())
-}
-
-/// Anotações da página reconstruída: as que estão abaixo de um
-/// bloco editado descem junto; widget de campo que foi preenchido
-/// (ou caixinha marcada) sai, porque o valor já está achatado no
-/// desenho e o widget antigo duplicaria/apontaria errado.
-pub(super) fn ajustar_anotacoes(
-    doc: &mut Document,
-    pagina_id: ObjectId,
-    altura_pagina: f64,
-    deslocamento: &dyn Fn(f64) -> f64,
-    estado: &Estado,
-    indice: usize,
-) {
-    let anotacoes = {
-        let Ok(pagina) = doc.get_object(pagina_id).and_then(|o| o.as_dict()) else {
-            return;
-        };
-        let Ok(bruto) = pagina.get(b"Annots") else {
-            return;
-        };
-        match conteudo::resolver(doc, bruto).as_array() {
-            Ok(itens) => itens.clone(),
-            Err(_) => return,
-        }
-    };
-    let preenchidos: Vec<Retangulo> = estado
-        .campos
-        .iter()
-        .filter(|c| c.pagina == indice && !c.texto.is_empty())
-        .map(|c| c.area)
-        .chain(
-            estado
-                .caixinhas
-                .iter()
-                .filter(|c| c.pagina == indice && c.marcada)
-                .map(|c| c.area),
-        )
-        .collect();
-    let mut novas: Vec<Object> = Vec::new();
-    for item in anotacoes {
-        let dict = conteudo::dicionario(doc, &item);
-        let rect = dict
-            .get(b"Rect")
-            .ok()
-            .and_then(|r| conteudo::resolver(doc, r).as_array().ok().cloned())
-            .filter(|v| v.len() == 4)
-            .map(|v| {
-                (
-                    conteudo::numero(&v[0]),
-                    conteudo::numero(&v[1]),
-                    conteudo::numero(&v[2]),
-                    conteudo::numero(&v[3]),
-                )
-            });
-        let Some((x1, y1, x2, y2)) = rect else {
-            novas.push(item);
-            continue;
-        };
-        // Área na tela (topo-esquerda, coordenadas do conteúdo).
-        let area = Retangulo::new(
-            x1.min(x2),
-            altura_pagina - y1.max(y2),
-            (x2 - x1).abs(),
-            (y2 - y1).abs(),
-        );
-        let eh_widget = dict
-            .get(b"Subtype")
-            .and_then(|o| o.as_name())
-            .map(|n| n == b"Widget")
-            .unwrap_or(false);
-        if eh_widget
-            && preenchidos.iter().any(|p| {
-                (p.x - area.x).abs() < 6.0
-                    && (p.y - area.y).abs() < 6.0
-                    && (p.largura - area.largura).abs() < 12.0
-            })
-        {
-            continue;
-        }
-        let delta = deslocamento(area.y);
-        if delta.abs() < 0.5 {
-            novas.push(item);
-            continue;
-        }
-        // Desce delta: no PDF (y pra cima), subtrai.
-        let novo_rect = Object::Array(vec![real(x1), real(y1 - delta), real(x2), real(y2 - delta)]);
-        match &item {
-            Object::Reference(id) => {
-                if let Ok(alvo) = doc.get_object_mut(*id).and_then(|o| o.as_dict_mut()) {
-                    alvo.set("Rect", novo_rect);
-                }
-                novas.push(item);
-            }
-            Object::Dictionary(d) => {
-                let mut d = d.clone();
-                d.set("Rect", novo_rect);
-                novas.push(Object::Dictionary(d));
-            }
-            _ => novas.push(item),
-        }
-    }
-    if let Ok(pagina) = doc.get_object_mut(pagina_id).and_then(|o| o.as_dict_mut()) {
-        if novas.is_empty() {
-            pagina.remove(b"Annots");
-        } else {
-            pagina.set("Annots", Object::Array(novas));
-        }
-    }
-}
-
-/// Remove objetos da lista que ninguém mais referencia (nem o
-/// trailer, nem outro objeto). Referência em qualquer lugar
-/// segura o objeto: na dúvida, fica.
-pub(super) fn remover_orfaos(doc: &mut Document, candidatos: &[ObjectId]) {
-    pub(super) fn referencia(objeto: &Object, alvo: ObjectId, profundidade: usize) -> bool {
-        if profundidade > 32 {
-            return true;
-        }
-        match objeto {
-            Object::Reference(id) => *id == alvo,
-            Object::Array(itens) => itens
-                .iter()
-                .any(|item| referencia(item, alvo, profundidade + 1)),
-            Object::Dictionary(dict) => dict
-                .iter()
-                .any(|(_, valor)| referencia(valor, alvo, profundidade + 1)),
-            Object::Stream(fluxo) => fluxo
-                .dict
-                .iter()
-                .any(|(_, valor)| referencia(valor, alvo, profundidade + 1)),
-            _ => false,
-        }
-    }
-    for &candidato in candidatos {
-        if doc
-            .trailer
-            .iter()
-            .any(|(_, valor)| referencia(valor, candidato, 0))
-        {
-            continue;
-        }
-        let referenciado = doc
-            .objects
-            .iter()
-            .any(|(id, objeto)| *id != candidato && referencia(objeto, candidato, 0));
-        if !referenciado {
-            doc.objects.remove(&candidato);
-        }
-    }
-}
+mod montar_anotacoes;
+pub(super) use montar_anotacoes::*;
+mod achatar_coletar;
+pub(super) use achatar_coletar::*;
+mod limpeza_catalogo;
+pub(super) use limpeza_catalogo::*;

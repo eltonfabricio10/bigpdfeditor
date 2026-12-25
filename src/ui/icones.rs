@@ -77,6 +77,8 @@ const ICONES: &[(&str, &str)] = &[
     icone!("layout-align-middle"),
     icone!("layout-align-left"),
     icone!("layout-align-right"),
+    icone!("layout-align-top"),
+    icone!("layout-align-bottom"),
     icone!("drag-drop"),
     icone!("files"),
     icone!("copy-plus"),
@@ -165,6 +167,7 @@ pub fn botao(nome: &str, dica: &str) -> gtk4::Button {
     let botao = gtk4::Button::new();
     botao.set_child(Some(&imagem(nome, 18)));
     botao.set_tooltip_text(Some(dica));
+    botao.update_property(&[gtk4::accessible::Property::Label(dica)]);
     botao.add_css_class("flat");
     botao
 }

@@ -235,6 +235,7 @@ pub(in super::super) fn desfazer(app: &Compartilhado, widgets: &Tela) {
         a.original_desatualizado = true;
         a.selecao = Selecao::Nenhuma;
         a.superficies_imagem.clear();
+        a.superficies_imagem_ordem.clear();
         if a.estado.paginas != paginas_antes {
             paginas_mudaram = true;
             // Página voltou/saiu: detecção e cache por índice
@@ -269,6 +270,7 @@ pub(in super::super) fn refazer(app: &Compartilhado, widgets: &Tela) {
         a.original_desatualizado = true;
         a.selecao = Selecao::Nenhuma;
         a.superficies_imagem.clear();
+        a.superficies_imagem_ordem.clear();
         if a.estado.paginas != paginas_antes {
             paginas_mudaram = true;
             a.sincronizar_paginas();
@@ -397,6 +399,23 @@ pub(in super::super) fn reagendar_rolagem(app: &Compartilhado, widgets: &Tela) {
 pub(in super::super) fn mudar_zoom(app: &Compartilhado, widgets: &Tela, passo: f64) {
     let atual = app.borrow().zoom;
     definir_zoom(app, widgets, atual + passo);
+}
+
+/// Ajustar à largura: a página atual cabe inteira na
+/// largura vista (sem rolagem horizontal), na grade de 5%
+/// pra baixo pra não estourar por arredondamento.
+pub(in super::super) fn ajustar_zoom_largura(app: &Compartilhado, widgets: &Tela) {
+    let vista = widgets.rolagem.hadjustment().page_size();
+    let largura_pagina = app.borrow().tamanho_pagina().0;
+    if vista <= 0.0 || largura_pagina <= 0.0 || app.borrow().documento.is_none() {
+        return;
+    }
+    let bruto = (vista - MARGEM_FOLHA * 2.0) / largura_pagina;
+    let na_grade = (bruto * 20.0).floor() / 20.0;
+    definir_zoom(app, widgets, na_grade.max(0.3));
+    // Folha centrada e sem sobra horizontal: volta pro início.
+    let hadj = widgets.rolagem.hadjustment();
+    hadj.set_value(hadj.lower());
 }
 
 /// Zoom pelos botões/lupas/atalhos: ancora no centro da

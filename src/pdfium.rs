@@ -269,6 +269,12 @@ impl Documento {
                             a: 255,
                         }
                     };
+                // Tr 3 (invisível) e Tr 7 (só recorte) são a
+                // camada OCR; alfa zero também não se vê.
+                let modo = simbolos
+                    .FPDFTextObj_GetTextRenderMode
+                    .map(|ler| ler(objeto))
+                    .unwrap_or(-1);
                 trechos.push(Trecho {
                     pagina,
                     indice_objeto: indice as usize,
@@ -283,6 +289,7 @@ impl Documento {
                     tamanho: tamanho as f64,
                     cor,
                     area: aberta.area_exibida(area_objeto(simbolos, objeto, altura_pagina)),
+                    invisivel: matches!(modo, 3 | 7) || cor.a == 0,
                 });
             }
             (simbolos.FPDFText_ClosePage)(pagina_texto);
@@ -639,20 +646,14 @@ impl Documento {
     /// Salva a cópia no caminho dado. Recusa sobrescrever o
     /// arquivo original aberto.
     pub fn salvar_copia(&self, destino: &Path) -> Result<(), String> {
-        let mesmo = match (
-            std::fs::canonicalize(destino),
-            std::fs::canonicalize(&self.caminho),
-        ) {
-            (Ok(a), Ok(b)) => a == b,
-            _ => destino == self.caminho,
-        };
+        let mesmo = crate::arquivo::mesmo_arquivo(destino, &self.caminho);
         if mesmo {
             return Err(
                 "A cópia não pode sobrescrever o arquivo original. Escolha outro nome.".to_string(),
             );
         }
         let dados = self.salvar_copia_bytes()?;
-        std::fs::write(destino, dados)
+        crate::arquivo::gravar_atomico(destino, &dados, 0o600)
             .map_err(|erro| format!("Não consegui salvar {}: {erro}.", destino.display()))
     }
 }

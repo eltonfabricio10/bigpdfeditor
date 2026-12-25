@@ -62,6 +62,36 @@ fn fonte_do_estilo(
         Option<std::sync::Arc<crate::fonte_sistema::FonteSistema>>,
     >;
     static CACHE: OnceLock<Mutex<Cache>> = OnceLock::new();
+    // Última fonte desta thread: medir palavra a palavra no
+    // mesmo formato não clona o nome nem trava o cache global
+    // a cada palavra (caminho quente da quebra).
+    type UltimaFonte = Option<(
+        u8,
+        Option<String>,
+        bool,
+        bool,
+        Option<std::sync::Arc<crate::fonte_sistema::FonteSistema>>,
+    )>;
+    thread_local! {
+        static ULTIMA: std::cell::RefCell<UltimaFonte> = const { std::cell::RefCell::new(None) };
+    }
+    let da_thread = ULTIMA.with(|ultima| {
+        let ultima = ultima.borrow();
+        match &*ultima {
+            Some((familia, nome, negrito, italico, fonte))
+                if *familia == formato.familia as u8
+                    && nome.as_deref() == formato.nome_fonte.as_deref()
+                    && *negrito == formato.negrito
+                    && *italico == formato.italico =>
+            {
+                Some(fonte.clone())
+            }
+            _ => None,
+        }
+    });
+    if let Some(fonte) = da_thread {
+        return fonte;
+    }
     let chave = (
         formato.familia as u8,
         formato.nome_fonte.clone(),
@@ -69,10 +99,16 @@ fn fonte_do_estilo(
         formato.italico,
     );
     let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
-    if let Ok(guardado) = cache.lock()
-        && let Some(fonte) = guardado.get(&chave)
-    {
-        return fonte.clone();
+    let guardada = cache
+        .lock()
+        .ok()
+        .and_then(|guardado| guardado.get(&chave).cloned());
+    if let Some(fonte) = guardada {
+        ULTIMA.with(|ultima| {
+            *ultima.borrow_mut() =
+                Some((chave.0, chave.1.clone(), chave.2, chave.3, fonte.clone()));
+        });
+        return fonte;
     }
     let fonte = crate::fonte_sistema::localizar_formatacao(
         formato.familia,
@@ -82,8 +118,14 @@ fn fonte_do_estilo(
     )
     .map(std::sync::Arc::new);
     if let Ok(mut guardado) = cache.lock() {
-        guardado.insert(chave, fonte.clone());
+        if guardado.len() > 256 {
+            guardado.clear();
+        }
+        guardado.insert(chave.clone(), fonte.clone());
     }
+    ULTIMA.with(|ultima| {
+        *ultima.borrow_mut() = Some((chave.0, chave.1, chave.2, chave.3, fonte.clone()));
+    });
     fonte
 }
 
@@ -134,8 +176,8 @@ pub fn largura_texto(texto: &str, formato: &Formatacao) -> f64 {
         for c in texto.chars() {
             if matches!(c, '\n' | '\r' | '\t') {
                 soma += fonte.largura(' ');
-            } else if fonte.glifo(c).is_some() {
-                soma += fonte.largura(c);
+            } else if let Some(gid) = fonte.glifo(c) {
+                soma += fonte.largura_glifo(gid);
             } else {
                 cobre = false;
                 break;
@@ -303,7 +345,12 @@ fn quebrar_interno(
     };
     let largura_espaco = medir(" ");
     let mut linhas = Vec::new();
-    let normalizado = texto.replace("\r\n", "\n").replace('\r', "\n");
+    // Sem \r (o comum), quebra direto no texto original.
+    let normalizado: std::borrow::Cow<'_, str> = if texto.contains('\r') {
+        texto.replace("\r\n", "\n").replace('\r', "\n").into()
+    } else {
+        texto.into()
+    };
     let mut desloc_paragrafo = 0usize;
     for paragrafo in normalizado.split('\n') {
         let inicio_paragrafo = desloc_paragrafo;

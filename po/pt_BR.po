@@ -58,6 +58,9 @@ msgstr "Aumentar zoom"
 msgid "Restore zoom"
 msgstr "Restaurar zoom"
 
+msgid "Fit to width"
+msgstr "Ajustar à largura"
+
 #. campo: zoom
 msgid "Zoom"
 msgstr "Zoom"
@@ -982,8 +985,8 @@ msgid "Close"
 msgstr "Fechar"
 
 #. campo: ajuda_atalhos_texto
-msgid "Ctrl+O — Open a PDF\nCtrl+S — Save a copy (the original is not touched)\nCtrl+Shift+S — Save to the original (asks for confirmation first)\nCtrl+Z — Undo\nCtrl+Shift+Z or Ctrl+Y — Redo\nCtrl+C — Copy the selected text or area\nDelete — Delete the selected item, or clear the filling of a field or checkbox\nTab / Shift+Tab — Next / previous field while filling in\nEnter in a field — Next field\nCtrl++ / Ctrl+- — Zoom in / out\nCtrl+0 — Restore zoom to 100%\nCtrl+mouse wheel — Zoom at the cursor\nPage Up / Page Down — Previous / next page\nF9 — Show or hide the side panel\nSpace+drag — Move the sheet\nEsc — Cancel inserting or cropping, or clear the selection\nCtrl+Q — Quit"
-msgstr "Ctrl+O — Abrir um PDF\nCtrl+S — Salvar uma cópia (o original não é tocado)\nCtrl+Shift+S — Salvar no original (pede confirmação antes)\nCtrl+Z — Desfazer\nCtrl+Shift+Z ou Ctrl+Y — Refazer\nCtrl+C — Copiar o texto ou a área selecionada\nDelete — Excluir o item selecionado, ou limpar o preenchimento de um campo ou caixinha\nTab / Shift+Tab — Próximo / campo anterior ao preencher\nEnter num campo — Próximo campo\nCtrl++ / Ctrl+- — Aumentar / diminuir o zoom\nCtrl+0 — Restaurar o zoom para 100%\nCtrl+roda do mouse — Zoom no cursor\nPage Up / Page Down — Página anterior / próxima\nF9 — Mostrar ou ocultar a barra lateral\nEspaço+arrastar — Mover a folha\nEsc — Cancelar inserção ou recorte, ou limpar a seleção\nCtrl+Q — Sair"
+msgid "Ctrl+O — Open a PDF\nCtrl+S — Save a copy (the original is not touched)\nCtrl+Shift+S — Save to the original (asks for confirmation first)\nCtrl+Z — Undo\nCtrl+Shift+Z or Ctrl+Y — Redo\nCtrl+C — Copy the selected text or area\nCtrl+V — Paste text or an image\nDelete — Delete the selected item, or clear the filling of a field or checkbox\nTab / Shift+Tab — Next / previous field while filling in\nEnter in a field — Next field\nCtrl++ / Ctrl+- — Zoom in / out\nCtrl+0 — Restore zoom to 100%\nCtrl+2 — Fit to width\nCtrl+mouse wheel — Zoom at the cursor\nPage Up / Page Down — Previous / next page\nF9 — Show or hide the side panel\nF1 — How to use\nSpace+drag — Move the sheet\nEsc — Cancel inserting or cropping, or clear the selection\nCtrl+Q — Quit"
+msgstr "Ctrl+O — Abrir um PDF\nCtrl+S — Salvar uma cópia (o original não é tocado)\nCtrl+Shift+S — Salvar no original (pede confirmação antes)\nCtrl+Z — Desfazer\nCtrl+Shift+Z ou Ctrl+Y — Refazer\nCtrl+C — Copiar o texto ou a área selecionada\nCtrl+V — Colar texto ou imagem\nDelete — Excluir o item selecionado, ou limpar o preenchimento de um campo ou caixinha\nTab / Shift+Tab — Próximo / campo anterior ao preencher\nEnter num campo — Próximo campo\nCtrl++ / Ctrl+- — Aumentar / diminuir o zoom\nCtrl+0 — Restaurar o zoom para 100%\nCtrl+2 — Ajustar à largura\nCtrl+roda do mouse — Zoom no cursor\nPage Up / Page Down — Página anterior / próxima\nF9 — Mostrar ou ocultar a barra lateral\nF1 — Como usar\nEspaço+arrastar — Mover a folha\nEsc — Cancelar inserção ou recorte, ou limpar a seleção\nCtrl+Q — Sair"
 
 #. campo: ajuda_como_usar_texto
 msgid "Open a PDF with the button, Ctrl+O, or by dragging the file into the window.\n\nFilling in: click a line or box to select it, click twice to type. Tab moves to the next field. A checkbox is marked with one click. With a field selected, Today's date fills it and Signature places your saved signature. Saved data is suggested, never filled in hidden.\n\nEditing text: click twice on a paragraph to rewrite it; the rest moves down or up to make room. One click selects it: drag to move it, drag the side handles to change its width. Font, size and color are in the side panel.\n\nInserting: choose Insert text box, image or shape, then click where it goes. Drag to move, drag the handles to resize. Right-click shows the actions for what is under the pointer. Dragging on a blank area selects several items at once.\n\nPages: the Page menu rotates, duplicates and deletes pages, and Insert adds a blank page.\n\nSaving: Save a copy writes a new file and never touches the original. Save to the original only happens if you confirm. The PDF's own permissions are always respected."
@@ -1000,3 +1003,9 @@ msgstr "Apagar padrões aprendidos"
 #. campo: memoria_padroes_apagada
 msgid "Learned patterns deleted."
 msgstr "Padrões aprendidos apagados."
+
+msgid "Nothing to paste."
+msgstr "Nada pra colar."
+
+msgid "That page does not exist in this PDF."
+msgstr "Essa página não existe neste PDF."

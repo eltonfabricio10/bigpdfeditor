@@ -86,6 +86,7 @@ pub fn construir(
         cache: HashMap::new(),
         cache_ordem: VecDeque::new(),
         superficies_imagem: HashMap::new(),
+        superficies_imagem_ordem: VecDeque::new(),
         retrato_pendente: false,
         arrasto: None,
         alterado: false,
@@ -220,6 +221,7 @@ pub fn construir(
     // Focável pra digitar número na caixinha selecionada e
     // atalhos depois de clicar na folha.
     area.set_focusable(true);
+    area.set_accessible_role(gtk4::AccessibleRole::Document);
     let entrada = gtk4::Entry::new();
     entrada.set_enable_undo(false);
     entrada.add_css_class("campo-folha");
@@ -314,6 +316,8 @@ pub fn construir(
     sobreposicao.add_overlay(&vazio);
 
     let status = gtk4::Label::new(Some(textos.abra_pdf_comecar));
+    status.set_accessible_role(gtk4::AccessibleRole::Status);
+    status.update_property(&[gtk4::accessible::Property::Label(textos.abra_pdf_comecar)]);
     status.set_halign(gtk4::Align::Start);
     status.set_wrap(true);
     status.set_xalign(0.0);
@@ -524,6 +528,7 @@ pub(in super::super) fn retraduzir(app: &Compartilhado, widgets: &Tela) {
     gtk4::Widget::set_default_direction(direcao);
     for raiz in [
         widgets.cabecalho.clone().upcast::<gtk4::Widget>(),
+        widgets.barra_classica.clone().upcast::<gtk4::Widget>(),
         widgets.ferramentas.clone().upcast::<gtk4::Widget>(),
         widgets.status.clone().upcast::<gtk4::Widget>(),
     ] {
@@ -552,6 +557,9 @@ pub(in super::super) fn retraduzir(app: &Compartilhado, widgets: &Tela) {
         .zoom_mais
         .set_tooltip_text(Some(textos.aumentar_zoom));
     widgets.rotulo_zoom.set_tooltip_text(Some(textos.zoom));
+    widgets
+        .entrada_pagina
+        .set_tooltip_text(Some(textos.ir_para_pagina));
     widgets.menu.set_tooltip_text(Some(textos.menu));
     widgets.menu_estado.set(None);
     widgets
@@ -575,6 +583,40 @@ pub(in super::super) fn retraduzir(app: &Compartilhado, widgets: &Tela) {
     widgets.vazio.set_title(textos.tela_vazia_titulo);
     widgets.vazio.set_description(Some(textos.tela_vazia_texto));
     widgets.botao_vazio.set_label(textos.abrir_pdf);
+    // Nome acessível acompanha o idioma (tooltip sozinho
+    // não nomeia botão de ícone pro leitor de tela).
+    for (botao, nome) in [
+        (&widgets.abrir, textos.abrir_pdf_dica),
+        (&widgets.salvar, textos.salvar_copia_dica),
+        (&widgets.desfazer, textos.desfazer_dica),
+        (&widgets.refazer, textos.refazer_dica),
+        (&widgets.anterior, textos.pagina_anterior),
+        (&widgets.proxima, textos.proxima_pagina),
+        (&widgets.zoom_menos, textos.diminuir_zoom),
+        (&widgets.zoom_mais, textos.aumentar_zoom),
+        (&widgets.botao_data, textos.data_de_hoje),
+        (&widgets.botao_assinatura, textos.assinatura),
+    ] {
+        botao.update_property(&[gtk4::accessible::Property::Label(nome)]);
+    }
+    widgets
+        .menu
+        .update_property(&[gtk4::accessible::Property::Label(textos.menu)]);
+    widgets
+        .rotulo_zoom
+        .update_property(&[gtk4::accessible::Property::Label(textos.zoom)]);
+    widgets
+        .entrada_pagina
+        .update_property(&[gtk4::accessible::Property::Label(textos.ir_para_pagina)]);
+    widgets
+        .botao_lateral
+        .update_property(&[gtk4::accessible::Property::Label(
+            if app.borrow().config.painel_oculto {
+                textos.mostrar_lateral
+            } else {
+                textos.ocultar_lateral
+            },
+        )]);
     widgets.barra.retraduzir(textos);
 }
 
@@ -605,8 +647,11 @@ pub(in super::super) fn aplicar_locale(idioma: Idioma) {
         Idioma::Ar => "ar_EG.UTF-8",
         Idioma::He => "he_IL.UTF-8",
     };
-    // FIXME: Audit that the environment access only happens in single-threaded code.
-    unsafe { std::env::set_var("LANGUAGE", idioma.codigo().replace('-', "_")) };
+    // Sem set_var("LANGUAGE"): mexer no ambiente com thread de
+    // detecção/render rodando é corrida com getenv alheio. O
+    // setlocale abaixo basta pro GTK quando o locale está
+    // instalado; sem ele, as caixas do GTK ficam no idioma do
+    // sistema (melhor esforço, como já era sem locale).
     if let Ok(c) = std::ffi::CString::new(locale) {
         unsafe {
             // LC_ALL = 6 no glibc.

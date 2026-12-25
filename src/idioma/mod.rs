@@ -8,11 +8,10 @@
 //! Instalado, procura em `~/.local/share/locale` e
 //! `/usr/share/locale` (ver README).
 //!
-//! Runtime sem crate nova: FFI pequeno pra libintl do sistema
-//! (`bindtextdomain`/`gettext` da glibc) e, quando o locale do
-//! idioma escolhido não está gerado na máquina (a glibc aí
-//! ignora o catálogo), leitura direta do `.mo` — mesmo arquivo
-//! gettext, sem depender de locale instalado. Trocar o idioma nas
+//! Runtime sem crate nova: leitura direta do `.mo` (mesmo
+//! arquivo gettext), sem libintl, sem depender de locale
+//! instalado e sem mexer em variável de ambiente — trocar de
+//! idioma com outras threads rodando fica seguro. Trocar o idioma nas
 //! Configurações vale na hora: os textos do idioma escolhido
 //! são lidos uma vez e guardados; a janela remonta os rótulos.
 
@@ -59,7 +58,7 @@ impl Idioma {
     /// Textos deste idioma, lidos do gettext na primeira vez.
     pub fn textos(self) -> &'static Textos {
         static CACHE: [OnceLock<Textos>; 12] = [const { OnceLock::new() }; 12];
-        // O gettext do processo tem um idioma por vez: a leitura
+        // O catálogo atual tem um idioma por vez: a leitura
         // de um idioma inteiro acontece com a trava na mão.
         static TRAVA: Mutex<()> = Mutex::new(());
         let indice = TODOS.iter().position(|i| *i == self).unwrap_or(0);
@@ -78,6 +77,7 @@ impl Idioma {
             diminuir_zoom: t("Zoom out"),
             aumentar_zoom: t("Zoom in"),
             restaurar_zoom: t("Restore zoom"),
+            ajustar_largura: t("Fit to width"),
             zoom: t("Zoom"),
             data_de_hoje: t("Today's date"),
             assinatura: t("Signature"),
@@ -297,7 +297,9 @@ impl Idioma {
             atalhos: t("Keyboard shortcuts"),
             como_usar: t("How to use"),
             fechar: t("Close"),
-            ajuda_atalhos_texto: t("Ctrl+O — Open a PDF\nCtrl+S — Save a copy (the original is not touched)\nCtrl+Shift+S — Save to the original (asks for confirmation first)\nCtrl+Z — Undo\nCtrl+Shift+Z or Ctrl+Y — Redo\nCtrl+C — Copy the selected text or area\nDelete — Delete the selected item, or clear the filling of a field or checkbox\nTab / Shift+Tab — Next / previous field while filling in\nEnter in a field — Next field\nCtrl++ / Ctrl+- — Zoom in / out\nCtrl+0 — Restore zoom to 100%\nCtrl+mouse wheel — Zoom at the cursor\nPage Up / Page Down — Previous / next page\nF9 — Show or hide the side panel\nSpace+drag — Move the sheet\nEsc — Cancel inserting or cropping, or clear the selection\nCtrl+Q — Quit"),
+            ajuda_atalhos_texto: t("Ctrl+O — Open a PDF\nCtrl+S — Save a copy (the original is not touched)\nCtrl+Shift+S — Save to the original (asks for confirmation first)\nCtrl+Z — Undo\nCtrl+Shift+Z or Ctrl+Y — Redo\nCtrl+C — Copy the selected text or area\nCtrl+V — Paste text or an image\nDelete — Delete the selected item, or clear the filling of a field or checkbox\nTab / Shift+Tab — Next / previous field while filling in\nEnter in a field — Next field\nCtrl++ / Ctrl+- — Zoom in / out\nCtrl+0 — Restore zoom to 100%\nCtrl+2 — Fit to width\nCtrl+mouse wheel — Zoom at the cursor\nPage Up / Page Down — Previous / next page\nF9 — Show or hide the side panel\nF1 — How to use\nSpace+drag — Move the sheet\nEsc — Cancel inserting or cropping, or clear the selection\nCtrl+Q — Quit"),
+            nada_para_colar: t("Nothing to paste."),
+            pagina_invalida: t("That page does not exist in this PDF."),
             ajuda_como_usar_texto: t("Open a PDF with the button, Ctrl+O, or by dragging the file into the window.\n\nFilling in: click a line or box to select it, click twice to type. Tab moves to the next field. A checkbox is marked with one click. With a field selected, Today's date fills it and Signature places your saved signature. Saved data is suggested, never filled in hidden.\n\nEditing text: click twice on a paragraph to rewrite it; the rest moves down or up to make room. One click selects it: drag to move it, drag the side handles to change its width. Font, size and color are in the side panel.\n\nInserting: choose Insert text box, image or shape, then click where it goes. Drag to move, drag the handles to resize. Right-click shows the actions for what is under the pointer. Dragging on a blank area selects several items at once.\n\nPages: the Page menu rotates, duplicates and deletes pages, and Insert adds a blank page.\n\nSaving: Save a copy writes a new file and never touches the original. Save to the original only happens if you confirm. The PDF's own permissions are always respected."),
             mostrar_barra_classica: t("Show classic menu bar"),
             sair: t("Quit"),

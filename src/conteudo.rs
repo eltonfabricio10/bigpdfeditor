@@ -63,6 +63,10 @@ pub struct Grupo {
     /// o nome gerado (`BPEINLINE{n}`) e quem salva materializa o
     /// XObject com os mesmos bytes/filtro. `None` no resto.
     pub inline: Option<ImagemInline>,
+    /// Texto invisível (`Tr 3`, ou `Tr 7` só recorte): camada
+    /// OCR/oculta. Não é texto editável da folha e, ao editar
+    /// por cima, não pode sobrar extraível sob a cobertura.
+    pub invisivel: bool,
 }
 
 impl Grupo {
@@ -524,6 +528,21 @@ fn grupos_de_texto(
             _ => {}
         }
     }
+    // Estado de texto posto ANTES do BT (ex.: `3 Tr` da camada
+    // OCR fora do objeto de texto) vale pra todos os grupos:
+    // ele mora no prefixo do primeiro grupo, e sem copiar pro
+    // estado, omitir o primeiro grupo na reconstrução fazia
+    // o resto do texto invisível aparecer na cópia.
+    let mut modo_renderizacao = 0i64;
+    for op in &prefixo {
+        if ["Tr", "Tz", "Tc", "Tw", "Ts"].contains(&op.operator.as_str()) {
+            estado.retain(|o| o.operator != op.operator);
+            estado.push(op.clone());
+            if op.operator == "Tr" {
+                modo_renderizacao = operando(op, 0) as i64;
+            }
+        }
+    }
     let passo_fora = passo_usuario(ctm);
     let passo_dentro = passo_usuario(&ctm_prefixo);
     let mut matriz_texto = IDENTIDADE;
@@ -580,8 +599,13 @@ fn grupos_de_texto(
                 estado.retain(|o| o.operator != "Tc");
                 estado.push(op.clone());
             }
+            "Tr" => {
+                modo_renderizacao = operando(op, 0) as i64;
+                estado.retain(|o| o.operator != "Tr");
+                estado.push(op.clone());
+            }
             _ if CORES.contains(&op.operator.as_str())
-                || ["Tw", "Tr", "Ts"].contains(&op.operator.as_str()) =>
+                || ["Tw", "Ts"].contains(&op.operator.as_str()) =>
             {
                 estado.retain(|o| o.operator != op.operator);
                 estado.push(op.clone());
@@ -636,6 +660,7 @@ fn grupos_de_texto(
                     ctm: *ctm,
                     ordem: ordem_base + grupos.len(),
                     inline: None,
+                    invisivel: matches!(modo_renderizacao, 3 | 7),
                 });
                 // Avança a matriz de texto pela largura mostrada.
                 let avanco = [1.0, 0.0, 0.0, 1.0, largura, 0.0];

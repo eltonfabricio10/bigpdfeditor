@@ -66,8 +66,8 @@ impl MemoriaPadroes {
     }
 
     pub fn carregar_de(caminho: &std::path::Path) -> MemoriaPadroes {
-        let bytes = std::fs::read(caminho).unwrap_or_default();
-        let texto = String::from_utf8_lossy(&bytes[..bytes.len().min(16 * 1024)]);
+        let bytes = crate::arquivo::ler_limitado(caminho, 16 * 1024);
+        let texto = String::from_utf8_lossy(&bytes);
         Self::de_texto(&texto)
     }
 
@@ -126,14 +126,7 @@ impl MemoriaPadroes {
         if let Some(pasta) = caminho.parent() {
             std::fs::create_dir_all(pasta)?;
         }
-        let temporario = caminho.with_extension("tmp");
-        std::fs::write(&temporario, self.para_texto())?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let _ = std::fs::set_permissions(&temporario, std::fs::Permissions::from_mode(0o600));
-        }
-        std::fs::rename(&temporario, caminho)
+        crate::arquivo::gravar_atomico(caminho, self.para_texto().as_bytes(), 0o600)
     }
 
     /// Apaga a memória aprendida. Arquivo ausente não é erro.

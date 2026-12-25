@@ -1,0 +1,316 @@
+//! Parte de `desenho_pagina.rs` quebrada por responsabilidade (módulo pequeno).
+
+#![allow(unused_imports)]
+use super::*;
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn desenhar_coberturas(
+    a: &mut App,
+    contexto: &cairo::Context,
+    pagina: usize,
+    largura: f64,
+    altura: f64,
+    zoom: f64,
+    desloc_em: &dyn Fn(f64) -> f64,
+    deslocamentos: &HashMap<usize, f64>,
+    delta_proprio: &HashMap<usize, f64>,
+    limite: f64,
+    cores_bloco: &HashMap<usize, (f64, f64, f64)>,
+    cores_imagem: &HashMap<usize, (f64, f64, f64)>,
+    fundo: (f64, f64, f64),
+) -> Vec<(usize, Imagem)> {
+    // Daqui pra baixo, coordenadas em pontos do PDF, recortadas
+    // na folha: edição que estourou não pinta no fundo cinza.
+    contexto.save().ok();
+    contexto.translate(MARGEM_FOLHA, MARGEM_FOLHA);
+    contexto.scale(zoom, zoom);
+    contexto.rectangle(0.0, 0.0, largura, altura);
+    contexto.clip();
+
+    // TODAS as coberturas primeiro, textos depois: cobrir e
+    // desenhar na mesma passada fazia a máscara branca de um
+    // bloco/campo/imagem apagar o começo das linhas do bloco
+    // movido que caiu em cima dela. Bloco não editado
+    // empurrado já desceu no fundo em faixas — cobrir e
+    // redesenhar duplicaria o texto dele.
+    {
+        for (i, bloco) in a.estado.blocos.iter().enumerate() {
+            // Cobertura é na página de origem, mesmo com o
+            // bloco arrastado pra outra.
+            if bloco.pagina_original != pagina {
+                continue;
+            }
+            let desloc = deslocamentos.get(&i).copied().unwrap_or(0.0);
+            let selecionado =
+                a.selecao == Selecao::Bloco(i) && a.editando_bloco && bloco.pagina == pagina;
+            if bloco.eh_inserido() {
+                // Caixa de texto nova: nada embaixo pra cobrir.
+                continue;
+            }
+            if !bloco.foi_editado() && !selecionado {
+                continue;
+            }
+            // Apagado e fora de edição: cobertura zero de
+            // verdade. Sem isto sobrava a faixinha do respiro
+            // (+4) pintada onde a área era, por cima do
+            // vizinho que subiu pro lugar. Editando ele, a
+            // cobertura inteira continua (vizinho não vaza
+            // pra dentro do editor).
+            if bloco.apagado() && !selecionado {
+                continue;
+            }
+            // Cobre o texto original onde ele está no fundo: na
+            // posição deslocada pelos editados acima. Ao
+            // encolher, cobre só até onde o bloco novo alcança —
+            // abaixo disso o conteúdo que subiu já está no fundo
+            // e não pode ser apagado pela cobertura. Mas
+            // enquanto ESTE bloco está em edição, a cobertura é
+            // a área original inteira (união com a caixa do
+            // editor): apagar tudo puxa o vizinho de baixo pra
+            // dentro da caixa transparente do editor e ele
+            // vazava por baixo do texto apagado (foto do
+            // Elton). Fechou o editor, a cobertura volta ao
+            // encolhido e o vizinho aparece subido, igual à
+            // cópia.
+            let delta = delta_proprio.get(&i).copied().unwrap_or(0.0);
+            let (x_cobrir, largura_cobrir, altura_cobrir) = if selecionado {
+                let altura_editor = altura_editor_bloco(a, i, bloco);
+                let x = bloco.area.x.min(bloco.area.x + bloco.deslocamento.0);
+                let direita = bloco
+                    .area
+                    .direita()
+                    .max(bloco.area.x + bloco.deslocamento.0 + reflow::largura_bloco(bloco));
+                (
+                    x,
+                    direita - x,
+                    bloco.area.altura.max(bloco.deslocamento.1 + altura_editor),
+                )
+            } else {
+                (
+                    bloco.area.x,
+                    bloco.area.largura,
+                    (bloco.area.altura + delta.min(0.0)).max(0.0),
+                )
+            };
+            let cor_cobertura = cores_bloco.get(&i).copied().unwrap_or(fundo);
+            contexto.set_source_rgb(cor_cobertura.0, cor_cobertura.1, cor_cobertura.2);
+            // Bordas encaixadas no pixel da tela: borda
+            // fracionária de máscara branca vira fio de cabelo.
+            let encaixe = |v: f64| (v * zoom).round() / zoom;
+            contexto.rectangle(
+                encaixe(x_cobrir - 2.0),
+                encaixe(bloco.area.y + desloc - 2.0),
+                encaixe(largura_cobrir + 4.0),
+                encaixe(altura_cobrir + 4.0),
+            );
+            let _ = contexto.fill();
+        }
+    }
+    {
+        // Cobertura de campo com valor mudado (original some).
+        for campo in a
+            .estado
+            .campos
+            .iter()
+            .filter(|c| c.pagina_original == pagina)
+        {
+            if campo.texto == campo.texto_original {
+                continue;
+            }
+            let desloc = desloc_em(campo.area.y);
+            if desloc > 0.5 && campo.area.deslocado(0.0, desloc).baixo() > limite + 0.5 {
+                continue;
+            }
+            let area = campo.area.deslocado(0.0, desloc);
+            contexto.set_source_rgb(fundo.0, fundo.1, fundo.2);
+            contexto.rectangle(area.x, area.y, area.largura, area.altura);
+            let _ = contexto.fill();
+        }
+    }
+    // Imagens colocadas/movidas.
+    let imagens_pagina: Vec<(usize, Imagem)> = a
+        .estado
+        .imagens
+        .iter()
+        .enumerate()
+        .filter(|(_, img)| img.pagina == pagina)
+        .map(|(i, img)| (i, img.clone()))
+        .collect();
+    // Coberturas primeiro, imagens depois: cobrir na mesma
+    // passada apagava a imagem da frente já desenhada (ou a
+    // original intacta no fundo) ao mexer na de trás — ela
+    // simplesmente sumia. A cobertura também fura onde há
+    // imagem original intacta por cima: ali quem aparece é
+    // ela, no fundo, sem ser apagada.
+    let originais_intactas: Vec<Retangulo> = a
+        .imagens_originais
+        .iter()
+        .filter(|o| o.pagina == pagina && !imagem_original_mexida(a, o))
+        .map(|o| o.area.deslocado(0.0, desloc_em(o.area.y)))
+        .collect();
+    // Cobertura na página de origem, mesmo com a imagem
+    // arrastada pra outra (senão o original reaparecia lá).
+    let imagens_cobrir: Vec<(usize, Imagem)> = a
+        .estado
+        .imagens
+        .iter()
+        .enumerate()
+        .filter(|(_, img)| {
+            img.cobrir_pagina
+                .map(|p| p == pagina)
+                .unwrap_or(img.pagina == pagina)
+        })
+        .map(|(i, img)| (i, img.clone()))
+        .collect();
+    for (i, imagem) in &imagens_cobrir {
+        // Só cobre o original se tem pixel pra desenhar por
+        // cima (ou apagou): cobertura sem desenho = imagem
+        // branca na tela.
+        if let Some(original) = imagem.cobrir_original
+            && (!imagem.rgba.is_empty() || imagem.apagada)
+        {
+            // Cobre onde a imagem original está no fundo: já
+            // deslocada junto com o resto pela prévia. Se ela
+            // atravessa um corte, o fundo mostra um pedaço no
+            // lugar velho e outro no novo — cobre a união dos
+            // dois, senão sobra fantasma da imagem movida.
+            let desloc_topo = desloc_em(original.y);
+            let desloc_pe = desloc_em(original.baixo());
+            let cobertura = if (desloc_pe - desloc_topo).abs() > 0.5 {
+                let topo = original.y + desloc_topo.min(desloc_pe);
+                let pe = original.baixo() + desloc_topo.max(desloc_pe);
+                Retangulo::new(original.x, topo, original.largura, pe - topo)
+            } else {
+                original.deslocado(0.0, desloc_topo)
+            };
+            // 1,5pt a mais de cada lado: sem isso sobrava a
+            // linha suja da borda/antialias onde a imagem estava.
+            let cobertura = Retangulo::new(
+                cobertura.x - 1.5,
+                cobertura.y - 1.5,
+                cobertura.largura + 3.0,
+                cobertura.altura + 3.0,
+            );
+            let cor_cobertura = cores_imagem.get(i).copied().unwrap_or(fundo);
+            contexto.set_source_rgb(cor_cobertura.0, cor_cobertura.1, cor_cobertura.2);
+            let mut pedacos = vec![cobertura];
+            for intacta in &originais_intactas {
+                pedacos = pedacos
+                    .iter()
+                    .flat_map(|pedaco| subtrair_retangulo(*pedaco, *intacta))
+                    .collect();
+            }
+            for pedaco in pedacos {
+                contexto.rectangle(pedaco.x, pedaco.y, pedaco.largura, pedaco.altura);
+                let _ = contexto.fill();
+            }
+        }
+    }
+    {
+        // Textos dos blocos editados, por cima de toda cobertura.
+        for (i, bloco) in a.estado.blocos.iter().enumerate() {
+            if bloco.pagina != pagina || !bloco.foi_editado() {
+                continue;
+            }
+            if a.selecao == Selecao::Bloco(i) && a.editando_bloco {
+                continue;
+            }
+            let desloc = deslocamentos.get(&i).copied().unwrap_or(0.0);
+            let fonte_tela = bloco.formato.nome_fonte.clone().or_else(|| {
+                bloco
+                    .fonte_original
+                    .as_ref()
+                    .and_then(|nome| a.fontes_tela.get(nome))
+                    .map(|f| f.familia_principal(bloco.formato.familia))
+            });
+            desenhar_texto_bloco(contexto, bloco, desloc, limite, fonte_tela.as_deref());
+        }
+    }
+    {
+        // Moldura dos blocos: contorno laranja tracejado, sem
+        // fundo — bem diferente do fundo azul do preencher,
+        // pra olhar e saber o que é o quê.
+        for (i, bloco) in a.estado.blocos.iter().enumerate() {
+            // Apagado: nem moldura de hover/seleção — a área
+            // sumiu junto com o texto.
+            if bloco.pagina != pagina || bloco.apagado() {
+                continue;
+            }
+            let selecionado = a.selecao == Selecao::Bloco(i);
+            if selecionado && a.editando_bloco {
+                // Uma caixa só: a borda do editor GTK já marca o
+                // bloco; desenhar outra moldura aqui duplicava.
+                continue;
+            }
+            if !selecionado && a.hover != Some((2, i)) {
+                // Folha limpa fora do hover.
+                continue;
+            }
+            contexto.set_source_rgba(0.85, 0.45, 0.1, 0.95);
+            contexto.set_line_width(1.4);
+            contexto.set_dash(&[4.0, 3.0], 0.0);
+            let desloc = deslocamentos.get(&i).copied().unwrap_or(0.0);
+            let mut altura_bloco = if bloco.foi_editado() {
+                reflow::altura(&bloco.texto, reflow::largura_bloco(bloco), &bloco.formato)
+            } else {
+                bloco.area.altura
+            };
+            // Bloco editado que estourou a margem de baixo
+            // continua na página nova da cópia: a moldura para
+            // na margem em vez de atravessar o rodapé.
+            if bloco.foi_editado() {
+                altura_bloco = altura_bloco.min((limite - (bloco.area.y + desloc)).max(0.0));
+            }
+            contexto.rectangle(
+                bloco.area.x + bloco.deslocamento.0 - 2.0,
+                bloco.area.y + bloco.deslocamento.1 + desloc - 2.0,
+                reflow::largura_bloco(bloco) + 4.0,
+                altura_bloco + 4.0,
+            );
+            let _ = contexto.stroke();
+            contexto.set_dash(&[], 0.0);
+            if selecionado {
+                // Alças de largura (esquerda/direita, no meio):
+                // arrastar estica/diminui e o texto requebra.
+                let meio_y = bloco.area.y + bloco.deslocamento.1 + desloc + altura_bloco / 2.0;
+                let raio = 5.0 / zoom.max(0.1);
+                for cx in [
+                    bloco.area.x + bloco.deslocamento.0 - 2.0,
+                    bloco.area.x + bloco.deslocamento.0 + reflow::largura_bloco(bloco) + 2.0,
+                ] {
+                    contexto.set_source_rgb(1.0, 1.0, 1.0);
+                    contexto.arc(cx, meio_y, raio, 0.0, std::f64::consts::TAU);
+                    let _ = contexto.fill();
+                    contexto.set_source_rgba(0.85, 0.45, 0.1, 0.95);
+                    contexto.set_line_width(1.6 / zoom.max(0.1));
+                    contexto.arc(cx, meio_y, raio, 0.0, std::f64::consts::TAU);
+                    let _ = contexto.stroke();
+                }
+            }
+        }
+        // Imagens originais selecionáveis, onde elas estão na
+        // prévia (deslocadas junto com o resto, igual à cópia).
+        for (i, original) in a.imagens_originais.iter().enumerate() {
+            if original.pagina != pagina || imagem_original_mexida(a, original) {
+                continue;
+            }
+            let desloc = desloc_em(original.area.y);
+            let area = original.area.deslocado(0.0, desloc);
+            let selecionada = a.selecao == Selecao::ImagemOriginal(i);
+            // Empurrada pra página nova na cópia: sem moldura
+            // fantasma no rodapé (selecionada continua visível
+            // pra não perder o objeto de vista).
+            if !selecionada && desloc > 0.5 && area.baixo() > limite + 0.5 {
+                continue;
+            }
+            contexto.set_source_rgba(0.25, 0.45, 0.9, if selecionada { 0.95 } else { 0.3 });
+            contexto.set_line_width(if selecionada { 1.6 } else { 0.8 });
+            contexto.rectangle(area.x, area.y, area.largura, area.altura);
+            let _ = contexto.stroke();
+            if selecionada {
+                desenhar_alcas(contexto, area, a.zoom);
+            }
+        }
+    }
+    imagens_pagina
+}

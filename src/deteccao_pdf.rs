@@ -428,11 +428,36 @@ fn acroform(
         if subtipo != "Widget" {
             continue;
         }
+        // Widget oculto/invisível/sem exibição (/F bits 1, 2 e
+        // 32) não vira campo visível na tela: era campo
+        // escondido do documento, não linha pra preencher.
+        let flags_anotacao = dict
+            .get(b"F")
+            .ok()
+            .map(|f| conteudo::numero(conteudo::resolver(doc, f)) as i64)
+            .unwrap_or(0);
+        if flags_anotacao & (1 | 2 | 32) != 0 {
+            continue;
+        }
         // /FT, /T, /V e /Ff podem vir do pai.
         let (tipo_campo, nome, valor, flags) = campo_e_nome(doc, &dict);
         // Somente-leitura não vira campo editável; botão de ação
         // (pushbutton) não é caixinha.
         if flags & 1 != 0 || flags & (1 << 16) != 0 {
+            continue;
+        }
+        // Senha (Tx, /Ff bit 14): o valor não entra no estado
+        // (não vaza pra tela/memória de padrões) e digitar
+        // por cima desenharia a senha em claro na cópia.
+        if tipo_campo.as_deref() == Some("Tx") && flags & (1 << 13) != 0 {
+            continue;
+        }
+        // Radio (Btn, /Ff bit 16): os widgets são opções
+        // exclusivas de um campo só; virar caixinhas
+        // independentes marcava várias e o valor antigo
+        // ficava no formulário. Sem suporte seguro, não
+        // detecta — o widget original fica como está.
+        if tipo_campo.as_deref() == Some("Btn") && flags & (1 << 15) != 0 {
             continue;
         }
         let Some(area) = retangulo_anotacao(doc, &dict, altura) else {
@@ -473,7 +498,9 @@ fn campo_e_nome(
 ) -> (Option<String>, Option<String>, Option<String>, i64) {
     let mut tipo = None;
     let mut valor = None;
-    let mut flags = 0i64;
+    // /Ff é herdável: vale o primeiro presente na cadeia,
+    // mesmo que seja 0 (presente manda; ausente herda).
+    let mut flags: Option<i64> = None;
     let mut nomes: Vec<String> = Vec::new();
     let mut atual = dict.clone();
     for _ in 0..8 {
@@ -494,10 +521,10 @@ fn campo_e_nome(
                     .ok()
             });
         }
-        if flags == 0
+        if flags.is_none()
             && let Ok(f) = atual.get(b"Ff")
         {
-            flags = conteudo::numero(conteudo::resolver(doc, f)) as i64;
+            flags = Some(conteudo::numero(conteudo::resolver(doc, f)) as i64);
         }
         if let Ok(t) = atual.get(b"T")
             && let Some(nome) = texto_pdf(conteudo::resolver(doc, t))
@@ -515,7 +542,7 @@ fn campo_e_nome(
     } else {
         Some(nomes.join("."))
     };
-    (tipo, nome, valor, flags)
+    (tipo, nome, valor, flags.unwrap_or(0))
 }
 
 fn retangulo_anotacao(doc: &Document, dict: &Dictionary, altura: f64) -> Option<Retangulo> {

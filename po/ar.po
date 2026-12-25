@@ -58,6 +58,9 @@ msgstr "تكبير"
 msgid "Restore zoom"
 msgstr "إعادة تعيين التكبير"
 
+msgid "Fit to width"
+msgstr "ملاءمة العرض"
+
 #. campo: zoom
 msgid "Zoom"
 msgstr "التكبير"
@@ -982,8 +985,8 @@ msgid "Close"
 msgstr "إغلاق"
 
 #. campo: ajuda_atalhos_texto
-msgid "Ctrl+O — Open a PDF\nCtrl+S — Save a copy (the original is not touched)\nCtrl+Shift+S — Save to the original (asks for confirmation first)\nCtrl+Z — Undo\nCtrl+Shift+Z or Ctrl+Y — Redo\nCtrl+C — Copy the selected text or area\nDelete — Delete the selected item, or clear the filling of a field or checkbox\nTab / Shift+Tab — Next / previous field while filling in\nEnter in a field — Next field\nCtrl++ / Ctrl+- — Zoom in / out\nCtrl+0 — Restore zoom to 100%\nCtrl+mouse wheel — Zoom at the cursor\nPage Up / Page Down — Previous / next page\nF9 — Show or hide the side panel\nSpace+drag — Move the sheet\nEsc — Cancel inserting or cropping, or clear the selection\nCtrl+Q — Quit"
-msgstr "Ctrl+O — فتح PDF\nCtrl+S — حفظ نسخة (لا يُمس الأصل)\nCtrl+Shift+S — الحفظ في الأصل (يطلب التأكيد أولًا)\nCtrl+Z — تراجع\nCtrl+Shift+Z أو Ctrl+Y — إعادة\nCtrl+C — نسخ النص أو المنطقة المحددة\nDelete — حذف العنصر المحدد، أو مسح تعبئة حقل أو مربع اختيار\nTab / Shift+Tab — الحقل التالي / السابق أثناء التعبئة\nEnter في حقل — الحقل التالي\nCtrl++ / Ctrl+- — تكبير / تصغير\nCtrl+0 — إعادة التكبير إلى 100%\nCtrl+عجلة الفأرة — التكبير عند المؤشر\nPage Up / Page Down — الصفحة السابقة / التالية\nF9 — إظهار أو إخفاء اللوحة الجانبية\nSpace+سحب — تحريك الورقة\nEsc — إلغاء الإدراج أو القص، أو مسح التحديد\nCtrl+Q — خروج"
+msgid "Ctrl+O — Open a PDF\nCtrl+S — Save a copy (the original is not touched)\nCtrl+Shift+S — Save to the original (asks for confirmation first)\nCtrl+Z — Undo\nCtrl+Shift+Z or Ctrl+Y — Redo\nCtrl+C — Copy the selected text or area\nCtrl+V — Paste text or an image\nDelete — Delete the selected item, or clear the filling of a field or checkbox\nTab / Shift+Tab — Next / previous field while filling in\nEnter in a field — Next field\nCtrl++ / Ctrl+- — Zoom in / out\nCtrl+0 — Restore zoom to 100%\nCtrl+2 — Fit to width\nCtrl+mouse wheel — Zoom at the cursor\nPage Up / Page Down — Previous / next page\nF9 — Show or hide the side panel\nF1 — How to use\nSpace+drag — Move the sheet\nEsc — Cancel inserting or cropping, or clear the selection\nCtrl+Q — Quit"
+msgstr "Ctrl+O — فتح PDF\nCtrl+S — حفظ نسخة (لا يُمس الأصل)\nCtrl+Shift+S — الحفظ في الأصل (يطلب التأكيد أولًا)\nCtrl+Z — تراجع\nCtrl+Shift+Z أو Ctrl+Y — إعادة\nCtrl+C — نسخ النص أو المنطقة المحددة\nCtrl+V — لصق نص أو صورة\nDelete — حذف العنصر المحدد، أو مسح تعبئة حقل أو مربع اختيار\nTab / Shift+Tab — الحقل التالي / السابق أثناء التعبئة\nEnter في حقل — الحقل التالي\nCtrl++ / Ctrl+- — تكبير / تصغير\nCtrl+0 — إعادة التكبير إلى 100%\nCtrl+2 — ملاءمة العرض\nCtrl+عجلة الفأرة — التكبير عند المؤشر\nPage Up / Page Down — الصفحة السابقة / التالية\nF9 — إظهار أو إخفاء اللوحة الجانبية\nF1 — كيفية الاستخدام\nSpace+سحب — تحريك الورقة\nEsc — إلغاء الإدراج أو القص، أو مسح التحديد\nCtrl+Q — خروج"
 
 #. campo: ajuda_como_usar_texto
 msgid "Open a PDF with the button, Ctrl+O, or by dragging the file into the window.\n\nFilling in: click a line or box to select it, click twice to type. Tab moves to the next field. A checkbox is marked with one click. With a field selected, Today's date fills it and Signature places your saved signature. Saved data is suggested, never filled in hidden.\n\nEditing text: click twice on a paragraph to rewrite it; the rest moves down or up to make room. One click selects it: drag to move it, drag the side handles to change its width. Font, size and color are in the side panel.\n\nInserting: choose Insert text box, image or shape, then click where it goes. Drag to move, drag the handles to resize. Right-click shows the actions for what is under the pointer. Dragging on a blank area selects several items at once.\n\nPages: the Page menu rotates, duplicates and deletes pages, and Insert adds a blank page.\n\nSaving: Save a copy writes a new file and never touches the original. Save to the original only happens if you confirm. The PDF's own permissions are always respected."
@@ -1000,3 +1003,9 @@ msgstr "حذف الأنماط المتعلمة"
 #. campo: memoria_padroes_apagada
 msgid "Learned patterns deleted."
 msgstr "تم حذف الأنماط المتعلمة."
+
+msgid "Nothing to paste."
+msgstr "لا شيء للصقه."
+
+msgid "That page does not exist in this PDF."
+msgstr "هذه الصفحة غير موجودة في ملف PDF هذا."

@@ -1,0 +1,551 @@
+//! Parte de `pdf_copia.rs` quebrada por responsabilidade (módulo pequeno).
+
+#![allow(unused_imports)]
+use super::*;
+use crate::conteudo::Grupo;
+use crate::idioma::Textos;
+use crate::modelo::{Campo, Imagem};
+use lopdf::Document;
+use std::collections::{BTreeMap, HashSet};
+
+/// Bloco editado pronto pra redesenhar: fonte, linhas e delta.
+pub(super) struct Editado {
+    pub(super) indice: usize,
+    pub(super) fonte: FontePronta,
+    /// Fontes dos trechos com estilo próprio.
+    pub(super) fontes_trechos: Vec<((bool, bool), FontePronta)>,
+    pub(super) linhas: Vec<reflow::LinhaQuebrada>,
+    pub(super) delta: f64,
+}
+
+/// Quanto um ponto desce por causa dos blocos editados acima dele.
+pub(super) fn deslocamento_antes(
+    estado: &Estado,
+    editado_info: &[Editado],
+    y: f64,
+    exceto: Option<usize>,
+) -> f64 {
+    editado_info
+        .iter()
+        .filter(|e| Some(e.indice) != exceto && estado.blocos[e.indice].area.baixo() <= y + 2.0)
+        .map(|e| e.delta)
+        .sum()
+}
+
+/// O que a reconstrução entrega pro overlay e pra finalização.
+pub(super) struct Reconstruido {
+    pub(super) itens_extra: BTreeMap<usize, Vec<(f64, Vec<Operation>)>>,
+    pub(super) tela: Tela,
+    pub(super) ops_base: Vec<Operation>,
+    pub(super) editado_info: Vec<Editado>,
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn reconstruir_pagina(
+    doc: &mut Document,
+    estado: &Estado,
+    indice: usize,
+    fontes: &mut Fontes,
+    nomes_ocupados: &mut HashSet<String>,
+    relatorio: &mut Relatorio,
+    altura_pag: f64,
+    topo_visivel: f64,
+    fundo_visivel: f64,
+    recursos: &Dictionary,
+    nomes_imagens: &mut Vec<(String, ObjectId)>,
+    editados: &[usize],
+    imagens_originais: &[&Imagem],
+    formas_mexidas: &[usize],
+    campos_com_valor_antigo: &[&Campo],
+    reconstruir: bool,
+    grupos: &[Grupo],
+    areas_limpas_form: &[Retangulo],
+) -> Reconstruido {
+    let mut editado_info: Vec<Editado> = Vec::new();
+    for &i in editados {
+        let bloco = &estado.blocos[i];
+        let recurso_original = grupos
+            .iter()
+            .find(|g| g.tipo == Tipo::Texto && grupo_da_area(g, &bloco.area))
+            .and_then(|g| g.recurso.clone());
+        let fonte = fontes.para_bloco(doc, recursos, recurso_original.as_deref(), bloco);
+        let linhas = reflow::quebrar_paragrafo_medido(
+            &bloco.texto,
+            reflow::largura_bloco(bloco),
+            &bloco.formato,
+            &|t| fonte.largura(t, &bloco.formato),
+        );
+        // Delta: altura nova (linhas × espaçamento escolhido)
+        // menos altura original (linhas originais × simples).
+        // Corrigir uma letra sem mudar linhas/espaçamento não
+        // empurra; espaçamento maior empurra mesmo sem linha nova.
+        let delta = if bloco.pagina == indice && bloco.pagina_original != indice {
+            // Chegando de outra página: desenha aqui sem
+            // empurrar o conteúdo desta página.
+            0.0
+        } else {
+            // Mesma conta da prévia (reflow::delta_empurra):
+            // inserido não empurra, vazio puxa a área,
+            // quebra nova empurra uma altura de linha.
+            reflow::delta_empurra(bloco, linhas.len())
+        };
+        let mut fontes_trechos: Vec<((bool, bool), FontePronta)> = Vec::new();
+        for trecho in &bloco.trechos {
+            let chave = (trecho.negrito, trecho.italico);
+            if !fontes_trechos.iter().any(|(c, _)| *c == chave) {
+                let mut formato = bloco.formato.clone();
+                formato.negrito = trecho.negrito;
+                formato.italico = trecho.italico;
+                // Recurso original com o estilo do trecho,
+                // dentro da área do bloco.
+                let recurso_trecho = grupos
+                    .iter()
+                    .filter(|g| g.tipo == Tipo::Texto && grupo_da_area(g, &bloco.area))
+                    .find_map(|g| {
+                        let nome = g.recurso.as_deref()?;
+                        let original = crate::fonte::analisar_original(doc, recursos, nome)?;
+                        (original.negrito == trecho.negrito && original.italico == trecho.italico)
+                            .then(|| nome.to_string())
+                    });
+                let texto_trecho: String = bloco
+                    .texto
+                    .chars()
+                    .skip(trecho.inicio)
+                    .take(trecho.fim.saturating_sub(trecho.inicio))
+                    .collect();
+                let pronta = fontes.para_trecho(
+                    doc,
+                    recursos,
+                    recurso_trecho.as_deref(),
+                    bloco,
+                    &formato,
+                    &texto_trecho,
+                );
+                fontes_trechos.push((chave, pronta));
+            }
+        }
+        editado_info.push(Editado {
+            indice: i,
+            fonte,
+            fontes_trechos,
+            linhas,
+            delta,
+        });
+    }
+
+    // Itens de página extra: (página, y ordenação, ops)
+    let mut itens_extra: BTreeMap<usize, Vec<(f64, Vec<Operation>)>> = BTreeMap::new();
+    let mut tela = Tela::new(altura_pag);
+    let mut ops_base: Vec<Operation> = Vec::new();
+    let mut inseriu_redesenho: Vec<usize> = Vec::new();
+
+    // Redesenha um bloco editado (base + estouro), devolvendo ops
+    // da parte que fica na página base.
+    let redesenhar = |info: &Editado,
+                      fontes: &mut Fontes,
+                      itens_extra: &mut BTreeMap<usize, Vec<(f64, Vec<Operation>)>>|
+     -> Vec<Operation> {
+        let _ = fontes;
+        let bloco = &estado.blocos[info.indice];
+        let desloc = deslocamento_antes(estado, &editado_info, bloco.area.y, Some(info.indice));
+        let altura_linha = bloco.formato.altura_linha();
+        let mut base = Tela::new(altura_pag);
+        for (n, linha) in info.linhas.iter().enumerate() {
+            let y = bloco.area.y + bloco.deslocamento.1 + desloc + n as f64 * altura_linha;
+            let (pagina_extra, y_destino) =
+                destino_item(y, altura_linha, topo_visivel, fundo_visivel, MARGEM_BAIXO);
+            let ultima = n + 1 == info.linhas.len();
+            let recuo = if linha.primeira {
+                bloco
+                    .formato
+                    .recuo_primeira_linha
+                    .clamp(0.0, (bloco.largura_atual() * 0.8).max(0.0))
+            } else {
+                0.0
+            };
+            // Segmentos de estilo: negrito/itálico do meio
+            // continua na cópia, cada um com sua fonte.
+            let segmentos = crate::modelo::segmentos_linha(
+                &linha.texto,
+                linha.inicio,
+                &bloco.trechos,
+                &bloco.formato,
+            );
+            let largura_total: f64 = segmentos
+                .iter()
+                .map(|(texto, formato, _)| info.fonte.largura(texto, formato))
+                .sum();
+            let dx = match bloco.formato.alinhamento {
+                crate::modelo::Alinhamento::Centro => {
+                    ((bloco.largura_atual() - recuo - largura_total) / 2.0).max(0.0)
+                }
+                crate::modelo::Alinhamento::Direita => {
+                    (bloco.largura_atual() - recuo - largura_total).max(0.0)
+                }
+                _ => 0.0,
+            };
+            let mut desloc_x = 0.0;
+            for (texto, formato, _) in &segmentos {
+                let fonte_segmento = info
+                    .fontes_trechos
+                    .iter()
+                    .find(|(chave, _)| *chave == (formato.negrito, formato.italico))
+                    .map(|(_, f)| f)
+                    .unwrap_or(&info.fonte);
+                let mut formato_desenho = formato.clone();
+                formato_desenho.alinhamento = crate::modelo::Alinhamento::Esquerda;
+                let desenho = LinhaDesenho {
+                    x: bloco.area.x + bloco.deslocamento.0 + recuo + dx + desloc_x,
+                    y_topo: y_destino,
+                    largura: bloco.largura_atual() - recuo - dx - desloc_x,
+                    linha: texto,
+                    formato: &formato_desenho,
+                    fonte: fonte_segmento,
+                    ultima,
+                };
+                if pagina_extra == 0 {
+                    base.texto(&desenho);
+                } else {
+                    let mut t = Tela::new(altura_pag);
+                    t.texto(&desenho);
+                    itens_extra
+                        .entry(pagina_extra)
+                        .or_default()
+                        .push((y, t.ops));
+                }
+                desloc_x += fonte_segmento.largura(texto, formato);
+            }
+        }
+        base.ops
+    };
+
+    if reconstruir {
+        // Ações sobre imagens originais, por ocorrência.
+        let mut acoes_imagem: BTreeMap<usize, &crate::modelo::Imagem> = BTreeMap::new();
+        for &imagem in imagens_originais {
+            if let Some(orig) = &imagem.original {
+                acoes_imagem.insert(orig.ocorrencia, imagem);
+            }
+        }
+        let mut imagens_tratadas: Vec<usize> = Vec::new();
+        // Imagem mexida é edição por cima da página: vai pro
+        // fim, depois do conteúdo original (linha não corta).
+        let mut ops_imagens_por_cima: Vec<Operation> = Vec::new();
+        let mut deslocador = Deslocador::novo();
+
+        for grupo in grupos {
+            // Linha do documento que virou elemento mexido/
+            // apagado: o desenho original sai; a forma
+            // redesenha por cima no lugar novo.
+            if grupo.tipo == Tipo::Caminho && formas_mexidas.contains(&grupo.ordem) {
+                let estruturais = ops_estruturais(grupo);
+                deslocador.registrar(&estruturais);
+                ops_base.extend(estruturais);
+                continue;
+            }
+            // Valor antigo de campo alterado: sai do fluxo
+            // (o novo entra na sobreposição), sem fantasma
+            // sob cobertura pra duplicar ao reabrir.
+            if grupo.tipo == Tipo::Texto
+                && campos_com_valor_antigo
+                    .iter()
+                    .any(|campo| grupo_da_area(grupo, &campo.area))
+            {
+                let estruturais = ops_estruturais(grupo);
+                deslocador.registrar(&estruturais);
+                ops_base.extend(estruturais);
+                continue;
+            }
+            // Grupo dentro de um bloco editado: sai (será redesenhado).
+            let dono = editado_info.iter().find(|e| {
+                let bloco = &estado.blocos[e.indice];
+                // Caixa inserida não é dona de texto nenhum:
+                // o que está embaixo dela continua na cópia.
+                // Bloco chegando de outra página também não
+                // é dono do texto daqui.
+                !bloco.eh_inserido()
+                    && bloco.pagina_original == indice
+                    && grupo.tipo == Tipo::Texto
+                    && grupo_da_area(grupo, &bloco.area)
+            });
+            if let Some(info) = dono {
+                if !inseriu_redesenho.contains(&info.indice) {
+                    inseriu_redesenho.push(info.indice);
+                    // Arrastado pra outra página: aqui só
+                    // omite; quem desenha é a página destino.
+                    if estado.blocos[info.indice].pagina == indice {
+                        let ops = redesenhar(info, fontes, &mut itens_extra);
+                        let ctm = conteudo::ctm_final_ops(&ops_base);
+                        ops_base.extend(neutralizar_ctm(ops, ctm));
+                    }
+                }
+                let estruturais = ops_estruturais(grupo);
+                deslocador.registrar(&estruturais);
+                ops_base.extend(estruturais);
+                continue;
+            }
+
+            // Imagem original com ação do usuário.
+            if grupo.tipo == Tipo::Imagem
+                && let Some(imagem) = acoes_imagem.get(&grupo.ordem)
+            {
+                imagens_tratadas.push(grupo.ordem);
+                relatorio.imagens_originais += 1;
+                if imagem.apagada || imagem.pagina != indice {
+                    // Apagada ou arrastada pra outra página:
+                    // some a invocação aqui; quem desenha é
+                    // a página destino (sem cópia).
+                    let estruturais = ops_estruturais(grupo);
+                    deslocador.registrar(&estruturais);
+                    ops_base.extend(estruturais);
+                    continue;
+                }
+                // Ops do grupo vivem no espaço do usuário
+                // dele (flip/escala do Skia); pra mover em
+                // coordenadas da página, neutraliza a CTM
+                // do grupo antes de transformar.
+                let mut ops = neutralizar_ctm(grupo.ops.clone(), grupo.ctm);
+                if imagem.substituir && !imagem.rgba.is_empty() {
+                    // Substituir: troca o recurso, mantém o lugar.
+                    let nome = nome_livre(
+                        nomes_ocupados,
+                        &format!("BPEIMG{indice}_sub{}", grupo.ordem),
+                    );
+                    let Some(id) = adicionar_imagem(doc, imagem) else {
+                        continue;
+                    };
+                    nomes_imagens.push((nome.clone(), id));
+                    for op in ops.iter_mut() {
+                        if op.operator == "Do" {
+                            op.operands = vec![Object::Name(nome.as_bytes().to_vec())];
+                        }
+                    }
+                }
+                // Mover/redimensionar: transforma a invocação
+                // do objeto original, sem recorte raster. E
+                // desce junto se um bloco acima cresceu.
+                let alvo = imagem.area.deslocado(
+                    0.0,
+                    deslocamento_antes(estado, &editado_info, imagem.area.y, None),
+                );
+                if let Some(area_original) = grupo.area
+                    && ((alvo.x - area_original.x).abs() > 0.5
+                        || (alvo.y - area_original.y).abs() > 0.5
+                        || (alvo.largura - area_original.largura).abs() > 0.5
+                        || (alvo.altura - area_original.altura).abs() > 0.5
+                        || ((imagem.rotacao % 360) + 360) % 360 != 0)
+                {
+                    ops = transformar_ops(ops, area_original, alvo, altura_pag, imagem.rotacao);
+                }
+                ops_imagens_por_cima.extend(ops);
+                let estruturais = ops_estruturais(grupo);
+                deslocador.registrar(&estruturais);
+                ops_base.extend(estruturais);
+                continue;
+            }
+
+            // Conteúdo abaixo de bloco editado: desloca junto,
+            // seja texto, linha, tabela, desenho ou imagem.
+            let desloc = grupo
+                .area
+                .map(|a| deslocamento_antes(estado, &editado_info, a.y, None))
+                .unwrap_or(0.0);
+            if grupo.area.is_none() {
+                deslocador.registrar(&grupo.ops);
+                ops_base.extend(grupo.ops.iter().cloned());
+                continue;
+            }
+            let area = grupo.area.unwrap();
+            // Recorte da imagem original mexida/apagada:
+            // não pode continuar recortando no lugar velho.
+            if grupo.tipo == Tipo::Recorte
+                && acoes_imagem.values().any(|imagem| {
+                    imagem.original.as_ref().is_some_and(|orig| {
+                        (orig.area.x - area.x).abs() < 1.0
+                            && (orig.area.y - area.y).abs() < 1.0
+                            && (orig.area.largura - area.largura).abs() < 1.0
+                            && (orig.area.altura - area.altura).abs() < 1.0
+                    }) && (imagem.apagada
+                        || imagem.pagina != indice
+                        || imagem
+                            .original
+                            .as_ref()
+                            .is_some_and(|orig| imagem.area != orig.area))
+                })
+            {
+                let estruturais = ops_estruturais(grupo);
+                deslocador.registrar(&estruturais);
+                ops_base.extend(estruturais);
+                continue;
+            }
+            // Moldura (imagem/recorte) que contém o bloco
+            // editado estica junto com o crescimento dele,
+            // senão o texto novo vaza pra fora da moldura.
+            let delta_dentro: f64 = if matches!(grupo.tipo, Tipo::Imagem | Tipo::Recorte) {
+                editado_info
+                    .iter()
+                    .filter(|e| {
+                        let bloco = &estado.blocos[e.indice];
+                        bloco.pagina_original == indice
+                            && bloco.area.x >= area.x - 4.0
+                            && bloco.area.direita() <= area.direita() + 4.0
+                            && bloco.area.y >= area.y - 4.0
+                            && bloco.area.baixo() <= area.baixo() + 4.0
+                    })
+                    .map(|e| e.delta)
+                    .sum()
+            } else {
+                0.0
+            };
+            if delta_dentro.abs() > 0.5 && grupo.tipo == Tipo::Recorte {
+                let fator = (area.altura + delta_dentro) / area.altura.max(0.01);
+                let ops: Vec<Operation> = grupo
+                    .ops
+                    .iter()
+                    .map(|op| {
+                        let mut op = op.clone();
+                        if op.operator == "re"
+                            && let Some(h) = op.operands.get_mut(3)
+                        {
+                            let valor = match h {
+                                Object::Integer(n) => *n as f64,
+                                Object::Real(n) => *n,
+                                _ => 0.0,
+                            };
+                            *h = Object::Real(valor * fator);
+                        }
+                        op
+                    })
+                    .collect();
+                deslocador.ajustar(desloc, &mut ops_base);
+                deslocador.registrar(&ops);
+                ops_base.extend(ops);
+                continue;
+            }
+            if delta_dentro.abs() > 0.5 && grupo.tipo == Tipo::Imagem {
+                // Escala o cm da invocação no espaço do
+                // usuário dela (flip/escala do Skia): altura
+                // cresce pelo delta e a origem desce junto.
+                // transformar_ops assume coordenadas da
+                // página e encolhia a moldura.
+                let fator = (area.altura + delta_dentro) / area.altura.max(0.01);
+                let mut ops = grupo.ops.clone();
+                for op in ops.iter_mut() {
+                    if op.operator == "cm" && op.operands.len() == 6 {
+                        let numero = |o: &Object| match o {
+                            Object::Integer(n) => *n as f64,
+                            Object::Real(n) => *n,
+                            _ => 0.0,
+                        };
+                        let d = numero(&op.operands[3]);
+                        let f = numero(&op.operands[5]);
+                        // Passo do usuário derivado do cm
+                        // da imagem (o passo do grupo já é
+                        // o de depois desse cm).
+                        let passo_y = d / -area.altura.max(0.01);
+                        op.operands[3] = Object::Real(d * fator);
+                        op.operands[5] = Object::Real(f + passo_y * delta_dentro);
+                        break;
+                    }
+                }
+                deslocador.ajustar(desloc, &mut ops_base);
+                deslocador.registrar(&ops);
+                ops_base.extend(ops);
+                continue;
+            }
+            let y_deslocado = area.y + desloc;
+            let (pagina_extra, y_destino) = destino_item(
+                y_deslocado,
+                area.altura,
+                topo_visivel,
+                fundo_visivel,
+                MARGEM_BAIXO,
+            );
+            // Grupo que já nasceu passando do limite
+            // (recorte da folha inteira do Skia) e não foi
+            // empurrado fica onde está — mandar pra página
+            // extra criava página em branco no fim.
+            if pagina_extra == 0 || desloc.abs() <= 0.5 {
+                deslocador.ajustar(desloc, &mut ops_base);
+                deslocador.registrar(&grupo.ops);
+                ops_base.extend(grupo.ops.iter().cloned());
+            } else {
+                let dy = y_destino - area.y;
+                itens_extra
+                    .entry(pagina_extra)
+                    .or_default()
+                    .push((y_deslocado, grupo.ops_deslocadas(dy)));
+                let estruturais = ops_estruturais(grupo);
+                deslocador.registrar(&estruturais);
+                ops_base.extend(estruturais);
+            }
+        }
+        deslocador.ajustar(0.0, &mut ops_base);
+        let ctm = conteudo::ctm_final_ops(&ops_base);
+        ops_base.extend(neutralizar_ctm(ops_imagens_por_cima, ctm));
+        // Bloco editado sem grupo correspondente (ex. texto não
+        // detectado no fluxo): cobre e redesenha por cima.
+        for info in &editado_info {
+            if !inseriu_redesenho.contains(&info.indice) {
+                let bloco = &estado.blocos[info.indice];
+                // Texto que morava em Form já saiu do form:
+                // cobertura branca só esconderia o desenho.
+                if !bloco.eh_inserido()
+                    && bloco.pagina_original == indice
+                    && !areas_limpas_form.contains(&bloco.area)
+                {
+                    let mut cobertura = Tela::new(altura_pag);
+                    cobertura.cobrir(bloco.area);
+                    let ctm = conteudo::ctm_final_ops(&ops_base);
+                    ops_base.extend(neutralizar_ctm(cobertura.ops, ctm));
+                }
+                if bloco.pagina == indice {
+                    let ops = redesenhar(info, fontes, &mut itens_extra);
+                    let ctm = conteudo::ctm_final_ops(&ops_base);
+                    ops_base.extend(neutralizar_ctm(ops, ctm));
+                }
+            }
+        }
+        // Imagem original não encontrada no fluxo: reserva antiga
+        // (cobrir + raster, quando há pixels).
+        for &imagem in imagens_originais {
+            if imagem.pagina != indice {
+                continue;
+            }
+            let ocorrencia = imagem.original.as_ref().map(|o| o.ocorrencia);
+            if ocorrencia
+                .map(|o| imagens_tratadas.contains(&o))
+                .unwrap_or(false)
+            {
+                continue;
+            }
+            if let Some(orig) = &imagem.original {
+                tela.cobrir(orig.area);
+            }
+            if !imagem.apagada && !imagem.rgba.is_empty() {
+                let nome = nome_livre(
+                    nomes_ocupados,
+                    &format!("BPEIMG{indice}_reserva{}", ocorrencia.unwrap_or(0)),
+                );
+                if let Some(id) = adicionar_imagem(doc, imagem) {
+                    nomes_imagens.push((nome.clone(), id));
+                    tela.imagem_rotacionada(
+                        &nome,
+                        imagem.area.deslocado(
+                            0.0,
+                            deslocamento_antes(estado, &editado_info, imagem.area.y, None),
+                        ),
+                        imagem.rotacao,
+                    );
+                }
+            }
+        }
+    }
+
+    Reconstruido {
+        itens_extra,
+        tela,
+        ops_base,
+        editado_info,
+    }
+}

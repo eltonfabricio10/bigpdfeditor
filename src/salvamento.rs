@@ -55,15 +55,17 @@ pub enum CaminhoSalvar {
 /// editados se for; `None` se qualquer outra coisa entrou.
 fn edicoes_simples(estado: &Estado) -> Option<Vec<usize>> {
     if !estado.paginas.is_empty()
+        || !estado.formas.is_empty()
         || !estado.imagens.is_empty()
         || estado
             .caixinhas
             .iter()
             .any(|c| c.marcada || !c.texto.is_empty())
-        || estado
-            .campos
-            .iter()
-            .any(|c| c.texto != c.texto_original || c.deslocamento != (0.0, 0.0))
+        || estado.campos.iter().any(|c| {
+            c.texto != c.texto_original
+                || c.deslocamento != (0.0, 0.0)
+                || c.pagina != c.pagina_original
+        })
     {
         return None;
     }
@@ -86,6 +88,8 @@ fn edicoes_simples(estado: &Estado) -> Option<Vec<usize>> {
             && bloco.formato == bloco.formato_original
             && bloco.trechos == bloco.trechos_originais
             && bloco.deslocamento == (0.0, 0.0)
+            && bloco.largura_extra == 0.0
+            && bloco.pagina == bloco.pagina_original
             && !bloco.texto.trim().is_empty()
             && !bloco.texto.contains('\n')
             && !bloco.texto_original.contains('\n')
@@ -102,6 +106,7 @@ fn casar_trechos(
     editados: &[usize],
 ) -> Option<Vec<EdicaoTrecho>> {
     let mut edicoes = Vec::new();
+    let mut usados: Vec<(usize, usize)> = Vec::new();
     let mut paginas: Vec<(usize, Vec<pdfium::Trecho>)> = Vec::new();
     for &i in editados {
         let bloco = &estado.blocos[i];
@@ -112,7 +117,8 @@ fn casar_trechos(
         let candidatos: Vec<&pdfium::Trecho> = trechos
             .iter()
             .filter(|trecho| {
-                trecho.texto.trim() == bloco.texto_original.trim()
+                !trecho.invisivel
+                    && trecho.texto.trim() == bloco.texto_original.trim()
                     && trecho.area.sobreposicao(&bloco.area)
                         > 0.5 * trecho.area.area().min(bloco.area.area())
             })
@@ -120,6 +126,12 @@ fn casar_trechos(
         let [trecho] = candidatos.as_slice() else {
             return None;
         };
+        // Dois blocos não podem trocar o mesmo objeto: o
+        // segundo venceria calado e o relatório contaria 2.
+        if usados.contains(&(bloco.pagina, trecho.indice_objeto)) {
+            return None;
+        }
+        usados.push((bloco.pagina, trecho.indice_objeto));
         edicoes.push(EdicaoTrecho {
             pagina: bloco.pagina,
             indice_objeto: trecho.indice_objeto,

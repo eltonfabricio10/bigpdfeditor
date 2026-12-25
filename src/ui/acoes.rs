@@ -13,6 +13,8 @@ mod paginas_ajustes;
 pub(super) use paginas_ajustes::*;
 mod salvar_config;
 pub(super) use salvar_config::*;
+mod configuracoes;
+pub(super) use configuracoes::abrir_configuracoes;
 
 // ---------------------------------------------------------------------
 // Data, assinatura e imagem
@@ -371,6 +373,7 @@ pub(super) fn inserir_pixels(
             });
             a.selecao = Selecao::Imagem(a.estado.imagens.len() - 1);
             a.superficies_imagem.clear();
+            a.superficies_imagem_ordem.clear();
             drop(a);
             atualizar(app, widgets);
         }
@@ -595,7 +598,7 @@ pub(super) fn alinhar_na_folha(app: &Compartilhado, widgets: &Tela, tipo: u8) {
 /// refluxo dos parágrafos já editados (abrir não muda nada).
 pub(super) fn margem_layout(app: &Compartilhado, widgets: &Tela, qual: u8, cm: f64) {
     let mut a = app.borrow_mut();
-    if a.documento.is_none() {
+    if a.documento.is_none() || !a.pode_modificar() {
         return;
     }
     a.retrato_publico();

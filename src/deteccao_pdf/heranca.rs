@@ -49,7 +49,7 @@ pub(super) fn herdar_no_doc(
         // tamanho do vizinho e clicar quebrava a formatação.
         let grupo = grupos
             .iter()
-            .filter(|g| g.tipo == Tipo::Texto)
+            .filter(|g| g.tipo == Tipo::Texto && !g.invisivel)
             .filter_map(|g| {
                 let a = g.area?;
                 let largura =
@@ -113,6 +113,7 @@ pub(super) fn herdar_no_doc(
         let mut cursor = 0usize;
         for grupo in grupos.iter().filter(|g| {
             g.tipo == Tipo::Texto
+                && !g.invisivel
                 && g.area
                     .map(|a| {
                         let centro_y = a.y + a.altura / 2.0;

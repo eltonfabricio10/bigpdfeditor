@@ -335,6 +335,9 @@ fn fonte_do_arquivo(caminho: &PathBuf, indice: u32) -> Option<Arc<FonteSistema>>
         ler_fonte(bytes, nome, indice).map(Arc::new)
     });
     if let Ok(mut cache) = cache_fontes_arquivo().lock() {
+        if cache.len() > 256 {
+            cache.clear();
+        }
         cache.insert(chave, fonte.clone());
     }
     fonte
@@ -359,6 +362,9 @@ fn fonte_preferida(estilo: &Estilo) -> Option<Arc<FonteSistema>> {
     )
     .map(Arc::new);
     if let Ok(mut cache) = cache_preferida().lock() {
+        if cache.len() > 256 {
+            cache.clear();
+        }
         cache.insert(estilo.clone(), fonte.clone());
     }
     fonte
@@ -417,6 +423,9 @@ fn candidatos_char(c: char, estilo: &Estilo, cor: bool) -> Vec<(PathBuf, u32)> {
         }
     }
     if let Ok(mut cache) = cache_candidatos().lock() {
+        if cache.len() > 4096 {
+            cache.clear();
+        }
         cache.insert((c, estilo.clone(), cor), lista.clone());
     }
     lista

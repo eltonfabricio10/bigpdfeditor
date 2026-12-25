@@ -311,7 +311,16 @@ pub(super) fn transformar_objeto(
                 Ok(())
             }
             Object::Dictionary(dict) => {
-                for (_, valor) in dict.iter_mut() {
+                // Dicionário de assinatura: o `/Contents` (a
+                // assinatura em si) NÃO é cifrado, nos dois
+                // sentidos (ISO 32000) — cifrar quebra a
+                // assinatura e descriptografar o que já está em
+                // claro corrompe os bytes dela.
+                let assinatura = eh_dicionario_assinatura(dict);
+                for (chave_dict, valor) in dict.iter_mut() {
+                    if assinatura && chave_dict == b"Contents" {
+                        continue;
+                    }
                     interno(valor, chave, id, filtro, cifrar, profundidade + 1)?;
                 }
                 Ok(())
@@ -345,6 +354,20 @@ pub(super) fn transformar_objeto(
         }
     }
     interno(objeto, chave, id, filtro, cifrar, 0)
+}
+
+/// Dicionário de assinatura digital (`/Type /Sig` ou
+/// `/DocTimeStamp`, ou `/Filter` do handler com `/ByteRange`
+/// e `/Contents`): o `/Contents` dele fica fora da cifra.
+fn eh_dicionario_assinatura(dict: &Dictionary) -> bool {
+    let tem_contents = matches!(dict.get(b"Contents"), Ok(Object::String(..)));
+    let tem_byte_range = matches!(dict.get(b"ByteRange"), Ok(Object::Array(_)));
+    if !tem_contents || !tem_byte_range {
+        return false;
+    }
+    let tipo = dict.get(b"Type").and_then(|o| o.as_name()).ok();
+    matches!(tipo, Some(b"Sig" | b"DocTimeStamp"))
+        || dict.get(b"Filter").and_then(|o| o.as_name()).is_ok()
 }
 
 pub(super) fn transformar_dados(

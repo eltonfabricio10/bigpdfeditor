@@ -12,6 +12,8 @@ impl Barra {
     pub fn retraduzir(&self, textos: &Textos) {
         self.rotulo_fonte.set_text(textos.fonte);
         self.fonte.set_tooltip_text(Some(textos.fonte));
+        self.fonte
+            .update_property(&[gtk4::accessible::Property::Label(textos.fonte)]);
         self.rotulo_tamanho.set_text(textos.tamanho_padrao_rotulo);
         self.tamanho
             .set_tooltip_text(Some(textos.tamanho_padrao_rotulo));
@@ -25,11 +27,24 @@ impl Barra {
             textos.verde,
         ]) {
             botao.set_tooltip_text(Some(nome));
+            botao.update_property(&[gtk4::accessible::Property::Label(nome)]);
         }
         self.outra_cor.set_tooltip_text(Some(textos.outra_cor));
-        self.negrito.set_tooltip_text(Some(textos.negrito));
-        self.italico.set_tooltip_text(Some(textos.italico));
-        self.sublinhado.set_tooltip_text(Some(textos.sublinhado));
+        self.outra_cor
+            .update_property(&[gtk4::accessible::Property::Label(textos.outra_cor)]);
+        for (botao, dica) in [
+            (
+                self.negrito.clone().upcast::<gtk4::Widget>(),
+                textos.negrito,
+            ),
+            (self.italico.clone().upcast(), textos.italico),
+            (self.sublinhado.clone().upcast(), textos.sublinhado),
+            (self.menor.clone().upcast(), textos.diminuir_fonte),
+            (self.maior.clone().upcast(), textos.aumentar_fonte),
+        ] {
+            botao.set_tooltip_text(Some(dica));
+            botao.update_property(&[gtk4::accessible::Property::Label(dica)]);
+        }
         for (botao, dica) in self.alinhamentos.iter().zip([
             textos.alinhar_esquerda,
             textos.centralizar,
@@ -37,6 +52,49 @@ impl Barra {
             textos.justificar,
         ]) {
             botao.set_tooltip_text(Some(dica));
+            botao.update_property(&[gtk4::accessible::Property::Label(dica)]);
+        }
+        // Campos numéricos e controles deslizantes nomeados
+        // pelo rótulo vizinho, no idioma atual.
+        for (controle, nome) in [
+            (
+                self.largura_cm.clone().upcast::<gtk4::Widget>(),
+                textos.largura_cm,
+            ),
+            (self.altura_cm.clone().upcast(), textos.altura_cm),
+            (self.pos_x_cm.clone().upcast(), textos.posicao_x_cm),
+            (self.pos_y_cm.clone().upcast(), textos.posicao_y_cm),
+            (
+                self.espessura_forma.clone().upcast(),
+                textos.espessura_borda,
+            ),
+            (
+                self.cor_preenchimento.clone().upcast(),
+                textos.preenchimento,
+            ),
+            (self.espacamento.clone().upcast(), textos.espacamento_linhas),
+        ] {
+            controle.update_property(&[gtk4::accessible::Property::Label(nome)]);
+        }
+        for (escala, nome) in self.ajustes.iter().zip([
+            textos.brilho,
+            textos.contraste,
+            textos.saturacao,
+            textos.transparencia,
+            textos.sombra,
+            textos.sombra_distancia,
+            textos.sombra_direcao,
+            textos.sombra_suavidade,
+        ]) {
+            escala.update_property(&[gtk4::accessible::Property::Label(nome)]);
+        }
+        for (spin, nome) in self.margens_cm.iter().zip([
+            textos.margem_superior_cm,
+            textos.margem_inferior_cm,
+            textos.margem_esquerda_cm,
+            textos.margem_direita_cm,
+        ]) {
+            spin.update_property(&[gtk4::accessible::Property::Label(nome)]);
         }
         self.aplicar_todos.set_label(textos.aplicar_todos);
         self.aplicar_todos
@@ -51,7 +109,6 @@ impl Barra {
         self.espacamento
             .set_tooltip_text(Some(textos.espacamento_linhas));
         self.recuo.set_label(Some(textos.recuo_primeira_linha));
-        rotulo_botao(&self.botao_inserir_imagem, textos.inserir_imagem);
         rotulo_botao(&self.botao_substituir, textos.substituir_imagem);
         rotulo_botao(&self.botao_apagar, textos.apagar_imagem);
         rotulo_botao(&self.botao_girar_esq, textos.girar_esquerda);
@@ -89,6 +146,9 @@ impl Barra {
             textos.saturacao,
             textos.transparencia,
             textos.sombra,
+            textos.sombra_distancia,
+            textos.sombra_direcao,
+            textos.sombra_suavidade,
         ]) {
             rotulo.set_text(texto);
         }
@@ -101,15 +161,6 @@ impl Barra {
         rotulo_botao(&self.botao_apagar_pagina, textos.apagar_pagina);
         rotulo_botao(&self.botao_inserir_pagina, textos.inserir_pagina_branco);
         rotulo_botao(&self.botao_duplicar_pagina, textos.duplicar_pagina);
-        for (botao, rotulo) in self.botoes_formas.iter().zip([
-            textos.retangulo,
-            textos.elipse,
-            textos.linha_forma,
-            textos.seta,
-            textos.triangulo,
-        ]) {
-            rotulo_botao(botao, rotulo);
-        }
         self.rotulo_preenchimento.set_text(textos.preenchimento);
         self.preenchimento_ligado
             .set_label(Some(textos.preenchimento));
@@ -219,6 +270,10 @@ impl Barra {
             let cabecalho = &self.cabecalhos[i];
             cabecalho.set_child(Some(&icones::imagem(icone, 20)));
             cabecalho.set_tooltip_text(Some(nome));
+            // Aba só com ícone: nome vai no acessível, não
+            // só no tooltip (leitor de tela não vê tooltip).
+            cabecalho.update_property(&[gtk4::accessible::Property::Label(nome)]);
+            self.conteudos_aba[i].update_property(&[gtk4::accessible::Property::Label(nome)]);
             self.faixa_abas.append(cabecalho);
             self.area_aba.append(conteudo);
         }
@@ -241,6 +296,7 @@ impl Barra {
             } else {
                 cabecalho.remove_css_class("aba-ativa");
             }
+            cabecalho.update_state(&[gtk4::accessible::State::Selected(Some(i == frente))]);
             self.conteudos_aba[i].set_visible(i == frente);
         }
     }
@@ -617,5 +673,54 @@ impl Barra {
             spin.set_value(pt * 2.54 / 72.0);
         }
         self.atualizando.set(false);
+        // Permissão do PDF apaga a lateral igual ao menu:
+        // campo/caixinha é preencher; parágrafo, imagem,
+        // forma e página/layout é modificar. Propriedades
+        // da imagem é leitura e continua acesa. Grupo
+        // compartilhado (fonte/cor) segue o contexto atual.
+        let formato_permitido = match contexto {
+            ContextoPainel::Campo | ContextoPainel::Caixinha => extras.pode_preencher,
+            _ => extras.pode_modificar,
+        };
+        self.grupo_fonte.set_sensitive(formato_permitido);
+        self.grupo_cor.set_sensitive(formato_permitido);
+        self.grupo_dados.set_sensitive(extras.pode_preencher);
+        self.grupo_paragrafo.set_sensitive(extras.pode_modificar);
+        self.grupo_geometria.set_sensitive(extras.pode_modificar);
+        self.grupo_cor_imagem.set_sensitive(extras.pode_modificar);
+        self.grupo_efeitos.set_sensitive(extras.pode_modificar);
+        self.grupo_corte.set_sensitive(extras.pode_modificar);
+        self.grupo_posicao.set_sensitive(extras.pode_modificar);
+        self.grupo_forma.set_sensitive(extras.pode_modificar);
+        self.grupo_pagina.set_sensitive(extras.pode_modificar);
+        self.grupo_layout.set_sensitive(extras.pode_modificar);
+        self.grupo_propriedades.set_sensitive(true);
+        // Seleção de área: copiar/limpar sempre; apagar
+        // segue a permissão (qualquer uma das duas).
+        if extras.selecao_area && self.botoes_selecao.len() == 3 {
+            self.grupo_pagina.set_sensitive(true);
+            self.botoes_selecao[0].set_sensitive(true);
+            self.botoes_selecao[1].set_sensitive(extras.pode_modificar || extras.pode_preencher);
+            self.botoes_selecao[2].set_sensitive(true);
+            // Botões de página dentro do mesmo grupo não
+            // reacendem junto com a seleção.
+            for botao in [
+                &self.botao_girar_pagina,
+                &self.botao_inserir_pagina,
+                &self.botao_duplicar_pagina,
+                &self.botao_apagar_pagina,
+            ] {
+                botao.set_sensitive(extras.pode_modificar);
+            }
+        } else {
+            for botao in [
+                &self.botao_girar_pagina,
+                &self.botao_inserir_pagina,
+                &self.botao_duplicar_pagina,
+                &self.botao_apagar_pagina,
+            ] {
+                botao.set_sensitive(true);
+            }
+        }
     }
 }
