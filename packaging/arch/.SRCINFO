@@ -12,6 +12,6 @@ pkgbase = bigpdfeditor
 	options = !strip
 	options = !debug
 	source = bigpdfeditor-1.0.24.tar.gz::https://github.com/eltonfabricio10/bigpdfeditor/releases/download/v1.0.24/bigpdfeditor-1.0.24-linux-x86_64.tar.gz
-	sha256sums = SKIP
+	sha256sums = f3857c62dcc702b0462d0c0013b962afa07804e95134c1bc3459c28a919f74f8
 
 pkgname = bigpdfeditor
