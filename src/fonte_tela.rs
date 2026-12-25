@@ -20,62 +20,149 @@ use lopdf::{Document, Object};
 use std::path::Path;
 
 /// Nome real sem a etiqueta de subset (`ABCDEF+Arial` -> `Arial`).
+/// Só etiqueta de verdade (6 maiúsculas + '+', repetida em cópia
+/// da cópia) sai; '+' qualquer não apaga metade do nome. Escape
+/// `#20` de nome PDF também decodifica: gerador que escreve
+/// `Arial#20Bold` e outro que escreve `Arial-Bold` estão falando
+/// da mesma fonte.
 pub fn nome_limpo(base_font: &str) -> String {
-    let nome = base_font.rsplit('+').next().unwrap_or(base_font);
-    nome.trim().to_string()
+    let mut nome = base_font.trim();
+    loop {
+        let bytes = nome.as_bytes();
+        if bytes.len() > 7 && bytes[6] == b'+' && bytes[..6].iter().all(|b| b.is_ascii_uppercase())
+        {
+            nome = &nome[7..];
+        } else {
+            break;
+        }
+    }
+    let mut saida = String::with_capacity(nome.len());
+    let mut chars = nome.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '#' {
+            let hex: String = chars.by_ref().take(2).collect();
+            if hex.len() == 2
+                && let Ok(byte) = u8::from_str_radix(&hex, 16)
+                && byte.is_ascii()
+            {
+                saida.push(byte as char);
+                continue;
+            }
+            saida.push('#');
+            saida.push_str(&hex);
+        } else {
+            saida.push(c);
+        }
+    }
+    saida.trim().to_string()
 }
 
-/// Palavras de estilo que vêm grudadas no nome da família
-/// (`ArialBold`, `HelveticaNeueLight`): são peso/estilo, não
-/// família — quem mostra peso/itálico é a lateral.
-const ESTILOS_GRUDADOS: &[&str] = &[
-    "BoldOblique",
-    "BoldItalic",
-    "Semibold",
-    "SemiBold",
-    "DemiBold",
-    "ExtraBold",
-    "UltraBold",
-    "Oblique",
-    "Italic",
-    "Regular",
-    "Medium",
-    "Black",
-    "Heavy",
-    "Light",
-    "Thin",
-    "Bold",
-    "Book",
+/// Peso/estilo: é como a fonte está, não qual ela é — quem
+/// mostra negrito/itálico é a lateral. Vem grudado
+/// (`ArialBold`), com hífen (`Arial-Bold`), vírgula
+/// (`Arial,Bold`), espaço (`Arial Bold`), sublinhado ou número
+/// (`Inter-700`), conforme o gerador do PDF; tudo isso tem que
+/// reconhecer a mesma família.
+const ESTILOS: &[&str] = &[
+    "boldoblique",
+    "bolditalic",
+    "extrabold",
+    "ultrabold",
+    "semibold",
+    "demibold",
+    "extralight",
+    "ultralight",
+    "semilight",
+    "hairline",
+    "oblique",
+    "italic",
+    "regular",
+    "medium",
+    "normal",
+    "roman",
+    "black",
+    "heavy",
+    "light",
+    "thin",
+    "bold",
+    "book",
+    "demi",
 ];
 
-/// Nome humano da fonte do documento, pra lateral e seletor:
-/// sem etiqueta de subset, sem sufixo de estilo e com os
-/// espaços que o nome grudado esconde
-/// (`MPDFAA+DejaVuSansCondensed-BoldOblique` ->
-/// `DejaVu Sans Condensed`, `Helvetica-Bold` -> `Helvetica`).
-/// Mostrar o nome cru fazia parecer que o editor não
-/// reconheceu a fonte — reconhecia, mas falava outra língua.
-pub fn nome_exibicao(base_font: &str) -> String {
-    let nome = nome_limpo(base_font);
-    // Estilo depois de '-' ou ',' não é família.
-    let mut base = nome
-        .split(['-', ','])
-        .next()
-        .unwrap_or(&nome)
-        .trim()
-        .trim_end_matches("PSMT")
-        .trim_end_matches("MT")
-        .trim_end_matches("PS")
-        .to_string();
-    // Estilo grudado no fim, sem separador.
+/// Largura faz parte da família (`Roboto Condensed` não é
+/// `Roboto`), mas pode vir antes ou depois do peso
+/// (`RobotoCondensed-Bold`, `Roboto-BoldCondensed`,
+/// `Roboto Condensed Bold`): guarda a largura, solta o peso.
+const LARGURAS_NOME: &[&str] = &[
+    "condensed",
+    "compressed",
+    "expanded",
+    "extended",
+    "narrow",
+    "wide",
+];
+
+/// Sufixo de fundição/formato, não de família: `ArialMT`,
+/// `TimesNewRomanPSMT`, `HelveticaNeueLTStd` são Arial, Times
+/// New Roman e Helvetica Neue escritos por outro gerador.
+const FUNDICAO: &[&str] = &["ltstd", "psmt", "std", "mt", "ps"];
+
+fn eh_peso_numerico(token: &str) -> bool {
+    token.len() == 3
+        && token.bytes().all(|b| b.is_ascii_digit())
+        && token
+            .parse::<u32>()
+            .is_ok_and(|n| (100..=900).contains(&n) && n % 100 == 0)
+}
+
+/// Tira estilo/fundição grudado no fim do token, guardando a
+/// largura que aparecer no caminho. Devolve o miolo e a largura.
+fn desgrudar(token: &str) -> (String, Option<String>) {
+    let mut miolo = token.to_string();
+    let mut largura: Option<String> = None;
     loop {
+        let minusculo = miolo.to_lowercase();
+        // Sobrou só estilo/largura (`BoldMT` -> `Bold`,
+        // `BoldCondensed` -> `Bold` + largura): não é família.
+        if ESTILOS.contains(&minusculo.as_str()) || FUNDICAO.contains(&minusculo.as_str()) {
+            miolo.clear();
+            break;
+        }
+        if let Some(nome_largura) = LARGURAS_NOME.iter().find(|l| **l == minusculo) {
+            if largura.is_none() {
+                let mut grafia = nome_largura.to_string();
+                grafia[..1].make_ascii_uppercase();
+                largura = Some(grafia);
+            }
+            miolo.clear();
+            break;
+        }
+        // Peso numérico grudado (`Arial700`), sem comer número
+        // que é da família (`SourceSans3`, `CMR10`).
+        if miolo.len() > 3 && eh_peso_numerico(&miolo[miolo.len() - 3..]) {
+            miolo.truncate(miolo.len() - 3);
+            continue;
+        }
         let mut tirou = false;
-        for estilo in ESTILOS_GRUDADOS {
-            if base.len() > estilo.len()
-                && base.ends_with(estilo)
-                && !base[..base.len() - estilo.len()].ends_with(' ')
-            {
-                base.truncate(base.len() - estilo.len());
+        for sufixo in ESTILOS.iter().chain(FUNDICAO) {
+            if minusculo.len() > sufixo.len() && minusculo.ends_with(sufixo) {
+                miolo.truncate(miolo.len() - sufixo.len());
+                tirou = true;
+                break;
+            }
+        }
+        if tirou {
+            continue;
+        }
+        for nome_largura in LARGURAS_NOME {
+            if minusculo.len() > nome_largura.len() && minusculo.ends_with(nome_largura) {
+                if largura.is_none() {
+                    // Grafia canônica da largura, venha ela como vier.
+                    let mut grafia = nome_largura.to_string();
+                    grafia[..1].make_ascii_uppercase();
+                    largura = Some(grafia);
+                }
+                miolo.truncate(miolo.len() - nome_largura.len());
                 tirou = true;
                 break;
             }
@@ -84,23 +171,185 @@ pub fn nome_exibicao(base_font: &str) -> String {
             break;
         }
     }
-    // Separa CamelCase (`TimesNewRoman` -> `Times New Roman`),
-    // sem quebrar marca que é uma palavra só (`DejaVu`).
-    let mut saida = String::new();
-    let chars: Vec<char> = base.chars().collect();
+    (miolo, largura)
+}
+
+/// Separa CamelCase (`TimesNewRoman` -> `Times New Roman`,
+/// `PTSans` -> `PT Sans`, `SegoeUI` -> `Segoe UI`), sem quebrar
+/// marca que é uma palavra só (`DejaVu`, `YaHei`, `SimSun`,
+/// `McLaren`).
+fn separar_camel(token: &str) -> Vec<String> {
+    const INTEIRAS: &[&str] = &[
+        "DejaVu", "YaHei", "SimSun", "SimHei", "KaiTi", "FangSong", "PingFang",
+    ];
+    let chars: Vec<char> = token.chars().collect();
+    let mut palavras = Vec::new();
+    let mut atual = String::new();
     for (i, c) in chars.iter().enumerate() {
-        if i > 0
-            && c.is_ascii_uppercase()
-            && chars[i - 1] != ' '
-            && (chars[i - 1].is_ascii_lowercase()
-                || (i + 1 < chars.len() && chars[i + 1].is_ascii_lowercase()))
-            && !base[..base.char_indices().nth(i).map(|(b, _)| b).unwrap_or(0)].ends_with("Deja")
-        {
-            saida.push(' ');
+        let quebra = i > 0
+            && !atual.is_empty()
+            && ((c.is_ascii_uppercase()
+                && (chars[i - 1].is_ascii_lowercase()
+                    || chars[i - 1].is_ascii_digit()
+                    || (chars[i - 1].is_ascii_uppercase()
+                        && chars.get(i + 1).is_some_and(|p| p.is_ascii_lowercase()))))
+                || (c.is_ascii_digit() && chars[i - 1].is_ascii_alphabetic()));
+        // Marca inteira não quebra por dentro (`DejaVu`,
+        // `MicrosoftYaHei`): quebra só na fronteira dela.
+        let byte_i = token.char_indices().nth(i).map(|(b, _)| b).unwrap_or(0);
+        let quebra = quebra
+            && !INTEIRAS.iter().any(|inteira| {
+                token
+                    .match_indices(inteira)
+                    .any(|(inicio, _)| byte_i > inicio && byte_i < inicio + inteira.len())
+            })
+            && !(atual == "Mc" && c.is_ascii_uppercase());
+        if quebra {
+            palavras.push(std::mem::take(&mut atual));
         }
-        saida.push(*c);
+        atual.push(*c);
     }
-    saida.split_whitespace().collect::<Vec<_>>().join(" ")
+    if !atual.is_empty() {
+        palavras.push(atual);
+    }
+    palavras
+}
+
+/// Grafia canônica das famílias mais comuns: o mesmo nome em
+/// caixa alta, grudado ou com apelido de gerador (`Times-Roman`,
+/// `Courier`) reconhece igual nos dois arquivos. Clone métrico
+/// com nome próprio (Arial x Liberation Sans, Calibri x Carlito)
+/// continua distinto — são fontes diferentes, só medem igual.
+fn canonica(nome: &str) -> Option<&'static str> {
+    Some(match normalizar(nome).as_str() {
+        "arial" => "Arial",
+        "calibri" => "Calibri",
+        "cambria" => "Cambria",
+        "carlito" => "Carlito",
+        "caladea" => "Caladea",
+        "comicsans" | "comicsansms" => "Comic Sans MS",
+        "courier" | "couriernew" => "Courier New",
+        "dejavu" => "DejaVu",
+        "dejavusans" => "DejaVu Sans",
+        "dejavusanscondensed" => "DejaVu Sans Condensed",
+        "dejavusansmono" => "DejaVu Sans Mono",
+        "dejavuserif" => "DejaVu Serif",
+        "dejavuserifcondensed" => "DejaVu Serif Condensed",
+        "garamond" => "Garamond",
+        "georgia" => "Georgia",
+        "helvetica" => "Helvetica",
+        "helveticaneue" => "Helvetica Neue",
+        "lato" => "Lato",
+        "liberationmono" => "Liberation Mono",
+        "liberationsans" => "Liberation Sans",
+        "liberationsansnarrow" => "Liberation Sans Narrow",
+        "liberationserif" => "Liberation Serif",
+        "microsoftyahei" => "Microsoft YaHei",
+        "montserrat" => "Montserrat",
+        "msgothic" => "MS Gothic",
+        "mspgothic" => "MS PGothic",
+        "notosans" => "Noto Sans",
+        "notoserif" => "Noto Serif",
+        "opensans" => "Open Sans",
+        "roboto" => "Roboto",
+        "robotocondensed" => "Roboto Condensed",
+        "segoeui" => "Segoe UI",
+        "simsun" => "SimSun",
+        "simhei" => "SimHei",
+        "tahoma" => "Tahoma",
+        "times" | "timesnew" | "timesnewroman" | "timesroman" => "Times New Roman",
+        "trebuchet" | "trebuchetms" => "Trebuchet MS",
+        "verdana" => "Verdana",
+        _ => return None,
+    })
+}
+
+/// Nome humano da fonte do documento, pra lateral e seletor:
+/// sem etiqueta de subset, sem peso/estilo (grudado, com hífen,
+/// vírgula, espaço ou número), sem sufixo de fundição e com os
+/// espaços que o nome grudado esconde. Dois arquivos escritos
+/// com a mesma fonte por geradores diferentes têm que mostrar
+/// o mesmo nome aqui — mostrar o nome cru fazia parecer duas
+/// fontes onde só há uma.
+pub fn nome_exibicao(base_font: &str) -> String {
+    let nome = nome_limpo(base_font);
+    let mut palavras: Vec<String> = Vec::new();
+    let mut largura: Option<String> = None;
+    for token in nome
+        .split(|c: char| c.is_whitespace() || matches!(c, '-' | ',' | '_' | ';' | ':' | '+' | '.'))
+    {
+        if token.is_empty() {
+            continue;
+        }
+        let minusculo = token.to_lowercase();
+        if ESTILOS.contains(&minusculo.as_str())
+            || FUNDICAO.contains(&minusculo.as_str())
+            || eh_peso_numerico(token)
+        {
+            continue;
+        }
+        if let Some(nome_largura) = LARGURAS_NOME.iter().find(|l| **l == minusculo) {
+            if largura.is_none() {
+                let mut grafia = nome_largura.to_string();
+                grafia[..1].make_ascii_uppercase();
+                largura = Some(grafia);
+            }
+            continue;
+        }
+        let (miolo, largura_token) = desgrudar(token);
+        if largura.is_none() {
+            largura = largura_token;
+        }
+        if miolo.is_empty() {
+            continue;
+        }
+        palavras.extend(separar_camel(&miolo));
+    }
+    if let Some(largura) = largura
+        && !palavras.iter().any(|p| p.eq_ignore_ascii_case(&largura))
+    {
+        palavras.push(largura);
+    }
+    let junto = palavras.join(" ");
+    if let Some(canonica) = canonica(&junto) {
+        return canonica.to_string();
+    }
+    // Caixa toda alta ou toda baixa é grafia do gerador, não da
+    // fonte (`ARIAL`, `roboto`): título, guardando sigla.
+    let letras: Vec<char> = junto.chars().filter(|c| c.is_alphabetic()).collect();
+    let toda_alta = !letras.is_empty() && letras.iter().all(|c| c.is_uppercase());
+    let toda_baixa = !letras.is_empty() && letras.iter().all(|c| c.is_lowercase());
+    if toda_alta || toda_baixa {
+        const SIGLAS: &[&str] = &["MS", "UI", "PT", "EB", "IBM", "DM", "CJK", "LT"];
+        return junto
+            .split_whitespace()
+            .map(|palavra| {
+                let alta = palavra.to_uppercase();
+                if SIGLAS.contains(&alta.as_str()) {
+                    alta
+                } else {
+                    let mut chars = palavra.chars();
+                    match chars.next() {
+                        Some(primeira) => {
+                            primeira.to_uppercase().collect::<String>()
+                                + &chars.as_str().to_lowercase()
+                        }
+                        None => String::new(),
+                    }
+                }
+            })
+            .collect::<Vec<_>>()
+            .join(" ");
+    }
+    junto
+}
+
+/// É a mesma família, escritos os nomes do jeito que forem?
+/// Compara pela forma canônica: `Arial-BoldMT`, `Arial Bold` e
+/// `ARIAL` são a mesma; `Arial` e `Arial Narrow` não.
+pub fn mesma_familia(a: &str, b: &str) -> bool {
+    let (a, b) = (nome_exibicao(a), nome_exibicao(b));
+    !a.is_empty() && normalizar(&a) == normalizar(&b)
 }
 
 /// Família candidata a partir do nome real: o nome humano,

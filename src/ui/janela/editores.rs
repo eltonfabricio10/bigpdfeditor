@@ -272,11 +272,16 @@ pub(in super::super) fn alocacao_editor(
     largura: f64,
     altura: f64,
 ) -> (i32, i32, i32, i32) {
+    // Arredonda pelas bordas, não posição e tamanho
+    // separados: somar os dois arredondamentos fazia a
+    // borda de baixo passar 1px da área reconhecida.
+    let esquerda = x.round() as i32;
+    let topo = y.round() as i32;
     (
-        x.round() as i32,
-        y.round() as i32,
-        (largura.round() as i32).max(1),
-        (altura.round() as i32).max(1),
+        esquerda,
+        topo,
+        ((x + largura).round() as i32 - esquerda).max(1),
+        ((y + altura).round() as i32 - topo).max(1),
     )
 }
 
@@ -299,9 +304,11 @@ pub(in super::super) fn posicao_editor(
     )
 }
 
-/// Põe o widget na camada absoluta com o tamanho da caixa:
-/// tamanho pedido explícito (o natural encolhia o editor pra
-/// uma letra) e posição livre, inclusive negativa.
+/// Põe o editor na camada absoluta com o tamanho EXATO da
+/// caixa reconhecida: nem encolhe pra uma letra, nem cresce
+/// pro tamanho natural do Entry/TextView (a borda passava
+/// da área do campo ao editar). Posição livre, inclusive
+/// negativa ao rolar.
 pub(in super::super) fn posicionar_na_camada(
     widgets: &Tela,
     widget: &impl IsA<gtk4::Widget>,
@@ -309,7 +316,21 @@ pub(in super::super) fn posicionar_na_camada(
 ) {
     let widget = widget.as_ref();
     widget.set_size_request(pos.2.max(1), pos.3.max(1));
-    widgets.camada.move_(widget, pos.0 as f64, pos.1 as f64);
+    widgets.camada_layout.definir_exato(widget, pos);
+}
+
+/// Só a posição na camada; tamanho natural (sugestão, cujo
+/// rótulo manda na largura).
+pub(in super::super) fn posicionar_natural_na_camada(
+    widgets: &Tela,
+    widget: &impl IsA<gtk4::Widget>,
+    pos: (i32, i32, i32, i32),
+) {
+    let widget = widget.as_ref();
+    widget.set_size_request(-1, -1);
+    widgets
+        .camada_layout
+        .definir_posicao(widget, (pos.0, pos.1));
 }
 
 mod posicionar;

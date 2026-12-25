@@ -153,9 +153,12 @@ pub fn localizar_por_nome(nome: &str, negrito: bool, italico: bool) -> Option<Fo
     let texto = String::from_utf8_lossy(&saida.stdout);
     let mut partes = texto.trim().split('\t');
     let familias = partes.next()?;
+    // Mesma família escrita de outro jeito (`Arial` pedido,
+    // `Arial MT` devolvido) é exata; clone métrico com nome
+    // próprio continua não sendo.
     let exata = familias
         .split(',')
-        .any(|familia| familia.trim().eq_ignore_ascii_case(nome));
+        .any(|familia| crate::fonte_tela::mesma_familia(familia.trim(), nome));
     if !exata {
         return None;
     }

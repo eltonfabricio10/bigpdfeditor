@@ -101,27 +101,44 @@ impl FontePronta {
     }
 }
 
-/// Estilo inferido do nome da fonte original.
+/// Estilo inferido do nome da fonte original. O nome vem de
+/// gerador diferente em cada arquivo (`Arial-BoldMT`,
+/// `Arial Bold`, `Inter-700`): normaliza antes de julgar, senão
+/// o mesmo negrito reconhece num arquivo e não no outro.
+/// `SansSerif` não é serifada e `Monotype` não é mono — são
+/// armadilhas de substring.
 pub fn inferir_estilo(base_font: &str) -> (Familia, bool, bool) {
-    let nome = base_font
-        .rsplit('+')
-        .next()
-        .unwrap_or(base_font)
-        .to_lowercase();
-    let familia = if nome.contains("courier") || nome.contains("mono") {
+    let nome = crate::fonte_tela::nome_limpo(base_font).to_lowercase();
+    let grudado: String = nome.chars().filter(|c| c.is_alphanumeric()).collect();
+    let sem_armadilha = grudado
+        .replace("sansserif", "sans")
+        .replace("monotype", "type");
+    let familia = if sem_armadilha.contains("courier") || sem_armadilha.contains("mono") {
         Familia::Mono
-    } else if nome.contains("times")
-        || nome.contains("serif")
-        || nome.contains("georgia")
-        || nome.contains("garamond")
-        || nome.contains("book")
+    } else if sem_armadilha.contains("times")
+        || sem_armadilha.contains("serif")
+        || sem_armadilha.contains("georgia")
+        || sem_armadilha.contains("garamond")
+        || sem_armadilha.contains("cambria")
+        || sem_armadilha.contains("palatino")
+        || sem_armadilha.contains("bookantiqua")
+        || sem_armadilha.contains("bookman")
     {
         Familia::ComSerifa
     } else {
         Familia::SemSerifa
     };
-    let negrito = nome.contains("bold") || nome.contains("black") || nome.contains("heavy");
-    let italico = nome.contains("italic") || nome.contains("oblique");
+    // Peso numérico de gerador variável (`Inter-700`): 600+
+    // é negrito, mesmo sem a palavra Bold no nome.
+    let peso_numerico = nome
+        .split(|c: char| !c.is_ascii_digit())
+        .filter_map(|parte| parte.parse::<u32>().ok())
+        .any(|n| (600..=900).contains(&n) && n % 100 == 0);
+    let negrito = grudado.contains("bold")
+        || grudado.contains("black")
+        || grudado.contains("heavy")
+        || peso_numerico;
+    let italico = grudado.contains("italic") || grudado.contains("oblique");
     (familia, negrito, italico)
 }
 

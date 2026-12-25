@@ -276,16 +276,22 @@ pub fn construir(
     // natural de uma letra) e a posição acompanha a rolagem
     // grudada no documento, inclusive parcialmente fora da
     // tela, sem pular pra dentro.
-    let camada = gtk4::Fixed::new();
+    // Layout próprio de alocação exata: GtkFixed alocava o
+    // tamanho natural do Entry e a borda do campo crescia
+    // ao editar, passando da área reconhecida.
+    let camada_layout = CamadaExataLayout::new();
+    let camada = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
+    camada.set_layout_manager(Some(camada_layout.clone()));
     camada.set_can_target(false);
-    for editor in [
-        entrada.upcast_ref::<gtk4::Widget>(),
-        texto.upcast_ref::<gtk4::Widget>(),
-        sugestao.upcast_ref::<gtk4::Widget>(),
+    for (nome, editor) in [
+        ("entrada", entrada.upcast_ref::<gtk4::Widget>()),
+        ("texto", texto.upcast_ref::<gtk4::Widget>()),
+        ("sugestao", sugestao.upcast_ref::<gtk4::Widget>()),
     ] {
+        editor.set_widget_name(nome);
         editor.set_halign(gtk4::Align::Fill);
         editor.set_valign(gtk4::Align::Fill);
-        camada.put(editor, 0.0, 0.0);
+        camada.append(editor);
     }
     // A folha desenhada para antes das barras de rolagem: sem
     // isto ela pintava por cima e a barra "não existia" (era o
@@ -423,6 +429,7 @@ pub fn construir(
         },
         botao_lateral: botao_lateral.clone(),
         camada,
+        camada_layout,
         rotulo_data,
         rotulo_assinatura,
         botao_data: botao_data.clone(),
@@ -703,9 +710,9 @@ pub(in super::super) fn instalar_css() {
          scrollbar.horizontal { min-height: 14px; } \
          scrollbar.horizontal slider { min-height: 10px; } \
          .campo-folha { background: rgba(120,170,255,0.15); border: 1px solid rgba(60,110,220,0.7); \
-         border-radius: 3px; padding: 0 2px; min-height: 0; } \
+         border-radius: 3px; padding: 0 2px; min-height: 0; outline: none; box-shadow: none; } \
          .bloco-folha { background: rgba(255,170,80,0.10); border: 1px solid rgba(210,110,20,0.85); \
-         border-radius: 3px; } \
+         border-radius: 3px; outline: none; box-shadow: none; } \
          .bloco-folha text { background: transparent; } \
          .fundo-folha, .fundo-folha viewport { background: #8c8f93; } \
          .tela-vazia { background-color: @window_bg_color; color: @window_fg_color; } \

@@ -26,6 +26,8 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
 use std::rc::Rc;
 
+mod camada_exata;
+pub(super) use camada_exata::CamadaExataLayout;
 mod construcao;
 pub(crate) use construcao::*;
 mod ligacoes;
@@ -307,7 +309,10 @@ pub(super) struct Widgets {
     /// e sugestão): posição em coordenadas do documento, sem o
     /// Overlay encolher o editor pro tamanho natural nem
     /// prender a posição dentro da tela ao rolar.
-    pub(super) camada: gtk4::Fixed,
+    pub(super) camada: gtk4::Box,
+    /// Layout da camada: aloca a caixa exata reconhecida
+    /// (GtkFixed alocava o natural e a borda crescia).
+    pub(super) camada_layout: CamadaExataLayout,
     pub(super) rotulo_data: gtk4::Label,
     pub(super) rotulo_assinatura: gtk4::Label,
     pub(super) botao_data: gtk4::Button,
@@ -697,6 +702,10 @@ mod testes_zoom {
         // Conta degenerada também não gera tamanho negativo.
         let (_, _, largura, altura) = alocacao_editor(0.0, 0.0, -5.0, 0.0);
         assert!(largura >= 1 && altura >= 1);
+        // Bordas fracionárias: arredonda esquerda/topo e
+        // direita/baixo, sem a soma passar da área (campo
+        // EXPERIENCIA: borda crescia ao editar).
+        assert_eq!(alocacao_editor(10.6, 20.6, 100.4, 16.4), (11, 21, 100, 16));
     }
 
     #[test]

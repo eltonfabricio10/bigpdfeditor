@@ -356,7 +356,7 @@ impl Barra {
             .filter(|(nome, _)| !nome.trim().is_empty())
             .collect();
         lista.sort_by_key(|a| a.0.to_lowercase());
-        lista.dedup_by(|a, b| a.0.eq_ignore_ascii_case(&b.0));
+        lista.dedup_by(|a, b| bigpdfeditor::fonte_tela::mesma_familia(&a.0, &b.0));
         let lista = Rc::new(lista);
         *self.fontes_sistema.borrow_mut() = Some(lista.clone());
         (lista, true)
@@ -488,7 +488,7 @@ impl Barra {
         let indice_fonte = match (&formato.nome_fonte, &lista_sistema) {
             (Some(nome), Some(lista)) => lista
                 .iter()
-                .position(|(n, _)| n.eq_ignore_ascii_case(nome))
+                .position(|(n, _)| bigpdfeditor::fonte_tela::mesma_familia(n, nome))
                 .map(|i| i + desloc)
                 .unwrap_or(0),
             (None, Some(lista))
@@ -496,7 +496,11 @@ impl Barra {
             {
                 nome_detectada
                     .as_ref()
-                    .and_then(|nome| lista.iter().position(|(n, _)| n.eq_ignore_ascii_case(nome)))
+                    .and_then(|nome| {
+                        lista
+                            .iter()
+                            .position(|(n, _)| bigpdfeditor::fonte_tela::mesma_familia(n, nome))
+                    })
                     .map(|i| i + desloc)
                     .unwrap_or(0)
             }

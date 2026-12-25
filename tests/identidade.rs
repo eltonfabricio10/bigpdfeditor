@@ -54,6 +54,137 @@ fn nome_da_fonte_humano_e_candidatas() {
     );
 }
 
+#[test]
+fn mesma_fonte_escrita_por_geradores_diferentes_reconhece_igual() {
+    // Defeito do Elton: dois arquivos escritos com a mesma
+    // fonte, o editor reconhecia duas. Cada par abaixo é a
+    // mesma família com o nome escrito por outro gerador.
+    let pares: &[(&[&str], &str)] = &[
+        (
+            &[
+                "ABCDEF+Arial-BoldMT",
+                "Arial Bold",
+                "Arial,Bold",
+                "Arial_Bold",
+                "Arial#20Bold",
+                "ARIAL",
+                "ArialMT",
+                "Arial700",
+            ],
+            "Arial",
+        ),
+        (
+            &[
+                "Times-Roman",
+                "TimesNewRomanPSMT",
+                "Times New Roman",
+                "ABCDEF+TimesNewRomanPS-BoldMT",
+            ],
+            "Times New Roman",
+        ),
+        (&["Courier", "CourierNewPSMT", "Courier New"], "Courier New"),
+        (
+            &[
+                "RobotoCondensed-Bold",
+                "Roboto-BoldCondensed",
+                "Roboto Condensed Bold",
+                "Roboto Condensed",
+            ],
+            "Roboto Condensed",
+        ),
+        (
+            &["Calibri-Light", "Calibri Light", "CalibriLight", "Calibri"],
+            "Calibri",
+        ),
+        (
+            &["SegoeUI-Semibold", "Segoe UI Semibold", "SegoeUI"],
+            "Segoe UI",
+        ),
+        (&["Inter-700", "Inter Bold", "Inter"], "Inter"),
+        (
+            &["HelveticaNeueLTStd-Roman", "Helvetica Neue"],
+            "Helvetica Neue",
+        ),
+        (&["MicrosoftYaHei", "Microsoft YaHei"], "Microsoft YaHei"),
+        (
+            &["OpenSans-ExtraBold", "Open Sans", "OpenSans"],
+            "Open Sans",
+        ),
+        (&["ABCDEF+GHIJKL+Arial", "Arial"], "Arial"),
+    ];
+    for (variantes, esperado) in pares {
+        for variante in *variantes {
+            assert_eq!(fonte_tela::nome_exibicao(variante), *esperado, "{variante}");
+            // Idempotente: o nome mostrado, relido, é ele mesmo
+            // (cópia reaberta reconhece a mesma fonte).
+            assert_eq!(fonte_tela::nome_exibicao(esperado), *esperado);
+            assert!(fonte_tela::mesma_familia(variante, esperado), "{variante}");
+        }
+    }
+    // Distinta de verdade não funde: largura, desenho novo e
+    // clone métrico com nome próprio continuam separados.
+    for (a, b) in [
+        ("Arial", "Arial Narrow"),
+        ("Roboto", "Roboto Condensed"),
+        ("Helvetica", "Helvetica Neue"),
+        ("Arial", "Liberation Sans"),
+        ("Calibri", "Carlito"),
+        ("Open Sans", "Source Sans"),
+    ] {
+        assert!(!fonte_tela::mesma_familia(a, b), "{a} x {b}");
+    }
+    // Estilo também reconhece igual nos dois jeitos de escrever.
+    use bigpdfeditor::fonte::inferir_estilo;
+    assert!(inferir_estilo("Arial-BoldMT").1);
+    assert!(inferir_estilo("Arial Bold").1);
+    assert!(inferir_estilo("Inter-700").1);
+    assert!(!inferir_estilo("Inter-400").1);
+    assert!(inferir_estilo("SegoeUI-Semibold").1);
+    assert_eq!(
+        inferir_estilo("MicrosoftSansSerif").0,
+        bigpdfeditor::modelo::Familia::SemSerifa
+    );
+    assert_eq!(
+        inferir_estilo("Times-Roman").0,
+        bigpdfeditor::modelo::Familia::ComSerifa
+    );
+}
+
+#[test]
+fn bloco_de_dois_arquivos_mesma_fonte_mostra_o_mesmo_nome() {
+    // Pelo caminho do editor (trecho do PDFium -> bloco): o
+    // nome que a lateral mostra é o mesmo nos dois arquivos.
+    let bloco = |nome: &str| {
+        bigpdfeditor::pdfium::Trecho {
+            pagina: 0,
+            indice_objeto: 0,
+            texto: "Experiencia profissional".into(),
+            fonte: bigpdfeditor::pdfium::FonteTrecho {
+                nome: nome.into(),
+                nome_completo: nome.into(),
+                familia: String::new(),
+                embutida: true,
+                peso: 700,
+            },
+            tamanho: 12.0,
+            cor: bigpdfeditor::pdfium::CorRgba {
+                r: 0,
+                g: 0,
+                b: 0,
+                a: 255,
+            },
+            area: Retangulo::new(56.0, 56.0, 300.0, 14.0),
+            invisivel: false,
+        }
+        .bloco()
+    };
+    let um = bloco("Arial-BoldMT");
+    let outro = bloco("Arial Bold");
+    assert_eq!(um.fonte_original, outro.fonte_original);
+    assert_eq!(um.fonte_original.as_deref(), Some("Arial"));
+    assert_eq!(um.formato.negrito, outro.formato.negrito);
+}
+
 fn pdf_variado(caminho: &std::path::Path) {
     // Número branco à esquerda e texto preto à direita na
     // MESMA altura (tabela), mais parágrafo serifado colorido.

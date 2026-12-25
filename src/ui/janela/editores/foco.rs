@@ -33,7 +33,7 @@ pub(in super::super::super) fn mostrar_sugestao(app: &Compartilhado, widgets: &T
     match foto {
         Some((rotulo, pos)) => {
             widgets.sugestao.set_label(&rotulo);
-            posicionar_na_camada(widgets, &widgets.sugestao, pos);
+            posicionar_natural_na_camada(widgets, &widgets.sugestao, pos);
             widgets.sugestao.set_visible(true);
             widgets.sugestao.queue_resize();
         }
