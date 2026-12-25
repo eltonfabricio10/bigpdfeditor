@@ -382,7 +382,9 @@ pub(in super::super) fn atualizar_arrasto(
                 _ => {}
             }
             drop(a);
-            widgets.area.queue_draw();
+            // Dimensões/posição da lateral acompanham o
+            // arrasto ao vivo, não só ao soltar (vídeo).
+            atualizar(app, widgets);
         }
         super::super::janela::TipoArrasto::Forma(i) => {
             let nova = if redimensionando {

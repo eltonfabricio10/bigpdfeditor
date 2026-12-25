@@ -5,10 +5,11 @@ use super::*;
 
 /// Nova área ao arrastar uma alça: cada alça obedece só a
 /// direção dela — topo/baixo só altura, esquerda/direita só
-/// largura, canto os dois eixos. "Manter proporção" vale só
-/// no canto; na alça de lado ele não pode mexer no outro
-/// eixo (regra do Elton: alça do topo só vai pro topo, sem
-/// mexer nas laterais). Lado oposto fica parado. Pura e
+/// largura, canto os dois eixos. Com "Manter proporção"
+/// marcado, qualquer alça mantém a proporção (o outro eixo
+/// acompanha, centrado): marcado e distorcendo na alça de
+/// lado foi o defeito do vídeo do Elton. Desmarcado, vale
+/// só o eixo da alça. Lado oposto fica parado. Pura e
 /// testável.
 pub(in super::super) fn redimensionar_area(
     inicial: Retangulo,
@@ -31,6 +32,20 @@ pub(in super::super) fn redimensionar_area(
     } else if dir_y == -1 {
         altura = (inicial.altura - dy).max(8.0);
         y = inicial.baixo() - altura;
+    }
+    if manter_proporcao && dir_x != 0 && dir_y == 0 && inicial.altura > 0.0 {
+        // Alça de lado com proporção: altura acompanha a
+        // largura, centrada na vertical, lado oposto parado.
+        let proporcao = inicial.largura / inicial.altura;
+        altura = (largura / proporcao).max(8.0);
+        y = inicial.y + (inicial.altura - altura) / 2.0;
+    }
+    if manter_proporcao && dir_y != 0 && dir_x == 0 && inicial.altura > 0.0 {
+        // Alça de topo/baixo com proporção: largura
+        // acompanha a altura, centrada na horizontal.
+        let proporcao = inicial.largura / inicial.altura;
+        largura = (altura * proporcao).max(16.0);
+        x = inicial.x + (inicial.largura - largura) / 2.0;
     }
     if manter_proporcao && dir_x != 0 && dir_y != 0 && inicial.altura > 0.0 {
         // Canto com proporção: os dois eixos andam juntos,

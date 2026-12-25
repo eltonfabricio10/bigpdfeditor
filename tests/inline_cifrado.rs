@@ -507,6 +507,7 @@ fn inline_desce_com_bloco_editado_e_overlay_preserva() {
             deslocamento: (0.0, 0.0),
             largura_extra: 0.0,
             ordem_desenho: usize::MAX,
+            largura_pagina: 0.0,
         }],
         ..Estado::default()
     };
@@ -621,6 +622,7 @@ fn estado_editar() -> Estado {
                     deslocamento: (0.0, 0.0),
                     largura_extra: 0.0,
                     ordem_desenho: usize::MAX,
+                    largura_pagina: 0.0,
         }],
         ..Estado::default()
     }
@@ -1605,6 +1607,7 @@ fn inline_estoura_pra_pagina_extra() {
             deslocamento: (0.0, 0.0),
             largura_extra: 0.0,
             ordem_desenho: usize::MAX,
+            largura_pagina: 0.0,
         }],
         ..Estado::default()
     };

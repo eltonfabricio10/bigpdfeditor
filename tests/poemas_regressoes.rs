@@ -25,6 +25,7 @@ fn bloco(texto: &str, largura: f64, altura: f64, formato: Formatacao) -> Bloco {
         deslocamento: (0.0, 0.0),
         largura_extra: 0.0,
         ordem_desenho: usize::MAX,
+        largura_pagina: 0.0,
     }
 }
 

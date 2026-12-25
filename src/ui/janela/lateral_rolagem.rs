@@ -590,11 +590,15 @@ pub(in super::super) fn aplicar_trechos_editor(
             || "x".to_string(),
             |t| format!("{}", (t * 1000.0).round() as i64),
         );
+        // Elevação com deslocamento: negativa no nome
+        // ("...-15400--3619") quebrava a leitura de volta e
+        // o trecho perdia o tamanho — ÇÕ/COMBINADAS saíam
+        // no tamanho base ao sair da edição (vídeo).
         format!(
             "bpe-trecho-{}-{}-{}",
             cor,
             tamanho,
-            (trecho.elevacao * 1000.0).round() as i64
+            (trecho.elevacao * 1000.0).round() as i64 + 1_000_000
         )
     };
     let usados: Vec<String> = trechos
@@ -729,7 +733,7 @@ pub(in super::super) fn ler_trechos_editor(buffer: &gtk4::TextBuffer) -> Vec<Tre
             if partes.len() != 3 {
                 continue;
             }
-            elevacao = partes[0].parse::<i64>().unwrap_or(0) as f64 / 1000.0;
+            elevacao = (partes[0].parse::<i64>().unwrap_or(1_000_000) - 1_000_000) as f64 / 1000.0;
             if partes[1] != "x" {
                 tamanho = partes[1].parse::<i64>().ok().map(|v| v as f64 / 1000.0);
             }

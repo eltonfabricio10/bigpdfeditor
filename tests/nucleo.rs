@@ -249,6 +249,7 @@ fn editar_empurra_e_estoura_pra_pagina_nova() {
         deslocamento: (0.0, 0.0),
         largura_extra: 0.0,
         ordem_desenho: usize::MAX,
+        largura_pagina: 0.0,
     });
     estado.blocos.push(Bloco {
         pagina: 0,
@@ -265,6 +266,7 @@ fn editar_empurra_e_estoura_pra_pagina_nova() {
         deslocamento: (0.0, 0.0),
         largura_extra: 0.0,
         ordem_desenho: usize::MAX,
+        largura_pagina: 0.0,
     });
 
     let relatorio = pdf_copia::salvar_copia(&original, &copia, &estado).unwrap();
@@ -304,6 +306,7 @@ fn largura_minima_bloco_nao_espreme_texto() {
         deslocamento: (0.0, 0.0),
         largura_extra: 0.0,
         ordem_desenho: usize::MAX,
+        largura_pagina: 0.0,
     };
     // Linha única: mínimo é o texto inteiro.
     let unica = bloco("Imagem de teste", formato.tamanho);
@@ -352,6 +355,7 @@ fn clicar_mover_nao_requebra_frase_nem_paragrafo() {
         deslocamento: (30.0, 40.0),
         largura_extra: 0.0,
         ordem_desenho: usize::MAX,
+        largura_pagina: 0.0,
     };
     // Frase longa linha única, área exata do texto: mover
     // (deslocamento) não joga a última palavra pra baixo.

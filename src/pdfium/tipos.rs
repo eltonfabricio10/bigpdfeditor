@@ -216,6 +216,7 @@ impl Trecho {
             deslocamento: (0.0, 0.0),
             largura_extra: 0.0,
             ordem_desenho: usize::MAX,
+            largura_pagina: 0.0,
         }
     }
 }
@@ -655,7 +656,18 @@ pub fn aplicar_fonte_real(blocos: &mut [Bloco], trechos: &[Trecho]) {
                     .map(|o| o.area.baixo())
                     .fold(f64::MIN, f64::max);
                 if baixo_linha > f64::MIN {
-                    (baixo_linha - t.area.baixo()).clamp(-formato_t.tamanho, formato_t.tamanho)
+                    let bruto =
+                        (baixo_linha - t.area.baixo()).clamp(-formato_t.tamanho, formato_t.tamanho);
+                    // Cedilha/til passam da base sem o trecho
+                    // estar rebaixado: small caps com Ç media
+                    // elevação de -3,6 e o trecho saía maior/
+                    // deslocado ao editar. Só elevação de
+                    // verdade (sobrescrito/subscrito) conta.
+                    if bruto.abs() < formato_t.tamanho * 0.28 {
+                        0.0
+                    } else {
+                        bruto
+                    }
                 } else {
                     0.0
                 }

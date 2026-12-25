@@ -114,9 +114,16 @@ pub(in super::super) fn desenhar_texto_bloco(
         formato_medida.nome_fonte = Some(nome.to_string());
     }
     let escala = reflow::escala_trechos(bloco, &formato_medida);
+    // Medir largura/geometria na mesma fonte da quebra,
+    // respeitando tamanho/estilo de cada trecho.
+    let medir_tela = |t: &str, f: &Formatacao| {
+        let mut f = f.clone();
+        f.nome_fonte = formato_medida.nome_fonte.clone();
+        reflow::largura_texto(t, &f)
+    };
     let linhas = reflow::quebrar_paragrafo_medido(
         &bloco.texto,
-        reflow::largura_bloco_com(bloco, &|t, f| reflow::largura_texto(t, f)),
+        reflow::largura_bloco_com(bloco, &medir_tela),
         &formato_medida,
         &|t| reflow::largura_texto(t, &formato_medida) * escala,
     );
@@ -127,7 +134,12 @@ pub(in super::super) fn desenhar_texto_bloco(
         // Linha que cruza a margem de baixo continua na página
         // nova da cópia; na folha ela some em vez de invadir o
         // rodapé.
-        if y + bloco.formato.altura_linha() > limite + 0.5 {
+        // Linha de estouro aparece na margem de baixo em
+        // vez de sumir cortada no pé da página (vídeo do
+        // Elton): na cópia ela continua na página nova,
+        // aqui o usuário vê que o texto existe. Só some
+        // o que passaria da folha inteira.
+        if y > limite + 36.0 {
             continue;
         }
         let recuo = if linha.primeira {
@@ -148,9 +160,10 @@ pub(in super::super) fn desenhar_texto_bloco(
         // Mesma conta da cópia: centro/direita deslocam,
         // justificado distribui nos espaços (forçar
         // esquerda por segmento perdia a justificação).
+        let (geo_x, geo_largura) = reflow::geometria_bloco_com(bloco, &medir_tela);
         let (dx, extra_espaco) = reflow::posicao_linha(
             bloco.formato.alinhamento,
-            bloco.largura_atual() - recuo,
+            geo_largura - recuo,
             largura_total,
             linha.texto.matches(' ').count(),
             i + 1 == total,
@@ -162,9 +175,9 @@ pub(in super::super) fn desenhar_texto_bloco(
             formato_desenho.espacamento_palavras += extra_espaco;
             desloc_x += desenhar_linha_texto_fonte_base(
                 contexto,
-                bloco.area.x + bloco.deslocamento.0 + recuo + dx + desloc_x,
+                geo_x + recuo + dx + desloc_x,
                 y - elevacao,
-                bloco.largura_atual() - recuo - dx - desloc_x,
+                geo_largura - recuo - dx - desloc_x,
                 texto,
                 &formato_desenho,
                 i + 1 == total,
@@ -233,6 +246,14 @@ fn mostrar_espacado_fonte(
         }
         contexto.move_to(cx, base);
         let _ = contexto.show_text(&texto);
+        // Avanço medido na face que desenhou: medir depois
+        // de restaurar a embutida dava o avanço do .notdef
+        // do subset e a letra nova saía espaçada na prévia
+        // ("t est e de edi t ar", vídeo do Elton).
+        let avanco = contexto
+            .text_extents(&texto)
+            .map(|e| e.x_advance())
+            .unwrap_or(formato.tamanho * 0.5);
         if sem_glifo(c)
             && let Some(nome) = fonte_tela
         {
@@ -246,10 +267,6 @@ fn mostrar_espacado_fonte(
                 0.0,
             ));
         }
-        let avanco = contexto
-            .text_extents(&texto)
-            .map(|e| e.x_advance())
-            .unwrap_or(formato.tamanho * 0.5);
         cx += avanco
             + formato.espacamento_letras
             + if c == ' ' {
@@ -469,6 +486,7 @@ mod tests {
             deslocamento: (0.0, 0.0),
             largura_extra: 0.0,
             ordem_desenho: usize::MAX,
+            largura_pagina: 0.0,
         }
     }
 

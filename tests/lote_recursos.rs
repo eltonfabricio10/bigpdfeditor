@@ -48,6 +48,7 @@ fn bloco(pagina: usize, y: f64, texto: &str, formato: Formatacao) -> Bloco {
         deslocamento: (0.0, 0.0),
         largura_extra: 0.0,
         ordem_desenho: usize::MAX,
+        largura_pagina: 0.0,
     }
 }
 
@@ -691,6 +692,7 @@ fn quebra_em_bloco_vazio_empurra_so_o_excesso() {
         deslocamento: (0.0, 0.0),
         largura_extra: 0.0,
         ordem_desenho: usize::MAX,
+        largura_pagina: 0.0,
     };
     // Uma quebra a mais = uma altura de linha (15), não duas.
     assert_eq!(reflow::delta_empurra(&bloco, 4), 15.0);

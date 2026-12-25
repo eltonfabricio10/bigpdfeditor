@@ -130,6 +130,7 @@ fn heranca_formato_e_trecho_cor_tamanho() {
         deslocamento: (0.0, 0.0),
         largura_extra: 0.0,
         ordem_desenho: usize::MAX,
+        largura_pagina: 0.0,
     };
     deteccao_pdf::herdar_fontes(&caminho, 0, std::slice::from_mut(&mut bloco));
     assert!((bloco.formato.espacamento_letras - 3.0 * 0.65).abs() < 0.01);
@@ -229,6 +230,7 @@ fn copia_mantem_tc_tz_do_titulo() {
         deslocamento: (0.0, 0.0),
         largura_extra: 0.0,
         ordem_desenho: usize::MAX,
+        largura_pagina: 0.0,
     });
     bigpdfeditor::pdf_copia::salvar_copia(&original, &copia, &estado).unwrap();
     let grupos = grupos(&copia);

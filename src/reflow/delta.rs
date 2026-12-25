@@ -70,7 +70,13 @@ pub fn delta_empurra(bloco: &Bloco, linhas_novas: usize) -> f64 {
         let largura = largura_bloco(bloco);
         let originais_quebradas =
             quebrar_paragrafo(&bloco.texto_original, largura, &bloco.formato_original).len();
-        if linhas_novas <= originais_quebradas {
+        // Só confia na quebra do original quando a estimativa
+        // errou feio (linhas fundidas: diferença de 2+). Com
+        // diferença de 1 é a fonte da tela um fio mais larga:
+        // a prévia desenha a linha a mais de verdade e o
+        // vizinho tem que descer, senão sobrepõe a lista
+        // (título Participações do vídeo).
+        if linhas_novas <= originais_quebradas && originais_quebradas as f64 >= originais + 2.0 {
             return 0.0;
         }
     }
@@ -177,6 +183,44 @@ pub fn linhas_bloco(bloco: &Bloco) -> usize {
 /// palavra pra baixo: usá-la na moldura fazia a seleção
 /// pós-edição maior e deslocada da prévia (Aula 29, foto
 /// do Elton; a linha de baixo, sem editar, estava certa).
+/// Geometria efetiva (x, largura) da linha única que
+/// cresceu editando: a caixa expandida ancorada pelo
+/// alinhamento (centro expande pros dois lados, direita
+/// ancora à direita). Editor, prévia, cópia e seleção usam
+/// a mesma — expandir só a largura de quebra mantendo o x
+/// fazia o título centrado vazar pra direita editando e
+/// quebrar ao sair. Parágrafo e linha sem crescimento
+/// ficam na área atual.
+pub fn geometria_bloco_com(bloco: &Bloco, medir: &dyn Fn(&str, &Formatacao) -> f64) -> (f64, f64) {
+    let x = bloco.area.x + bloco.deslocamento.0;
+    let atual = bloco.largura_atual();
+    let linha_unica = !bloco.texto.contains('\n')
+        && bloco.area.altura <= bloco.formato.tamanho * 1.8
+        && bloco.largura_extra == 0.0
+        && !bloco.eh_inserido();
+    if !linha_unica {
+        return (x, atual);
+    }
+    let largura = largura_bloco_com(bloco, medir).max(atual);
+    let x = match bloco.formato.alinhamento {
+        Alinhamento::Centro => x + atual / 2.0 - largura / 2.0,
+        Alinhamento::Direita => x + atual - largura,
+        _ => x,
+    };
+    (x, largura)
+}
+
+pub fn geometria_bloco(bloco: &Bloco) -> (f64, f64) {
+    let original = bloco.fonte_original.clone();
+    geometria_bloco_com(bloco, &|t, f| {
+        let mut f = f.clone();
+        if f.nome_fonte.is_none() {
+            f.nome_fonte = original.clone();
+        }
+        largura_texto(t, &f)
+    })
+}
+
 pub fn area_bloco(bloco: &Bloco) -> Retangulo {
     let altura = if bloco.eh_inserido() {
         (linhas_bloco(bloco) as f64 * bloco.formato.altura_linha())
@@ -214,12 +258,19 @@ pub fn area_bloco(bloco: &Bloco) -> Retangulo {
     } else {
         bloco.largura_atual()
     };
-    Retangulo::new(
-        bloco.area.x + bloco.deslocamento.0,
-        bloco.area.y + bloco.deslocamento.1,
-        largura,
-        altura,
-    )
+    // Linha única editada que expandiu pra caber: a caixa
+    // é a geometria efetiva (mesma da prévia/editor), não a
+    // área estreita original com o texto vazando dela.
+    let (geo_x, geo_largura) = geometria_bloco(bloco);
+    // Só quando cresceu de verdade: um fio a mais (x no
+    // rótulo) não estica a caixa, como antes.
+    let (x, largura) = if bloco.foi_editado() && geo_largura > largura + bloco.formato.tamanho * 1.2
+    {
+        (geo_x, geo_largura)
+    } else {
+        (bloco.area.x + bloco.deslocamento.0, largura)
+    };
+    Retangulo::new(x, bloco.area.y + bloco.deslocamento.1, largura, altura)
 }
 
 /// Altura do editor do parágrafo: clicar pra editar NÃO

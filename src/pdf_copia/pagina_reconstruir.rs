@@ -275,9 +275,11 @@ pub(super) fn reconstruir_pagina(
                     fonte_de(formato, *run_novo).largura(texto, formato)
                 })
                 .sum();
+            let (geo_x, geo_largura) =
+                reflow::geometria_bloco_com(bloco, &|t, f| info.fonte.largura(t, f));
             let (dx, extra_espaco) = reflow::posicao_linha(
                 bloco.formato.alinhamento,
-                bloco.largura_atual() - recuo,
+                geo_largura - recuo,
                 largura_total,
                 linha.texto.matches(' ').count(),
                 ultima,
@@ -289,9 +291,9 @@ pub(super) fn reconstruir_pagina(
                 formato_desenho.alinhamento = crate::modelo::Alinhamento::Esquerda;
                 formato_desenho.espacamento_palavras += extra_espaco;
                 let desenho = LinhaDesenho {
-                    x: bloco.area.x + bloco.deslocamento.0 + recuo + dx + desloc_x,
+                    x: geo_x + recuo + dx + desloc_x,
                     y_topo: y_destino,
-                    largura: bloco.largura_atual() - recuo - dx - desloc_x,
+                    largura: geo_largura - recuo - dx - desloc_x,
                     linha: texto,
                     formato: &formato_desenho,
                     fonte: fonte_segmento,

@@ -485,6 +485,7 @@ pub fn blocos_com_padroes_largura(
                     deslocamento: (0.0, 0.0),
                     largura_extra: 0.0,
                     ordem_desenho: usize::MAX,
+                    largura_pagina: largura_estimada,
                 });
                 metas.push((
                     linha.area.x,
@@ -575,6 +576,7 @@ pub fn blocos_com_padroes_largura(
                 deslocamento: (0.0, 0.0),
                 largura_extra: 0.0,
                 ordem_desenho: usize::MAX,
+                largura_pagina: largura_estimada,
             });
         }
     }

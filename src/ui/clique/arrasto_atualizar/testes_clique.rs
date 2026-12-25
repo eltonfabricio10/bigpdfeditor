@@ -130,24 +130,18 @@ pub(in super::super) fn alcas_obedecem_a_direcao() {
     );
     let n = super::super::redimensionar_area(ini, (0, -1), 99.0, -20.0, false);
     assert_eq!((n.x, n.y, n.largura, n.altura), (100.0, 80.0, 200.0, 120.0));
-    // Com proporção ligada, alça de lado continua só no
-    // eixo dela (regra do Elton): topo só altura sem mexer
-    // nas laterais, esquerda só largura sem mexer em
-    // cima/baixo — mesmo arrastando torto.
+    // Com proporção ligada, qualquer alça mantém a
+    // proporção (vídeo do Elton: lateral distorcia com a
+    // caixa marcada): o outro eixo acompanha centrado,
+    // lado oposto parado.
     let n = super::super::redimensionar_area(ini, (0, -1), 99.0, -20.0, true);
-    assert_eq!((n.x, n.y, n.largura, n.altura), (100.0, 80.0, 200.0, 120.0));
+    assert_eq!((n.x, n.y, n.largura, n.altura), (80.0, 80.0, 240.0, 120.0));
     let n = super::super::redimensionar_area(ini, (0, 1), 99.0, 20.0, true);
-    assert_eq!(
-        (n.x, n.y, n.largura, n.altura),
-        (100.0, 100.0, 200.0, 120.0)
-    );
+    assert_eq!((n.x, n.y, n.largura, n.altura), (80.0, 100.0, 240.0, 120.0));
     let n = super::super::redimensionar_area(ini, (-1, 0), -40.0, 99.0, true);
-    assert_eq!((n.x, n.y, n.largura, n.altura), (60.0, 100.0, 240.0, 100.0));
+    assert_eq!((n.x, n.y, n.largura, n.altura), (60.0, 90.0, 240.0, 120.0));
     let n = super::super::redimensionar_area(ini, (1, 0), 40.0, 99.0, true);
-    assert_eq!(
-        (n.x, n.y, n.largura, n.altura),
-        (100.0, 100.0, 240.0, 100.0)
-    );
+    assert_eq!((n.x, n.y, n.largura, n.altura), (100.0, 90.0, 240.0, 120.0));
     // Canto com proporção: dois eixos juntos, canto oposto
     // parado — inclusive arrastando reto pra baixo.
     let n = super::super::redimensionar_area(ini, (1, 1), 0.0, 20.0, true);
@@ -169,16 +163,17 @@ pub(in super::super) fn alcas_obedecem_a_direcao() {
     // lado oposto parado.
     let n = super::super::redimensionar_area(ini, (0, -1), 0.0, -500.0, true);
     let (n, _, guia_y) = super::super::encaixar_borda_pagina(n, ini, (0, -1), (595.0, 842.0), 5.0);
+    // Com proporção, a largura acompanha centrada.
     assert_eq!(
         (n.x, n.y, n.largura, n.baixo()),
-        (100.0, -400.0, 200.0, 200.0)
+        (-400.0, -400.0, 1200.0, 200.0)
     );
     assert_eq!(guia_y, None);
     let n = super::super::redimensionar_area(ini, (1, 0), 500.0, 0.0, true);
     let (n, guia_x, _) = super::super::encaixar_borda_pagina(n, ini, (1, 0), (595.0, 842.0), 5.0);
     assert_eq!(
         (n.x, n.y, n.direita(), n.altura),
-        (100.0, 100.0, 800.0, 100.0)
+        (100.0, -25.0, 800.0, 350.0)
     );
     assert_eq!(guia_x, None);
     // Cursor de seta dupla na direção de cada alça.

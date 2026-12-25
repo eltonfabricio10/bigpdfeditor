@@ -35,6 +35,7 @@ fn bloco(texto: &str, formato: Formatacao, altura: f64) -> Bloco {
         deslocamento: (0.0, 0.0),
         largura_extra: 0.0,
         ordem_desenho: usize::MAX,
+        largura_pagina: 0.0,
     }
 }
 
@@ -227,4 +228,53 @@ fn campo_e_caixinha_voltam_ao_reabrir_a_copia() {
     );
     assert_eq!(relido2.campos[0].texto, "Elton Teste");
     assert!(relido2.caixinhas[0].marcada);
+}
+
+#[test]
+fn titulo_centrado_curto_que_cresce_expande_sem_quebrar() {
+    // Vídeo do Elton (Aula 29): digitar palavras num título
+    // centrado curto quebrava na caixa estreita, vazava pra
+    // direita editando e empurrava a página ao sair. A caixa
+    // expande ancorada no centro até caber na folha.
+    let formato = Formatacao {
+        tamanho: 22.0,
+        alinhamento: Alinhamento::Centro,
+        ..Formatacao::default()
+    };
+    let mut b = bloco("AULA 29", formato, 16.2);
+    b.area = Retangulo::new(263.3, 89.3, 84.4, 16.2);
+    b.largura_pagina = 612.0;
+    b.texto = "AULA 29 teste de editar".to_string();
+    assert_eq!(reflow::linhas_bloco(&b), 1);
+    assert_eq!(reflow::delta_empurra(&b, 1), 0.0);
+    let (x, largura) = reflow::geometria_bloco(&b);
+    assert!(largura > 200.0, "largura {largura}");
+    // Centro preservado: expande pros dois lados.
+    assert!(((x + largura / 2.0) - (263.3 + 84.4 / 2.0)).abs() < 0.01);
+    let area = reflow::area_bloco(&b);
+    assert!((area.x - x).abs() < 0.01 && (area.largura - largura).abs() < 0.01);
+}
+
+#[test]
+fn linha_unica_que_nao_cabe_na_folha_quebra_e_empurra() {
+    // Título longo à esquerda + palavras: nem expandindo
+    // até a margem cabe — quebra e empurra o vizinho, sem
+    // sobrepor a lista (Participações do vídeo).
+    let formato = Formatacao {
+        tamanho: 22.0,
+        alinhamento: Alinhamento::Esquerda,
+        ..Formatacao::default()
+    };
+    let mut b = bloco("PARTICIPACOES COMBINADAS ANTES DA CONTACAO", formato, 19.2);
+    b.area = Retangulo::new(82.1, 403.5, 448.8, 19.2);
+    b.largura_pagina = 612.0;
+    b.texto.push_str(" teste de editar");
+    let linhas = reflow::linhas_bloco(&b);
+    assert_eq!(linhas, 2);
+    assert!(reflow::delta_empurra(&b, linhas) > 0.0);
+    // Um caractere a mais continua numa linha só.
+    let mut c = b.clone();
+    c.texto = format!("{}x", c.texto_original);
+    assert_eq!(reflow::linhas_bloco(&c), 1);
+    assert_eq!(reflow::delta_empurra(&c, 1), 0.0);
 }

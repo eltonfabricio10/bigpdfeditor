@@ -157,8 +157,28 @@ pub(in super::super::super) fn posicionar_editores(app: &Compartilhado, widgets:
                     // Sem folga extra: largura_bloco já traz a
                     // folga do conteúdo; somar outra alargava
                     // o editor além da área do hover (Aula 29).
+                    // Linha única centrada/direita que cresceu:
+                    // o editor expande ancorado pelo
+                    // alinhamento, igual à prévia — manter o x
+                    // original fazia o texto vazar pra direita
+                    // editando e pular ao sair (Aula 29).
+                    let x_editor = if multilinha {
+                        bloco.area.x + bloco.deslocamento.0
+                    } else {
+                        match bloco.formato.alinhamento {
+                            Alinhamento::Centro => {
+                                bloco.area.x + bloco.deslocamento.0 + bloco.largura_atual() / 2.0
+                                    - largura_editor / 2.0
+                            }
+                            Alinhamento::Direita => {
+                                bloco.area.x + bloco.deslocamento.0 + bloco.largura_atual()
+                                    - largura_editor
+                            }
+                            _ => bloco.area.x + bloco.deslocamento.0,
+                        }
+                    };
                     let area = Retangulo::new(
-                        bloco.area.x + bloco.deslocamento.0 - 1.0 / a.zoom,
+                        x_editor - 1.0 / a.zoom,
                         // TextView põe a 1ª linha ~2px abaixo do
                         // topo da caixa: sobe 2px pra abrir sobre
                         // o texto original, sem deslocar pra baixo.

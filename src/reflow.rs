@@ -207,6 +207,34 @@ fn largura_moldada_cache(texto: &str, formato: &Formatacao) -> Option<f64> {
     largura
 }
 
+/// Largura (fração do tamanho) do caractere na fonte
+/// reserva genérica da família, em cache.
+fn largura_reserva(c: char, formato: &Formatacao) -> f64 {
+    use std::collections::HashMap;
+    use std::sync::{Mutex, OnceLock};
+    type Cache = Mutex<HashMap<(u8, bool, bool, char), f64>>;
+    static CACHE: OnceLock<Cache> = OnceLock::new();
+    let chave = (formato.familia as u8, formato.negrito, formato.italico, c);
+    let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    if let Ok(guardado) = cache.lock()
+        && let Some(largura) = guardado.get(&chave)
+    {
+        return *largura;
+    }
+    let mut generico = formato.clone();
+    generico.nome_fonte = None;
+    let largura = fonte_do_estilo(&generico)
+        .and_then(|fonte| fonte.glifo(c).map(|gid| fonte.largura_glifo(gid)))
+        .unwrap_or_else(|| fracao_char(c, formato.familia));
+    if let Ok(mut guardado) = cache.lock() {
+        if guardado.len() > 4096 {
+            guardado.clear();
+        }
+        guardado.insert(chave, largura);
+    }
+    largura
+}
+
 pub fn largura_texto(texto: &str, formato: &Formatacao) -> f64 {
     // Espaçamento/escala herdados do PDF entram na largura:
     // sem isso a quebra de linha do título com tracking ou
@@ -240,10 +268,22 @@ fn largura_natural(texto: &str, formato: &Formatacao) -> f64 {
                 cobertos += 1;
                 soma += fonte.largura_glifo(gid);
             } else {
-                soma += fracao_char(c, formato.familia);
+                // Fora do subset: mede na reserva real que a
+                // prévia/editor desenham, não na fração média
+                // — fração larga quebrava a linha editada na
+                // prévia onde o editor mostrava uma só.
+                soma += largura_reserva(c, formato);
             }
         }
-        if total == 0 || cobertos * 2 >= total {
+        // Moldagem mundial só pra texto mundial de verdade
+        // (árabe, CJK, emoji): palavra latina fora do subset
+        // ("editar" no título Montserrat) caía nela, media
+        // mais larga que a reserva desenhada e a prévia
+        // quebrava a linha que o editor mostrava inteira.
+        let mundial = texto
+            .chars()
+            .any(|c| (0x590..=0xfff).contains(&(c as u32)) || (c as u32) >= 0x2500);
+        if total == 0 || cobertos * 2 >= total || !mundial {
             return soma * formato.tamanho;
         }
         // Não cobre (CJK, árabe, emoji): moldagem mundial real.
@@ -323,8 +363,9 @@ pub fn largura_bloco_com(bloco: &Bloco, medir: &dyn Fn(&str, &Formatacao) -> f64
         // Small caps: medir no tamanho base superestima
         // e a folga era negada (título Aula 29 quebrava
         // na prévia). Escala dos trechos igual à quebra.
-        let conteudo =
-            folga(medir(&bloco.texto, &bloco.formato) * escala_trechos(bloco, &bloco.formato));
+        let conteudo = folga(
+            medir(&bloco.texto, &bloco.formato) * escala_trechos_com(bloco, &bloco.formato, medir),
+        );
         // Folga conta do texto original medido na mesma
         // fonte da tela, não da área detectada: fonte da
         // tela mais larga que a do PDF (título da ficha:
@@ -333,12 +374,41 @@ pub fn largura_bloco_com(bloco: &Bloco, medir: &dyn Fn(&str, &Formatacao) -> f64
         // em 1. A seleção continua na área original —
         // largura_bloco é só a largura de quebra.
         let conteudo_original = folga(
-            medir(&bloco.texto_original, &bloco.formato) * escala_trechos(bloco, &bloco.formato),
+            medir(&bloco.texto_original, &bloco.formato)
+                * escala_trechos_com(bloco, &bloco.formato, medir),
         );
         if conteudo <= conteudo_original.max(atual) + bloco.formato.tamanho * 1.2 {
             return atual.max(conteudo);
         }
-        return atual;
+        // Cresceu de verdade (título curto + palavras): a
+        // caixa expande até caber na folha, ancorada pelo
+        // alinhamento, antes de quebrar. Quebrar na caixa
+        // estreita original fazia o editor crescer vazio pra
+        // baixo, o texto vazar pra direita e, ao sair, a
+        // prévia quebrar palavra/letra espaçada empurrando
+        // a página (vídeo do Elton, Aula 29). Só quebra —
+        // e aí empurra sem sobrepor — quando nem na folha
+        // cabe em uma linha.
+        let _ = conteudo_original;
+        let margem = 24.0;
+        let x = bloco.area.x + bloco.deslocamento.0;
+        let disponivel = if bloco.largura_pagina > 0.0 {
+            match bloco.formato.alinhamento {
+                crate::modelo::Alinhamento::Centro => {
+                    let centro = x + atual / 2.0;
+                    2.0 * (centro - margem).min(bloco.largura_pagina - margem - centro)
+                }
+                crate::modelo::Alinhamento::Direita => x + atual - margem,
+                _ => bloco.largura_pagina - margem - x,
+            }
+        } else {
+            // Sem largura da página conhecida não expande:
+            // parágrafo sintético de uma linha com texto
+            // longo tem que quebrar e empurrar, não virar
+            // linha única gigante fora da folha.
+            atual
+        };
+        return atual.max(conteudo.min(disponivel.max(atual)));
     }
     if linha_unica_inalterada(bloco) {
         // Linha única inalterada acompanha o conteúdo: clicar/
@@ -348,7 +418,7 @@ pub fn largura_bloco_com(bloco: &Bloco, medir: &dyn Fn(&str, &Formatacao) -> f64
         // Small caps pelos trechos, igual à editada: medir
         // tudo no tamanho base alargava a moldura do título.
         return atual.max(folga(
-            medir(&bloco.texto, &bloco.formato) * escala_trechos(bloco, &bloco.formato),
+            medir(&bloco.texto, &bloco.formato) * escala_trechos_com(bloco, &bloco.formato, medir),
         ));
     }
     if bloco.largura_extra == 0.0
@@ -444,15 +514,26 @@ pub fn largura_minima_bloco(bloco: &Bloco) -> f64 {
 /// linha que no editor cabia (Aula 29). 1,0 sem trechos de
 /// tamanho.
 pub fn escala_trechos(bloco: &Bloco, formato: &Formatacao) -> f64 {
+    escala_trechos_com(bloco, formato, &|t, f| largura_texto(t, f))
+}
+
+/// Escala medindo com a fonte de quem desenha: largura de
+/// quebra numa fonte e quebra noutra fazia a linha editada
+/// quebrar na prévia onde o editor mostrava uma só.
+pub fn escala_trechos_com(
+    bloco: &Bloco,
+    formato: &Formatacao,
+    medir: &dyn Fn(&str, &Formatacao) -> f64,
+) -> f64 {
     if !bloco.trechos.iter().any(|t| t.tamanho.is_some()) {
         return 1.0;
     }
     let segmentos = crate::modelo::segmentos_linha(&bloco.texto, 0, &bloco.trechos, formato);
     let com_trechos: f64 = segmentos
         .iter()
-        .map(|(texto, formato, _, _)| largura_texto(texto, formato))
+        .map(|(texto, formato, _, _)| medir(texto, formato))
         .sum();
-    let base = largura_texto(&bloco.texto, formato);
+    let base = medir(&bloco.texto, formato);
     if base > 0.0 {
         (com_trechos / base).clamp(0.3, 2.0)
     } else {

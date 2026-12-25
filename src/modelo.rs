@@ -443,6 +443,11 @@ pub struct Bloco {
     /// manda. Sem herança fica `usize::MAX` (texto manda,
     /// que é o uso pesado).
     pub ordem_desenho: usize,
+    /// Largura da página do bloco (0 = desconhecida):
+    /// linha única editada que cresce expande a caixa até
+    /// caber na folha antes de quebrar (título centrado
+    /// curto digitado quebrava na caixa estreita).
+    pub largura_pagina: f64,
 }
 
 impl Bloco {
@@ -493,6 +498,7 @@ impl Bloco {
             deslocamento: (0.0, 0.0),
             largura_extra: 0.0,
             ordem_desenho: usize::MAX,
+            largura_pagina: 0.0,
         }
     }
 
@@ -527,6 +533,7 @@ impl Bloco {
             deslocamento: (0.0, 0.0),
             largura_extra: 0.0,
             ordem_desenho: usize::MAX,
+            largura_pagina: tamanho_pagina.0,
         }
     }
 
