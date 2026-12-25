@@ -192,6 +192,7 @@ fn bloco(pagina: usize, area: Retangulo, original: &str, texto: &str) -> Bloco {
         trechos_originais: Vec::new(),
         deslocamento: (0.0, 0.0),
         largura_extra: 0.0,
+        ordem_desenho: usize::MAX,
     }
 }
 

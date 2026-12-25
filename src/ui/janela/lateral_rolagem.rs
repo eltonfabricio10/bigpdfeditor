@@ -664,6 +664,52 @@ pub(in super::super) fn aplicar_trechos_editor(
     }
 }
 
+/// Tc/Tw herdados no editor de parágrafo via Pango:
+/// `letter-spacing` geral = Tc; nos espaços, Tc+Tw (Tw é o
+/// extra depois do espaço, igual ao PDF). Tags próprias,
+/// fora da leitura de trechos de estilo.
+pub(in super::super) fn aplicar_espacamento_editor(
+    buffer: &gtk4::TextBuffer,
+    espacamento_letras_px: f64,
+    espacamento_palavras_px: f64,
+) {
+    let escala = gtk4::pango::SCALE as f64;
+    let tag = |nome: &str, valor_px: f64| {
+        let tag = match buffer.tag_table().lookup(nome) {
+            Some(tag) => tag,
+            None => {
+                let tag = gtk4::TextTag::new(Some(nome));
+                buffer.tag_table().add(&tag);
+                tag
+            }
+        };
+        // GtkTextTag não aceita letter-spacing negativo
+        // (panic): kern apertado entra pelo tamanho do
+        // editor em posicionar, aqui só o positivo.
+        tag.set_letter_spacing(((valor_px * escala).round() as i32).max(0));
+        tag
+    };
+    let geral = tag("bpe-espaco-letras", espacamento_letras_px);
+    let palavras = tag(
+        "bpe-espaco-palavras",
+        espacamento_letras_px + espacamento_palavras_px,
+    );
+    let (inicio, fim) = buffer.bounds();
+    if espacamento_letras_px.abs() > 0.01 {
+        buffer.apply_tag(&geral, &inicio, &fim);
+    }
+    if espacamento_palavras_px.abs() > 0.01 {
+        let texto = buffer.text(&inicio, &fim, false);
+        for (i, c) in texto.chars().enumerate() {
+            if c == ' ' {
+                let de = buffer.iter_at_offset(i as i32);
+                let ate = buffer.iter_at_offset(i as i32 + 1);
+                buffer.apply_tag(&palavras, &de, &ate);
+            }
+        }
+    }
+}
+
 pub(in super::super) fn ler_trechos_editor(buffer: &gtk4::TextBuffer) -> Vec<TrechoEstilo> {
     let total = buffer.char_count().max(0) as usize;
     let mut trechos = Vec::new();

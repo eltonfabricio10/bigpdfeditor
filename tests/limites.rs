@@ -61,6 +61,7 @@ fn vetorial_abaixo_desce_junto() {
         trechos_originais: Vec::new(),
         deslocamento: (0.0, 0.0),
         largura_extra: 0.0,
+        ordem_desenho: usize::MAX,
     });
     pdf_copia::salvar_copia(&original, &copia, &estado).unwrap();
 
@@ -120,6 +121,7 @@ fn vetorial_estoura_pra_pagina_nova_sem_duplicar() {
         trechos_originais: Vec::new(),
         deslocamento: (0.0, 0.0),
         largura_extra: 0.0,
+        ordem_desenho: usize::MAX,
     });
     let relatorio = pdf_copia::salvar_copia(&original, &copia, &estado).unwrap();
     assert!(relatorio.paginas_novas >= 1);
@@ -176,6 +178,7 @@ fn fonte_original_embutida_e_reutilizada() {
         trechos_originais: Vec::new(),
         deslocamento: (0.0, 0.0),
         largura_extra: 0.0,
+        ordem_desenho: usize::MAX,
     });
     let relatorio = pdf_copia::salvar_copia(&original, &copia, &estado).unwrap();
     assert!(
@@ -219,6 +222,7 @@ fn fonte_do_sistema_e_embutida_quando_precisa() {
         trechos_originais: Vec::new(),
         deslocamento: (0.0, 0.0),
         largura_extra: 0.0,
+        ordem_desenho: usize::MAX,
     });
     let relatorio = pdf_copia::salvar_copia(&original, &copia, &estado).unwrap();
     assert!(

@@ -238,7 +238,18 @@ pub fn blocos_com_padroes(
                         || (n_linhas == 1
                             && linha.area.x < b.area.x
                             && b.area.x - linha.area.x <= 48.0
-                            && (linha.area.direita() - b.area.direita()).abs() <= 64.0);
+                            && (linha.area.direita() - b.area.direita()).abs() <= 64.0)
+                        // Parágrafo centrado (caligrafia dos
+                        // Poemas): cada linha nasce num x, o
+                        // centro é que alinha. Só com vão de
+                        // entrelinha de verdade — título
+                        // centrado acima tem vão maior e não
+                        // gruda no parágrafo.
+                        || (gap < linha.tamanho * 0.35
+                            && ((linha.area.x + linha.area.direita()) / 2.0
+                                - (b.area.x + b.area.direita()) / 2.0)
+                                .abs()
+                                < 32.0);
                     // Célula de tabela (linha curta sobre linha
                     // curta) não junta: cada célula é unidade.
                     // Mas parágrafo em coluna estreita (três
@@ -270,7 +281,12 @@ pub fn blocos_com_padroes(
                     // que junta nele.
                     !eh_item_marcador(&linha.texto)
                         && !celula
-                        && gap >= -2.0
+                        // Tinta caligráfica sobrepõe a linha
+                        // seguinte (ascendente/descendente):
+                        // vão negativo de um fio é entrelinha,
+                        // não parágrafo novo (Poemas pág. 3
+                        // picava cada linha num bloco).
+                        && gap >= -linha.tamanho * 0.35
                         // Caixa do trecho é só a tinta (x-height):
                         // entrelinha de 1,5 corpo vira vão de
                         // ~0,75 corpo entre caixas. Título logo
@@ -354,6 +370,7 @@ pub fn blocos_com_padroes(
                     trechos_originais: Vec::new(),
                     deslocamento: (0.0, 0.0),
                     largura_extra: 0.0,
+                    ordem_desenho: usize::MAX,
                 });
                 metas.push((
                     linha.area.x,
@@ -370,6 +387,18 @@ pub fn blocos_com_padroes(
     // Recuo e alinhamento reais do parágrafo: abrir pra
     // editar não perde nenhum dos dois.
     for (bloco, meta) in resultado.iter_mut().zip(metas.iter()) {
+        // Entrelinha real do parágrafo: sem herdar, editar
+        // espremia as linhas verticalmente (declaração com
+        // entrelinha larga abria apertada) e a prévia/cópia
+        // desciam diferente do original. Passo entre topos
+        // estimado da altura da tinta das linhas.
+        if meta.3 > 1 && bloco.formato.tamanho > 0.0 {
+            let passo = (bloco.area.altura - bloco.formato.tamanho * 0.9) / (meta.3 - 1) as f64;
+            let espacamento = passo / (bloco.formato.tamanho * 1.25);
+            if espacamento.is_finite() && (espacamento - 1.0).abs() > 0.08 {
+                bloco.formato.espacamento_linhas = espacamento.clamp(0.8, 1.8);
+            }
+        }
         if meta.3 > 1 && meta.0 - meta.1 > 8.0 {
             bloco.formato.recuo_primeira_linha = meta.0 - meta.1;
         }
@@ -395,7 +424,8 @@ pub fn blocos_com_padroes(
         } else if meta.1 > largura_estimada * 0.45 {
             bloco.formato.alinhamento = crate::modelo::Alinhamento::Direita;
         } else if (centro - largura_estimada / 2.0).abs() < largura_estimada * 0.08
-            && meta.1 > largura_estimada * 0.18
+            && meta.1 > largura_estimada * 0.08
+            && meta.3 > 1
         {
             bloco.formato.alinhamento = crate::modelo::Alinhamento::Centro;
         }
@@ -430,6 +460,7 @@ pub fn blocos_com_padroes(
                 trechos_originais: Vec::new(),
                 deslocamento: (0.0, 0.0),
                 largura_extra: 0.0,
+                ordem_desenho: usize::MAX,
             });
         }
     }

@@ -165,6 +165,47 @@ pub fn salvar_copia(
     let Some(editados) = edicoes_simples(estado) else {
         return pelo_atual(None);
     };
+    // Caractere novo fora do texto original: subset simples
+    // pode prometer no ToUnicode e desenhar outro glifo
+    // (! saía "e" na cópia dos Poemas, troca no lugar do
+    // PDFium). Escritor atual põe equivalente com aviso,
+    // nunca glifo trocado em silêncio.
+    // Só subset simples mente no glifo; Type0/CID do
+    // Gabarito desenha a letra nova certa e continua no
+    // PDFium.
+    let doc_leve = crate::cifrado::carregar_documento_leve(original).ok();
+    let letras_novas: Vec<char> = editados
+        .iter()
+        .flat_map(|&i| {
+            let bloco = &estado.blocos[i];
+            let simples = doc_leve
+                .as_ref()
+                .and_then(|doc| {
+                    let pagina_id = *doc.get_pages().get(&(bloco.pagina as u32 + 1))?;
+                    let recursos = crate::conteudo::recursos_pagina(doc, pagina_id);
+                    let nome = bloco.fonte_recurso.as_deref()?;
+                    crate::fonte::analisar_original(doc, &recursos, nome)
+                })
+                .is_some_and(|original| original.subset_simples());
+            if !simples {
+                return Vec::new();
+            }
+            bloco
+                .texto
+                .chars()
+                .filter(|c| !c.is_whitespace() && !bloco.texto_original.contains(*c))
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    if !letras_novas.is_empty() {
+        let mut unicas: Vec<char> = Vec::new();
+        for letra in letras_novas {
+            if !unicas.contains(&letra) {
+                unicas.push(letra);
+            }
+        }
+        return pelo_atual(Some(AvisoSalvar::FonteEquivalente(unicas)));
+    }
     if !pdfium::disponivel() {
         return pelo_atual(Some(AvisoSalvar::MotorIndisponivel));
     }

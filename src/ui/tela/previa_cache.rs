@@ -233,6 +233,72 @@ pub(super) fn cor_fundo_perto(
     melhor.filter(|(fuga, _)| *fuga <= 0.5).map(|(_, cor)| cor)
 }
 
+/// Fundo em faixas horizontais dentro da área: pauta com
+/// faixa cinza atrás do verso não pode virar buraco branco
+/// ao editar — a cobertura pinta faixa a faixa com a cor
+/// dominante de cada uma. Devolve (deslocamento do topo da
+/// faixa, altura, cor), relativo ao topo da área.
+/// (deslocamento, altura, cor) de cada faixa de fundo.
+pub(super) type FaixasCor = Vec<(f64, f64, (f64, f64, f64))>;
+
+pub(super) fn cores_fundo_faixas(
+    superficie: &mut cairo::ImageSurface,
+    esquerda: f64,
+    direita: f64,
+    topo: f64,
+    pe: f64,
+    zoom: f64,
+    fundo: (f64, f64, f64),
+) -> FaixasCor {
+    superficie.flush();
+    let fator = superficie.device_scale().0.max(0.1);
+    let (largura_px, altura_px, passo) =
+        (superficie.width(), superficie.height(), superficie.stride());
+    if largura_px <= 0 || altura_px <= 0 || passo <= 0 || pe <= topo {
+        return Vec::new();
+    }
+    let Ok(dados) = superficie.data() else {
+        return Vec::new();
+    };
+    let passo_x = ((largura_px / 256).max(1)) as usize;
+    let faixa: f64 = 6.0;
+    let mut resultado = Vec::new();
+    let mut y = topo;
+    while y < pe {
+        let altura_faixa = faixa.min(pe - y);
+        let y_px = ((y + altura_faixa / 2.0) * zoom * fator).round() as i32;
+        if y_px >= 0 && y_px < altura_px {
+            // Só o trecho x do bloco: amostrar a página
+            // inteira pegava a margem branca e a faixa
+            // cinza da pauta virava buraco branco.
+            let x0 = ((esquerda * zoom * fator).round() as i32).clamp(0, largura_px);
+            let x1 = ((direita * zoom * fator).round() as i32).clamp(x0, largura_px);
+            let inicio = (y_px * passo + x0 * 4) as usize;
+            let fim = (y_px * passo + x1 * 4) as usize;
+            if fim > inicio
+                && let Some(linha) = dados.get(inicio..fim)
+            {
+                // Faixa densa de texto (título grosso):
+                // pular a faixa deixava a faixa do meio do
+                // original aparecendo por baixo do editor
+                // (Aula 29 espremido). Cor dominante da
+                // faixa cobre igual; pauta cinza continua
+                // dominante atrás do verso.
+                let (cor, fuga) = cor_dominante_linha(linha, passo_x);
+                // Fuga alta = faixa é o próprio texto
+                // denso; dominante seria a cor da letra e
+                // pintava uma faixa azul. Fundo de perto
+                // cobre; pauta cinza tem fuga baixa e
+                // mantém a cor dela.
+                let cor = if fuga > 0.3 { fundo } else { cor };
+                resultado.push((y - topo, altura_faixa, cor));
+            }
+        }
+        y += faixa;
+    }
+    resultado
+}
+
 /// Une retângulos que se sobrepõem num só. Furos de
 /// blocos apagados vizinhos (com a folga do topo/descida
 /// da letra) se sobrepunham e, no recorte EvenOdd, a

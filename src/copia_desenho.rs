@@ -26,6 +26,9 @@ pub(crate) struct LinhaDesenho<'a> {
     pub(crate) ultima: bool,
     /// Elevação da base (sobrescrito do trecho), em pontos.
     pub(crate) elevacao: f64,
+    /// Tamanho que assenta a base (bloco): trecho small
+    /// caps compartilha a base. 0 = tamanho do formato.
+    pub(crate) tamanho_base: f64,
 }
 
 pub(crate) struct Tela {

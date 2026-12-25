@@ -14,6 +14,9 @@ pub(super) struct Editado {
     pub(super) fonte: FontePronta,
     /// Fontes dos trechos com estilo próprio.
     pub(super) fontes_trechos: Vec<((bool, bool), FontePronta)>,
+    /// Equivalente só pros caracteres novos fora do subset
+    /// original (resto do bloco fica na fonte do PDF).
+    pub(super) fonte_nova: Option<FontePronta>,
     pub(super) linhas: Vec<reflow::LinhaQuebrada>,
     pub(super) delta: f64,
 }
@@ -68,12 +71,36 @@ pub(super) fn reconstruir_pagina(
             .iter()
             .find(|g| g.tipo == Tipo::Texto && grupo_da_area(g, &bloco.area))
             .and_then(|g| g.recurso.clone());
-        let fonte = fontes.para_bloco(doc, recursos, recurso_original.as_deref(), bloco);
+        let mut fonte = fontes.para_bloco(doc, recursos, recurso_original.as_deref(), bloco);
+        // Subset simples sem o caractere novo: bloco inteiro
+        // na equivalente trocava a caligrafia por sans e
+        // quebrava o verso. Original pros caracteres que já
+        // existiam, equivalente só pros novos.
+        let mut fonte_nova = None;
+        if !fonte.descricao.starts_with("original|")
+            && bloco.formato.nome_fonte.is_none()
+            && let Some(nome) = recurso_original.as_deref()
+            && let Some(original) = crate::fonte::analisar_original(doc, recursos, nome)
+            && original.familia == bloco.formato.familia
+            && original.negrito == bloco.formato.negrito
+            && original.italico == bloco.formato.italico
+            && bloco
+                .texto
+                .chars()
+                .any(|c| !c.is_whitespace() && !bloco.texto_original.contains(c))
+            && let Some(mut pronta) =
+                original.reutilizavel_para(&bloco.texto_original, &bloco.texto_original)
+        {
+            pronta.apelido = nome.to_string();
+            fonte_nova = Some(fonte);
+            fonte = pronta;
+        }
+        let escala = reflow::escala_trechos(bloco, &bloco.formato);
         let linhas = reflow::quebrar_paragrafo_medido(
             &bloco.texto,
             reflow::largura_bloco(bloco),
             &bloco.formato,
-            &|t| fonte.largura(t, &bloco.formato),
+            &|t| fonte.largura(t, &bloco.formato) * escala,
         );
         // Delta: altura nova (linhas × espaçamento escolhido)
         // menos altura original (linhas originais × simples).
@@ -128,6 +155,7 @@ pub(super) fn reconstruir_pagina(
             indice: i,
             fonte,
             fontes_trechos,
+            fonte_nova,
             linhas,
             delta,
         });
@@ -185,13 +213,53 @@ pub(super) fn reconstruir_pagina(
                 _ => 0.0,
             };
             let mut desloc_x = 0.0;
-            for (texto, formato, _, elevacao) in &segmentos {
-                let fonte_segmento = info
-                    .fontes_trechos
-                    .iter()
-                    .find(|(chave, _)| *chave == (formato.negrito, formato.italico))
-                    .map(|(_, f)| f)
-                    .unwrap_or(&info.fonte);
+            // Runs por cobertura do subset: caractere novo
+            // sai na equivalente, resto na original.
+            let segmentos: Vec<(String, crate::modelo::Formatacao, bool, f64)> =
+                if info.fonte_nova.is_some() {
+                    let mut runs = Vec::new();
+                    for (texto, formato, _, elevacao) in &segmentos {
+                        let mut atual = String::new();
+                        let mut atual_novo: Option<bool> = None;
+                        for c in texto.chars() {
+                            let novo = !c.is_whitespace() && !bloco.texto_original.contains(c);
+                            if atual_novo.is_some_and(|n| n != novo) && !atual.is_empty() {
+                                runs.push((
+                                    std::mem::take(&mut atual),
+                                    formato.clone(),
+                                    atual_novo.unwrap(),
+                                    *elevacao,
+                                ));
+                            }
+                            atual_novo = Some(novo);
+                            atual.push(c);
+                        }
+                        if !atual.is_empty() {
+                            runs.push((
+                                atual,
+                                formato.clone(),
+                                atual_novo.unwrap_or(false),
+                                *elevacao,
+                            ));
+                        }
+                    }
+                    runs
+                } else {
+                    segmentos
+                        .iter()
+                        .map(|(t, f, _, e)| (t.clone(), f.clone(), false, *e))
+                        .collect()
+                };
+            for (texto, formato, run_novo, elevacao) in &segmentos {
+                let fonte_segmento = if *run_novo {
+                    info.fonte_nova.as_ref().unwrap_or(&info.fonte)
+                } else {
+                    info.fontes_trechos
+                        .iter()
+                        .find(|(chave, _)| *chave == (formato.negrito, formato.italico))
+                        .map(|(_, f)| f)
+                        .unwrap_or(&info.fonte)
+                };
                 let mut formato_desenho = formato.clone();
                 formato_desenho.alinhamento = crate::modelo::Alinhamento::Esquerda;
                 let desenho = LinhaDesenho {
@@ -203,6 +271,7 @@ pub(super) fn reconstruir_pagina(
                     fonte: fonte_segmento,
                     ultima,
                     elevacao: *elevacao,
+                    tamanho_base: bloco.formato.tamanho,
                 };
                 if pagina_extra == 0 {
                     base.texto(&desenho);

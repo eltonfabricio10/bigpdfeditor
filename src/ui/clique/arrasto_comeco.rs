@@ -332,7 +332,8 @@ pub(in super::super) fn comecar_arrasto(
     } else {
         // Moldura transparente sobre texto não rouba o
         // arrasto/clique do texto de dentro (borda dela sim).
-        let tem_texto_embaixo = super::bloco_no_ponto(&a, pagina, x, y).is_some()
+        let paragrafo_embaixo = super::bloco_no_ponto(&a, pagina, x, y);
+        let tem_texto_embaixo = paragrafo_embaixo.is_some()
             || a.estado.campos.iter().any(|campo| {
                 campo.pagina == pagina
                     && super::campo_contem(campo, deslocamento_em(&a, pagina, campo.area.y), x, y)
@@ -364,6 +365,7 @@ pub(in super::super) fn comecar_arrasto(
                         y,
                         tem_texto_embaixo,
                     )
+                    && !super::imagem_sob_texto(&a, original, paragrafo_embaixo)
             })
             .map(|(i, _)| i);
         if let Some(i) = original_sob {

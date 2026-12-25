@@ -66,6 +66,11 @@ pub struct Grupo {
     /// sob flip/escala do Skia saía de cabeça pra baixo).
     pub ctm: Matriz,
     pub ordem: usize,
+    /// Ordem de desenho na página (maior = pintado depois,
+    /// por cima): pauta/fundo desenhado antes do texto não
+    /// rouba o clique do texto; foto depois do texto manda.
+    /// `ordem` de imagem é contador só de imagens, não serve.
+    pub ordem_desenho: usize,
     /// Imagem inline (`BI…ID…EI`) extraída do fluxo: o grupo invoca
     /// o nome gerado (`BPEINLINE{n}`) e quem salva materializa o
     /// XObject com os mesmos bytes/filtro. `None` no resto.
@@ -328,6 +333,15 @@ pub fn caixa_pagina(doc: &Document, pagina_id: ObjectId) -> CaixaPagina {
 }
 
 impl CaixaPagina {
+    /// Tamanho da folha como exibida (com giro).
+    pub fn tamanho_tela(&self) -> (f64, f64) {
+        let (wc, hc) = self.crop_tamanho();
+        if matches!(self.rotacao, 90 | 270) {
+            (hc, wc)
+        } else {
+            (wc, hc)
+        }
+    }
     fn crop_tamanho(&self) -> (f64, f64) {
         (
             (self.crop.2 - self.crop.0).abs(),
@@ -695,8 +709,15 @@ fn grupos_de_texto(
                     recurso: fonte.clone(),
                     tamanho_fonte: tamanho_pagina,
                     // Efetivo na página: Tc/Tw também passam
-                    // pelo Tz no deslocamento do PDF.
-                    espacamento_letras: espacamento_char * escala_x * escala_horizontal / 100.0,
+                    // pelo Tz no deslocamento do PDF. Kern
+                    // do TJ (letra a letra, caligrafia dos
+                    // Poemas) entra como Tc equivalente:
+                    // sem ele o editor abria mais largo e
+                    // requebrava o parágrafo em menos linhas.
+                    espacamento_letras: (espacamento_char - ajuste_tj_medio(op) * tamanho / 1000.0)
+                        * escala_x
+                        * escala_horizontal
+                        / 100.0,
                     espacamento_palavras: espacamento_palavra * escala_x * escala_horizontal
                         / 100.0,
                     escala_horizontal: (escala_horizontal / 100.0) * (escala_x / escala_y),
@@ -706,6 +727,7 @@ fn grupos_de_texto(
                     passo_usuario: passo_grupo,
                     ctm: *ctm,
                     ordem: ordem_base + grupos.len(),
+                    ordem_desenho: ordem_base + grupos.len(),
                     inline: None,
                     invisivel: matches!(modo_renderizacao, 3 | 7),
                 });
@@ -725,6 +747,29 @@ fn grupos_de_texto(
         fonte.map(|nome| (nome, tamanho)),
         estado,
     )
+}
+
+/// Ajuste médio do TJ por caractere (milésimos de em):
+/// positivo aperta, negativo espaça.
+fn ajuste_tj_medio(op: &Operation) -> f64 {
+    if op.operator != "TJ" {
+        return 0.0;
+    }
+    let Some(Object::Array(itens)) = op.operands.first() else {
+        return 0.0;
+    };
+    let (mut soma, mut caracteres) = (0.0, 0usize);
+    for item in itens {
+        match item {
+            Object::String(bytes, _) => caracteres += bytes.len(),
+            outro => soma += numero(outro),
+        }
+    }
+    if caracteres == 0 {
+        0.0
+    } else {
+        soma / caracteres as f64
+    }
 }
 
 /// Espaços (byte 32) do trecho mostrado, pro `Tw`.

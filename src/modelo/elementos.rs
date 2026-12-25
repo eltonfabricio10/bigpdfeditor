@@ -16,6 +16,9 @@ pub struct ImagemOriginal {
     /// transparente sobre texto tem cobertura baixa e não
     /// rouba o clique do texto de dentro.
     pub cobertura_opaca: f64,
+    /// Ordem de desenho na página (maior = por cima):
+    /// pauta/fundo antes do texto não rouba o clique dele.
+    pub ordem_desenho: usize,
 }
 
 /// Imagem colocada/movida pelo usuário (pixels RGBA, já com

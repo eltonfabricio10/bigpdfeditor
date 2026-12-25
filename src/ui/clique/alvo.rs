@@ -52,6 +52,20 @@ pub(super) fn alvo_clique(
     }
 }
 
+/// Imagem original desenhada ANTES do parágrafo sob o ponto
+/// (pauta, fundo): quem está por cima é o texto, ele pega o
+/// clique. Foto desenhada depois do texto continua mandando
+/// (decisão do Elton). Fora do texto, a imagem seleciona.
+pub(super) fn imagem_sob_texto(
+    a: &App,
+    original: &ImagemOriginal,
+    paragrafo: Option<usize>,
+) -> bool {
+    paragrafo
+        .and_then(|i| a.estado.blocos.get(i))
+        .is_some_and(|bloco| original.ordem_desenho <= bloco.ordem_desenho)
+}
+
 /// Moldura decorativa transparente (cobertura opaca baixa)
 /// sobre texto/campo/caixinha não rouba o clique do que está
 /// dentro dela — clicar na borda dela ainda seleciona a
@@ -424,6 +438,7 @@ pub(in super::super) fn selecionar_alvo(
                     y,
                     paragrafo.is_some() || campo.is_some() || caixinha.is_some(),
                 )
+                && !imagem_sob_texto(&a, o, paragrafo)
         })
         .map(|(i, _)| i);
     // Linha já mexida não rouba campo/texto por cima dela.

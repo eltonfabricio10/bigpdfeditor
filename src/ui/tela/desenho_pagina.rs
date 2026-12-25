@@ -218,7 +218,7 @@ pub(in super::super) fn desenhar_pagina(
     // Áreas que vão precisar de cobertura com cor de fundo
     // local: bloco editado/selecionado e imagem original que
     // foi movida/apagada/substituída.
-    let areas_cobertura_bloco: Vec<(usize, f64, f64)> = a
+    let areas_cobertura_bloco: Vec<(usize, f64, f64, f64, f64)> = a
         .estado
         .blocos
         .iter()
@@ -227,7 +227,7 @@ pub(in super::super) fn desenhar_pagina(
             b.pagina_original == pagina
                 && (b.foi_editado() || (a.selecao == Selecao::Bloco(*i) && a.editando_bloco))
         })
-        .map(|(i, b)| (i, b.area.y, b.area.baixo()))
+        .map(|(i, b)| (i, b.area.x, b.area.direita(), b.area.y, b.area.baixo()))
         .collect();
     let areas_cobertura_imagem: Vec<(usize, f64, f64)> = a
         .estado
@@ -273,7 +273,18 @@ pub(in super::super) fn desenhar_pagina(
                     })
                     .collect()
             };
-            let cores_bloco = cores(&areas_cobertura_bloco, superficie);
+            let cores_bloco: HashMap<usize, FaixasCor> = areas_cobertura_bloco
+                .iter()
+                .map(|&(i, esquerda, direita, topo, pe)| {
+                    let fundo =
+                        cor_fundo_perto(superficie, topo, pe, zoom).unwrap_or((1.0, 1.0, 1.0));
+                    (
+                        i,
+                        cores_fundo_faixas(superficie, esquerda, direita, topo, pe, zoom, fundo),
+                    )
+                })
+                .filter(|(_, faixas)| !faixas.is_empty())
+                .collect();
             let cores_imagem = cores(&areas_cobertura_imagem, superficie);
             (previa, cores_bloco, cores_imagem)
         }

@@ -530,6 +530,58 @@ pub fn extrair_embutida_doc(
         .unwrap_or_default();
     let objeto = fontes.get(recurso.as_bytes()).ok()?;
     let dict = crate::conteudo::dicionario(doc, objeto);
+    extrair_do_dict(doc, dict, texto)
+}
+
+/// Fonte embutida pelo nome, varrendo os dicionários do
+/// documento: texto dentro de Form XObject não tem recurso
+/// na página (a fonte mora nos recursos do form) e o editor
+/// abria em fonte genérica mesmo com a caligrafia embutida
+/// (Poemas pág. 3). Subsets da mesma família: vale o que
+/// cobre o texto do bloco.
+pub fn extrair_embutida_por_nome(
+    caminho: &Path,
+    senha: Option<&str>,
+    nome: &str,
+    texto: &str,
+) -> Option<EmbutidaTela> {
+    let mut doc = crate::cifrado::carregar_documento(caminho).ok()?;
+    if crate::cifrado::eh_cifrado(&doc) {
+        crate::cifrado::descriptografar(&mut doc, senha.unwrap_or("")).ok()?;
+    }
+    let alvo = nome_exibicao(nome);
+    let mut candidatos: Vec<lopdf::Dictionary> = Vec::new();
+    for objeto in doc.objects.values() {
+        let dict = match objeto {
+            lopdf::Object::Dictionary(d) => d.clone(),
+            lopdf::Object::Stream(s) => s.dict.clone(),
+            _ => continue,
+        };
+        let Some(base) = dict
+            .get(b"BaseFont")
+            .ok()
+            .and_then(|o| o.as_name().ok())
+            .map(|n| String::from_utf8_lossy(n).into_owned())
+        else {
+            continue;
+        };
+        if nome_exibicao(&base) == alvo && dict.get(b"FontDescriptor").is_ok()
+            || nome_exibicao(&base) == alvo
+                && dict
+                    .get(b"Subtype")
+                    .ok()
+                    .and_then(|o| o.as_name().ok())
+                    .is_some_and(|n| n == b"Type0")
+        {
+            candidatos.push(dict);
+        }
+    }
+    candidatos
+        .into_iter()
+        .find_map(|dict| extrair_do_dict(&doc, dict, texto))
+}
+
+fn extrair_do_dict(doc: &Document, dict: lopdf::Dictionary, texto: &str) -> Option<EmbutidaTela> {
     // BaseFont cru (`ABCDEF+Arial-BoldMT`): o estilo da face
     // mora aqui mesmo quando o subset apaga o peso do OS/2
     // e o nome humanizado da lateral perde o Bold.

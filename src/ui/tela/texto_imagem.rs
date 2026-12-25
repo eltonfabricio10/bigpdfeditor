@@ -113,8 +113,13 @@ pub(in super::super) fn desenhar_texto_bloco(
     {
         formato_medida.nome_fonte = Some(nome.to_string());
     }
-    let linhas =
-        reflow::quebrar_paragrafo(&bloco.texto, reflow::largura_bloco(bloco), &formato_medida);
+    let escala = reflow::escala_trechos(bloco, &formato_medida);
+    let linhas = reflow::quebrar_paragrafo_medido(
+        &bloco.texto,
+        reflow::largura_bloco(bloco),
+        &formato_medida,
+        &|t| reflow::largura_texto(t, &formato_medida) * escala,
+    );
     let total = linhas.len();
     for (i, linha) in linhas.iter().enumerate() {
         let y =
@@ -149,7 +154,7 @@ pub(in super::super) fn desenhar_texto_bloco(
         for (texto, formato, _, elevacao) in &segmentos {
             let mut formato_desenho = formato.clone();
             formato_desenho.alinhamento = Alinhamento::Esquerda;
-            desenhar_linha_texto_fonte(
+            desenhar_linha_texto_fonte_base(
                 contexto,
                 bloco.area.x + bloco.deslocamento.0 + recuo + dx + desloc_x,
                 y - elevacao,
@@ -159,6 +164,7 @@ pub(in super::super) fn desenhar_texto_bloco(
                 i + 1 == total,
                 fonte_tela,
                 estilo_face,
+                bloco.formato.tamanho,
             );
             desloc_x += reflow::largura_texto(texto, formato);
         }
@@ -167,14 +173,26 @@ pub(in super::super) fn desenhar_texto_bloco(
 
 /// Mostra a linha com Tc/Tw herdados: caractere a caractere
 /// quando há espaçamento; caminho direto sem ele.
-fn mostrar_espacado(
+/// Caractere fora do subset embutido (! digitado no título)
+/// desenhava □ na prévia: cai pra fonte reserva naquele
+/// caractere, igual ao Pango no editor.
+fn mostrar_espacado_fonte(
     contexto: &cairo::Context,
     x: f64,
     base: f64,
     linha: &str,
     formato: &Formatacao,
+    fonte_tela: Option<&str>,
 ) {
-    if formato.espacamento_letras.abs() < 0.01 && formato.espacamento_palavras.abs() < 0.01 {
+    let sem_glifo = |c: char| {
+        fonte_tela.is_some_and(|nome| {
+            reflow::fonte_registrada_publica(nome).is_some_and(|fonte| fonte.glifo(c).is_none())
+        })
+    };
+    if formato.espacamento_letras.abs() < 0.01
+        && formato.espacamento_palavras.abs() < 0.01
+        && !linha.chars().any(sem_glifo)
+    {
         contexto.move_to(x, base);
         let _ = contexto.show_text(linha);
         return;
@@ -182,8 +200,44 @@ fn mostrar_espacado(
     let mut cx = x;
     for c in linha.chars() {
         let texto = c.to_string();
+        if sem_glifo(c) {
+            // Reserva é a família genérica: nome_tela_fonte
+            // pode ser a própria embutida sem o glifo.
+            contexto.select_font_face(
+                formato.familia.nome_tela(),
+                cairo::FontSlant::Normal,
+                if formato.negrito {
+                    cairo::FontWeight::Bold
+                } else {
+                    cairo::FontWeight::Normal
+                },
+            );
+            // Trocar a face zera a matriz da fonte no Cairo:
+            // sem reaplicar, o caractere reserva saía □.
+            contexto.set_font_matrix(cairo::Matrix::new(
+                formato.tamanho * formato.escala_horizontal.clamp(0.1, 4.0),
+                0.0,
+                0.0,
+                formato.tamanho,
+                0.0,
+                0.0,
+            ));
+        }
         contexto.move_to(cx, base);
         let _ = contexto.show_text(&texto);
+        if sem_glifo(c)
+            && let Some(nome) = fonte_tela
+        {
+            contexto.select_font_face(nome, cairo::FontSlant::Normal, cairo::FontWeight::Normal);
+            contexto.set_font_matrix(cairo::Matrix::new(
+                formato.tamanho * formato.escala_horizontal.clamp(0.1, 4.0),
+                0.0,
+                0.0,
+                formato.tamanho,
+                0.0,
+                0.0,
+            ));
+        }
         let avanco = contexto
             .text_extents(&texto)
             .map(|e| e.x_advance())
@@ -232,6 +286,37 @@ pub(in super::super) fn desenhar_linha_texto_fonte(
     fonte_tela: Option<&str>,
     estilo_face: (bool, bool),
 ) {
+    desenhar_linha_texto_fonte_base(
+        contexto,
+        x,
+        y_topo,
+        largura,
+        linha,
+        formato,
+        ultima,
+        fonte_tela,
+        estilo_face,
+        formato.tamanho,
+    )
+}
+
+/// Igual, com a base assentada no tamanho do bloco: trecho
+/// menor (small caps) compartilha a base da linha — base
+/// por tamanho do trecho inclinava/escalonava as letras na
+/// prévia (Aula 29).
+#[allow(clippy::too_many_arguments)]
+pub(in super::super) fn desenhar_linha_texto_fonte_base(
+    contexto: &cairo::Context,
+    x: f64,
+    y_topo: f64,
+    largura: f64,
+    linha: &str,
+    formato: &Formatacao,
+    ultima: bool,
+    fonte_tela: Option<&str>,
+    estilo_face: (bool, bool),
+    tamanho_base: f64,
+) {
     if linha.is_empty() {
         return;
     }
@@ -268,7 +353,7 @@ pub(in super::super) fn desenhar_linha_texto_fonte(
         Alinhamento::Centro => ((largura - largura_texto) / 2.0).max(0.0),
         Alinhamento::Direita => (largura - largura_texto).max(0.0),
     };
-    let base = y_topo + formato.tamanho * 0.9;
+    let base = y_topo + tamanho_base * 0.9;
     if formato.alinhamento == Alinhamento::Justificado && !ultima {
         // Justifica palavra por palavra.
         let palavras: Vec<&str> = linha.split(' ').collect();
@@ -280,14 +365,14 @@ pub(in super::super) fn desenhar_linha_texto_fonte(
             let espaco = ((largura - soma) / (palavras.len() - 1) as f64).max(2.0);
             let mut cx = x;
             for palavra in palavras {
-                mostrar_espacado(contexto, cx, base, palavra, formato);
+                mostrar_espacado_fonte(contexto, cx, base, palavra, formato, fonte_tela);
                 cx += reflow::largura_texto(palavra, formato) + espaco;
             }
         } else {
-            mostrar_espacado(contexto, x, base, linha, formato);
+            mostrar_espacado_fonte(contexto, x, base, linha, formato, fonte_tela);
         }
     } else {
-        mostrar_espacado(contexto, x + dx, base, linha, formato);
+        mostrar_espacado_fonte(contexto, x + dx, base, linha, formato, fonte_tela);
     }
     if formato.sublinhado {
         contexto.set_line_width(0.7);
@@ -368,6 +453,7 @@ mod tests {
             trechos_originais: Vec::new(),
             deslocamento: (0.0, 0.0),
             largura_extra: 0.0,
+            ordem_desenho: usize::MAX,
         }
     }
 

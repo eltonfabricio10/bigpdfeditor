@@ -37,6 +37,14 @@ impl Retangulo {
         let altura = (self.baixo().min(outro.baixo()) - self.y.max(outro.y)).max(0.0);
         largura * altura
     }
+    /// Interseção com outro retângulo (`None` se não encostam).
+    pub fn intersecao(&self, outro: &Retangulo) -> Option<Retangulo> {
+        let x = self.x.max(outro.x);
+        let y = self.y.max(outro.y);
+        let largura = self.direita().min(outro.direita()) - x;
+        let altura = self.baixo().min(outro.baixo()) - y;
+        (largura > 0.0 && altura > 0.0).then(|| Retangulo::new(x, y, largura, altura))
+    }
     pub fn deslocado(&self, dx: f64, dy: f64) -> Self {
         Self::new(self.x + dx, self.y + dy, self.largura, self.altura)
     }
@@ -391,6 +399,12 @@ pub struct Bloco {
     /// dentro e a altura acompanha. A área original fica
     /// pra cobertura/remoção do texto de onde ele estava.
     pub largura_extra: f64,
+    /// Ordem de desenho do texto na página (maior = por
+    /// cima), herdada do grupo: imagem desenhada antes
+    /// (pauta, fundo) não rouba o clique; foto depois
+    /// manda. Sem herança fica `usize::MAX` (texto manda,
+    /// que é o uso pesado).
+    pub ordem_desenho: usize,
 }
 
 impl Bloco {
@@ -440,6 +454,7 @@ impl Bloco {
             trechos_originais: Vec::new(),
             deslocamento: (0.0, 0.0),
             largura_extra: 0.0,
+            ordem_desenho: usize::MAX,
         }
     }
 
@@ -473,6 +488,7 @@ impl Bloco {
             trechos_originais: Vec::new(),
             deslocamento: (0.0, 0.0),
             largura_extra: 0.0,
+            ordem_desenho: usize::MAX,
         }
     }
 

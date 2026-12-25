@@ -47,6 +47,7 @@ fn bloco(pagina: usize, y: f64, texto: &str, formato: Formatacao) -> Bloco {
         trechos_originais: Vec::new(),
         deslocamento: (0.0, 0.0),
         largura_extra: 0.0,
+        ordem_desenho: usize::MAX,
     }
 }
 
@@ -266,6 +267,7 @@ fn imagem_original_girada_pelo_objeto_sem_raster() {
                 recurso: "Im1".into(),
                 ocorrencia: 0,
                 cobertura_opaca: 1.0,
+                ordem_desenho: usize::MAX,
             }),
             cobrir_original: None,
             cobrir_pagina: None,
@@ -685,6 +687,7 @@ fn quebra_em_bloco_vazio_empurra_so_o_excesso() {
         trechos_originais: Vec::new(),
         deslocamento: (0.0, 0.0),
         largura_extra: 0.0,
+        ordem_desenho: usize::MAX,
     };
     // Uma quebra a mais = uma altura de linha (15), não duas.
     assert_eq!(reflow::delta_empurra(&bloco, 4), 15.0);

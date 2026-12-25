@@ -52,6 +52,36 @@ fn fracao_char(c: char, familia: Familia) -> f64 {
 /// embute e que o editor GTK mostra (Liberation). Medir com ela
 /// é o que faz prévia, editor e cópia quebrarem a linha igual —
 /// a fração média antiga subestimava e a tela quebrava diferente.
+/// Fontes embutidas registradas pra medir (nome original e
+/// família de tela): medir caligrafia na genérica quebrava a
+/// prévia/editor diferente da folha e alargava a caixa.
+static FONTES_MEDIDA: std::sync::Mutex<
+    Option<std::collections::HashMap<String, std::sync::Arc<crate::fonte_sistema::FonteSistema>>>,
+> = std::sync::Mutex::new(None);
+
+pub fn registrar_fonte_medida(nome: &str, bytes: Vec<u8>) {
+    if let Some(fonte) = crate::fonte_sistema::ler_fonte(bytes, nome.to_string(), 0)
+        && let Ok(mut guardado) = FONTES_MEDIDA.lock()
+    {
+        guardado
+            .get_or_insert_with(Default::default)
+            .insert(nome.to_string(), std::sync::Arc::new(fonte));
+    }
+}
+
+pub fn fonte_registrada_publica(
+    nome: &str,
+) -> Option<std::sync::Arc<crate::fonte_sistema::FonteSistema>> {
+    fonte_registrada(nome)
+}
+
+fn fonte_registrada(nome: &str) -> Option<std::sync::Arc<crate::fonte_sistema::FonteSistema>> {
+    FONTES_MEDIDA
+        .lock()
+        .ok()
+        .and_then(|g| g.as_ref().and_then(|m| m.get(nome).cloned()))
+}
+
 fn fonte_do_estilo(
     formato: &Formatacao,
 ) -> Option<std::sync::Arc<crate::fonte_sistema::FonteSistema>> {
@@ -91,6 +121,11 @@ fn fonte_do_estilo(
     });
     if let Some(fonte) = da_thread {
         return fonte;
+    }
+    if let Some(nome) = formato.nome_fonte.as_deref()
+        && let Some(fonte) = fonte_registrada(nome)
+    {
+        return Some(fonte);
     }
     let chave = (
         formato.familia as u8,
@@ -183,19 +218,28 @@ pub fn largura_texto(texto: &str, formato: &Formatacao) -> f64 {
 fn largura_natural(texto: &str, formato: &Formatacao) -> f64 {
     // Caminho real: fonte do estilo cobre tudo -> larguras dela.
     if let Some(fonte) = fonte_do_estilo(formato) {
+        // Por caractere: subset embutido não cobre a letra
+        // nova digitada, mas cobre o resto — medir a linha
+        // inteira na genérica quebrava a prévia diferente
+        // do editor (caligrafia estreita medida larga).
+        // Só texto majoritariamente fora da fonte (CJK,
+        // árabe, emoji) vai pra moldagem mundial.
         let mut soma = 0.0;
-        let mut cobre = true;
+        let (mut cobertos, mut total) = (0usize, 0usize);
         for c in texto.chars() {
             if matches!(c, '\n' | '\r' | '\t') {
                 soma += fonte.largura(' ');
-            } else if let Some(gid) = fonte.glifo(c) {
+                continue;
+            }
+            total += 1;
+            if let Some(gid) = fonte.glifo(c) {
+                cobertos += 1;
                 soma += fonte.largura_glifo(gid);
             } else {
-                cobre = false;
-                break;
+                soma += fracao_char(c, formato.familia);
             }
         }
-        if cobre {
+        if total == 0 || cobertos * 2 >= total {
             return soma * formato.tamanho;
         }
         // Não cobre (CJK, árabe, emoji): moldagem mundial real.
@@ -240,10 +284,42 @@ pub struct LinhaQuebrada {
 /// Parágrafo de verdade quebra na largura atual (alças).
 pub fn largura_bloco(bloco: &Bloco) -> f64 {
     let atual = bloco.largura_atual();
+    // Medir com a fonte do documento quando registrada:
+    // na genérica o verso caligráfico media largo e a
+    // folga de linha única não cabia (quebrava na prévia).
+    let mut formato_medida = bloco.formato.clone();
+    if formato_medida.nome_fonte.is_none() {
+        formato_medida.nome_fonte = bloco.fonte_original.clone();
+    }
+    let bloco = &{
+        let mut b = bloco.clone();
+        b.formato = formato_medida;
+        b
+    };
     // A quebra usa 98% da largura (margem de segurança):
     // folga tem que vencer esses 2%, senão frase longa
     // joga a última palavra pra baixo ao clicar/mover.
     let folga = |conteudo: f64| conteudo / 0.98 + 2.0;
+    if !bloco.texto.contains('\n')
+        && bloco.area.altura <= bloco.formato.tamanho * 1.8
+        && bloco.largura_extra == 0.0
+        && !linha_unica_inalterada(bloco)
+    {
+        // Linha única editada com um fio a mais (verso +
+        // pontuação): folga de um tamanho antes de quebrar
+        // — editor já tinha essa folga e a prévia quebrava
+        // diferente dele. Cresceu além disso, quebra.
+        // Small caps: medir no tamanho base superestima
+        // e a folga era negada (título Aula 29 quebrava
+        // na prévia). Escala dos trechos igual à quebra.
+        let conteudo = folga(
+            largura_texto(&bloco.texto, &bloco.formato) * escala_trechos(bloco, &bloco.formato),
+        );
+        if conteudo <= atual + bloco.formato.tamanho * 1.2 {
+            return atual.max(conteudo);
+        }
+        return atual;
+    }
     if linha_unica_inalterada(bloco) {
         // Linha única inalterada acompanha o conteúdo: clicar/
         // mover não requebra nem corta. Texto editado quebra
@@ -263,13 +339,26 @@ pub fn largura_bloco(bloco: &Bloco) -> f64 {
         // da área. Alarga só o bastante pra quebra na fonte
         // da tela dar o mesmo número de linhas (nunca vira
         // linha única estourando a folha).
-        let linhas_originais = (bloco.area.altura / bloco.formato.altura_linha_simples())
-            .round()
-            .max(1.0) as usize;
+        // Linhas reais: Enter manda; sem Enter, estima pelo
+        // passo herdado (altura da tinta ≈ (n-1)×passo +
+        // 0,9×tamanho). Estimar só por altura/1,25 contava
+        // 2 linhas num parágrafo de 3 com entrelinha
+        // apertada e alargava a caixa pra caber em 2 —
+        // 3 linhas viravam 2 largas na prévia/editor.
+        let estimadas = ((bloco.area.altura - bloco.formato.tamanho * 0.9)
+            / bloco.formato.altura_linha().max(1.0))
+        .round()
+        .max(0.0) as usize
+            + 1;
+        let linhas_originais = estimadas.max(bloco.texto.matches('\n').count() + 1);
         if quebrar_paragrafo(&bloco.texto, atual, &bloco.formato).len() <= linhas_originais {
             return atual;
         }
-        let (mut baixa, mut alta) = (atual, atual * 1.6 + 10.0);
+        // Teto curto: alargar 1,6× fazia a caixa estourar a
+        // folha (caligrafia medida na genérica). Largura
+        // original manda; fonte de tela um fio mais larga
+        // ganha só esse fio.
+        let (mut baixa, mut alta) = (atual, atual * 1.15 + 6.0);
         for _ in 0..40 {
             let meio = (baixa + alta) / 2.0;
             if quebrar_paragrafo(&bloco.texto, meio, &bloco.formato).len() <= linhas_originais {
@@ -280,7 +369,12 @@ pub fn largura_bloco(bloco: &Bloco) -> f64 {
         }
         return alta + 2.0;
     }
-    atual
+    // Parágrafo editado quebra na largura da área de
+    // verdade: a margem de 2% da quebra requebrava o
+    // parágrafo centrado dos Poemas (linha original de
+    // 798pt medida em 787 > 98% de 798) em 6 linhas na
+    // prévia, contra 5 no editor/original.
+    atual / 0.98 + 2.0
 }
 
 /// Largura mínima da seleção de mover/esticar: nunca menor
@@ -308,6 +402,28 @@ pub fn largura_minima_bloco(bloco: &Bloco) -> f64 {
         .map(|palavra| largura_texto(palavra, &bloco.formato))
         .fold(0.0_f64, f64::max);
     (maior_palavra + bloco.formato.recuo_primeira_linha.max(0.0) + 2.0).max(20.0)
+}
+
+/// Fator de largura dos trechos de estilo (small caps:
+/// primeira letra 22, resto 15,4): medir o texto inteiro no
+/// tamanho base superestima e a prévia/cópia quebrava a
+/// linha que no editor cabia (Aula 29). 1,0 sem trechos de
+/// tamanho.
+pub fn escala_trechos(bloco: &Bloco, formato: &Formatacao) -> f64 {
+    if !bloco.trechos.iter().any(|t| t.tamanho.is_some()) {
+        return 1.0;
+    }
+    let segmentos = crate::modelo::segmentos_linha(&bloco.texto, 0, &bloco.trechos, formato);
+    let com_trechos: f64 = segmentos
+        .iter()
+        .map(|(texto, formato, _, _)| largura_texto(texto, formato))
+        .sum();
+    let base = largura_texto(&bloco.texto, formato);
+    if base > 0.0 {
+        (com_trechos / base).clamp(0.3, 2.0)
+    } else {
+        1.0
+    }
 }
 
 pub fn quebrar_paragrafo(texto: &str, largura: f64, formato: &Formatacao) -> Vec<LinhaQuebrada> {

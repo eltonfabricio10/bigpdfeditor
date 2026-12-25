@@ -76,15 +76,13 @@ pub(in super::super) fn css_editor(
         Familia::ComSerifa => "Serif",
         Familia::Mono => "Monospace",
     };
-    // Espaçamento/escala herdados em em (relativo ao tamanho
-    // absoluto do Pango, sem passar pela escala DPI do CSS):
-    // título com tracking/condensado abre com a largura da
-    // folha, não espremido/esticado ao clicar.
+    // Escala herdada por palavra-chave no CSS; Tc/Tw vão
+    // por Pango (tag no bloco, atributo no campo):
+    // `word-spacing` não existe no CSS do GTK e gerava
+    // Gtk-WARNING Theme parser a cada edição.
     let espacamento_css = if formato.tamanho > 0.0 {
         format!(
-            "letter-spacing: {:.4}em; word-spacing: {:.4}em; font-stretch: {};",
-            formato.espacamento_letras / formato.tamanho,
-            formato.espacamento_palavras / formato.tamanho,
+            "font-stretch: {};",
             // Palavra-chave: percentual o GTK ignora; com face
             // condensada/expandida no sistema ela entra, sem
             // ela a caixa do editor cresce (posicionar).
@@ -103,6 +101,15 @@ pub(in super::super) fn css_editor(
     } else {
         String::new()
     };
+    // Entrelinha apertada do original (caligrafia passo
+    // ~1,0×tamanho): line-height proporcional, senão o
+    // Pango usa a altura natural da fonte e a última
+    // linha cortava na caixa. Larga vai por pixels_below.
+    let altura_linha_css = if formato.espacamento_linhas < 0.95 {
+        format!("{:.3}", formato.espacamento_linhas.clamp(0.6, 1.0))
+    } else {
+        "normal".to_string()
+    };
     format!(
         // line-height normal: altura de linha fixa em px
         // espremia/cortava o topo da letra no TextView de
@@ -113,7 +120,7 @@ pub(in super::super) fn css_editor(
         // em máquina com escala != 1. O tamanho vai absoluto
         // pelo Pango (tamanho_px), igual ao pt*zoom da folha.
         ".bloco-folha, .bloco-folha text, .campo-folha, .campo-folha text {{ \
-         font-family: {}, {}; line-height: normal; {} \
+         font-family: {}, {}; line-height: {}; {} \
          color: {}; font-weight: {}; font-style: {}; \
          text-decoration: {}; padding: 0; min-height: 0; background-color: {}; }} \
          .campo-folha text, .bloco-folha text {{ background: transparent; }} \
@@ -123,6 +130,7 @@ pub(in super::super) fn css_editor(
          background-color: rgba(60,110,220,0.35); color: {}; }}",
         familias,
         reserva,
+        altura_linha_css,
         espacamento_css,
         formato.cor.para_hex(),
         if pedir_negrito { "bold" } else { "normal" },
@@ -186,17 +194,32 @@ pub(in super::super) fn resolver_fonte_tela(app: &Compartilhado, widgets: &Tela)
     let (nome, recurso, origem, texto, negrito, italico, caminho, mut senha) = pedido;
     // 1) Embutida no PDF, se aproveitável e a licença permitir.
     let mut embutida_nome: Option<(String, bool, bool)> = None;
-    if let (Some(caminho), Some(recurso)) = (&caminho, &recurso) {
+    if let Some(caminho) = &caminho {
         let senha_texto = senha
             .as_ref()
             .and_then(|b| std::str::from_utf8(b).ok().map(|s| s.to_string()));
-        if let Some(embutida) = bigpdfeditor::fonte_tela::extrair_embutida(
-            caminho,
-            senha_texto.as_deref(),
-            origem,
-            recurso,
-            &texto,
-        ) {
+        // Sem recurso na página (texto em Form XObject), a
+        // embutida se procura pelo nome no documento.
+        let extraida = recurso
+            .as_ref()
+            .and_then(|recurso| {
+                bigpdfeditor::fonte_tela::extrair_embutida(
+                    caminho,
+                    senha_texto.as_deref(),
+                    origem,
+                    recurso,
+                    &texto,
+                )
+            })
+            .or_else(|| {
+                bigpdfeditor::fonte_tela::extrair_embutida_por_nome(
+                    caminho,
+                    senha_texto.as_deref(),
+                    &nome,
+                    &texto,
+                )
+            });
+        if let Some(embutida) = extraida {
             // Arquivo temporário seguro, fora do projeto, só pra
             // edição; apagado ao fechar/trocar de documento.
             let temporario = std::env::temp_dir().join(format!(
@@ -281,6 +304,15 @@ pub(in super::super) fn resolver_fonte_tela(app: &Compartilhado, widgets: &Tela)
                         })
                         .unwrap_or(false);
                 if carregou {
+                    // Medir quebra com a fonte real, não a
+                    // genérica (prévia/editor fiéis à folha).
+                    bigpdfeditor::reflow::registrar_fonte_medida(&nome, embutida.bytes.clone());
+                    if let Some(familia) = &familia {
+                        bigpdfeditor::reflow::registrar_fonte_medida(
+                            familia,
+                            embutida.bytes.clone(),
+                        );
+                    }
                     // Estilo da face: metadado da fonte OU nome
                     // no documento (subset apaga o peso do
                     // OS/2 mas o BaseFont continua Arial-Bold;

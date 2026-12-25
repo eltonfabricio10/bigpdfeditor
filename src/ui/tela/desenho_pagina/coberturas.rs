@@ -15,7 +15,7 @@ pub(super) fn desenhar_coberturas(
     deslocamentos: &HashMap<usize, f64>,
     delta_proprio: &HashMap<usize, f64>,
     limite: f64,
-    cores_bloco: &HashMap<usize, (f64, f64, f64)>,
+    cores_bloco: &HashMap<usize, FaixasCor>,
     cores_imagem: &HashMap<usize, (f64, f64, f64)>,
     fundo: (f64, f64, f64),
 ) -> Vec<(usize, Imagem)> {
@@ -92,18 +92,40 @@ pub(super) fn desenhar_coberturas(
                     (bloco.area.altura + delta.min(0.0)).max(0.0),
                 )
             };
-            let cor_cobertura = cores_bloco.get(&i).copied().unwrap_or(fundo);
-            contexto.set_source_rgb(cor_cobertura.0, cor_cobertura.1, cor_cobertura.2);
             // Bordas encaixadas no pixel da tela: borda
             // fracionária de máscara branca vira fio de cabelo.
             let encaixe = |v: f64| (v * zoom).round() / zoom;
-            contexto.rectangle(
-                encaixe(x_cobrir - 2.0),
-                encaixe(bloco.area.y + desloc - 2.0),
-                encaixe(largura_cobrir + 4.0),
-                encaixe(altura_cobrir + 4.0),
-            );
-            let _ = contexto.fill();
+            // Fundo em faixas (pauta cinza atrás do verso):
+            // cada faixa com a cor dela, sem buraco branco.
+            // Sem faixas amostradas, cor única de fundo.
+            match cores_bloco.get(&i) {
+                Some(faixas) if !faixas.is_empty() => {
+                    for (dy, altura_faixa, cor) in faixas {
+                        let y0 = bloco.area.y + desloc + dy;
+                        if y0 > bloco.area.y + desloc + altura_cobrir + 2.0 {
+                            continue;
+                        }
+                        contexto.set_source_rgb(cor.0, cor.1, cor.2);
+                        contexto.rectangle(
+                            encaixe(x_cobrir - 2.0),
+                            encaixe(y0 - 2.0),
+                            encaixe(largura_cobrir + 4.0),
+                            encaixe(altura_faixa + 4.0),
+                        );
+                        let _ = contexto.fill();
+                    }
+                }
+                _ => {
+                    contexto.set_source_rgb(fundo.0, fundo.1, fundo.2);
+                    contexto.rectangle(
+                        encaixe(x_cobrir - 2.0),
+                        encaixe(bloco.area.y + desloc - 2.0),
+                        encaixe(largura_cobrir + 4.0),
+                        encaixe(altura_cobrir + 4.0),
+                    );
+                    let _ = contexto.fill();
+                }
+            }
         }
     }
     {

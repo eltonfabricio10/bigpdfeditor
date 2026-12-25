@@ -28,6 +28,7 @@ pub(in super::super::super) fn posicionar_editores(app: &Compartilhado, widgets:
             abaixo_px: i32,
             justificacao: gtk4::Justification,
             trechos: Vec<TrechoEstilo>,
+            espacamento: (f64, f64),
             estilo_face: (bool, bool),
             zoom: f64,
             tamanho_base: f64,
@@ -88,6 +89,9 @@ pub(in super::super::super) fn posicionar_editores(app: &Compartilhado, widgets:
                     // condensado atrás da quebra. Prévia e cópia
                     // continuam fiéis ao original.
                     let mut formato_editor = bloco.formato.clone();
+                    if formato_editor.nome_fonte.is_none() {
+                        formato_editor.nome_fonte = bloco.fonte_original.clone();
+                    }
                     formato_editor.escala_horizontal = 1.0;
                     formato_editor.espacamento_palavras = 0.0;
                     let largura_natural = bloco
@@ -96,14 +100,47 @@ pub(in super::super::super) fn posicionar_editores(app: &Compartilhado, widgets:
                         .map(|l| reflow::largura_texto(l, &formato_editor))
                         .fold(0.0f64, f64::max);
                     let largura_pagina = a.tamanhos.get(bloco.pagina).map(|t| t.0).unwrap_or(595.0);
-                    let largura_editor = reflow::largura_bloco(bloco)
-                        .max((largura_natural + bloco.formato.tamanho).min(
-                            (largura_pagina - bloco.area.x).max(reflow::largura_bloco(bloco)),
-                        ));
-                    let linhas_editor =
-                        reflow::quebrar_paragrafo(&bloco.texto, largura_editor, &formato_editor)
-                            .len()
-                            .max(linhas);
+                    // Parágrafo de várias linhas (Enter ou
+                    // altura de várias linhas): largura é a
+                    // original, sem alargar pra natural
+                    // desenrolada — alargar fazia 3 linhas
+                    // virarem 2 largas ao editar (declaração,
+                    // foto do Elton). Crescer pra natural só
+                    // em linha única de verdade (título
+                    // condensado escondia metade do texto).
+                    let multilinha = linhas > 1
+                        || bloco.area.altura > bloco.formato.altura_linha_simples() * 1.6;
+                    let largura_editor = if multilinha {
+                        bloco.largura_atual()
+                    } else {
+                        reflow::largura_bloco(bloco).max(
+                            (largura_natural + bloco.formato.tamanho).min(
+                                (largura_pagina - bloco.area.x).max(reflow::largura_bloco(bloco)),
+                            ),
+                        )
+                    };
+                    // Linhas do bloco original também contam:
+                    // caixa cortava a última linha quando a
+                    // medida estimava menos linhas que a folha.
+                    let linhas_originais = (((bloco.area.altura - bloco.formato.tamanho * 0.9)
+                        / bloco.formato.altura_linha().max(1.0))
+                    .round()
+                    .max(0.0) as usize
+                        + 1)
+                    .max(linhas);
+                    // Small caps medido no tamanho base
+                    // estimava 2 linhas no título de 1: caixa
+                    // crescia, margem do topo empurrava o
+                    // texto e cortava topo/base (Aula 29).
+                    let escala_trechos = reflow::escala_trechos(bloco, &formato_editor);
+                    let linhas_editor = reflow::quebrar_paragrafo_medido(
+                        &bloco.texto,
+                        largura_editor,
+                        &formato_editor,
+                        &|t| reflow::largura_texto(t, &formato_editor) * escala_trechos,
+                    )
+                    .len()
+                    .max(linhas_originais);
                     // +6px de respiro: célula pequena do
                     // Gabarito ainda cortava topo/base com a
                     // caixa só na altura da linha.
@@ -139,6 +176,12 @@ pub(in super::super::super) fn posicionar_editores(app: &Compartilhado, widgets:
                         css: css_editor(
                             &{
                                 let mut f = bloco.formato.clone();
+                                if !multilinha {
+                                    // Linha única: line-height
+                                    // proporcional espremia a
+                                    // letra (título Aula 29).
+                                    f.espacamento_linhas = 1.0;
+                                }
                                 if !bloco.trechos.is_empty() {
                                     f.negrito = false;
                                     f.italico = false;
@@ -166,7 +209,13 @@ pub(in super::super::super) fn posicionar_editores(app: &Compartilhado, widgets:
                         // direita); alinhamento vale no desenho
                         // final e em parágrafo com quebra.
                         justificacao: match bloco.formato.alinhamento {
-                            _ if !bloco.texto.contains('\n') => gtk4::Justification::Left,
+                            // Linha única de verdade: esquerda.
+                            // Parágrafo sem Enter guardado mas
+                            // com altura de várias linhas
+                            // (centrado dos Poemas) mantém o
+                            // alinhamento — sem isso abria à
+                            // esquerda com o ícone no centro.
+                            _ if !multilinha => gtk4::Justification::Left,
                             Alinhamento::Centro => gtk4::Justification::Center,
                             Alinhamento::Direita => gtk4::Justification::Right,
                             Alinhamento::Justificado => gtk4::Justification::Fill,
@@ -179,7 +228,19 @@ pub(in super::super::super) fn posicionar_editores(app: &Compartilhado, widgets:
                         // família exata) ou a escolhida pelo nome,
                         // o tamanho é o real: encolher 3,5%
                         // quebrava a identidade ao clicar.
+                        // Kern negativo (TJ apertado) não cabe
+                        // na tag: encolhe o tamanho do editor
+                        // na proporção, pra linha quebrar onde
+                        // quebra na folha.
                         tamanho_px: (bloco.formato.tamanho
+                            * if bloco.formato.espacamento_letras < 0.0
+                                && bloco.formato.tamanho > 0.0
+                            {
+                                (1.0 + bloco.formato.espacamento_letras / bloco.formato.tamanho)
+                                    .clamp(0.85, 1.0)
+                            } else {
+                                1.0
+                            }
                             * a.zoom
                             * if bloco.formato.nome_fonte.is_some()
                                 || bloco
@@ -199,6 +260,10 @@ pub(in super::super::super) fn posicionar_editores(app: &Compartilhado, widgets:
                             })
                         .max(1.0),
                         trechos: bloco.trechos.clone(),
+                        espacamento: (
+                            bloco.formato.espacamento_letras,
+                            bloco.formato.espacamento_palavras,
+                        ),
                         zoom: a.zoom,
                         tamanho_base: bloco.formato.tamanho,
                         estilo_face: if bloco.formato.nome_fonte.is_some() {
@@ -260,6 +325,32 @@ pub(in super::super::super) fn posicionar_editores(app: &Compartilhado, widgets:
                 (tamanho_px * escala) as i32,
             ));
             attrs.insert(gtk4::pango::AttrInt::new_rise((rise * escala) as i32));
+            // Tc/Tw do campo via Pango (CSS word-spacing não
+            // existe no GTK): geral Tc, espaço Tc+Tw.
+            if formato.espacamento_letras.abs() > 0.01 || formato.espacamento_palavras.abs() > 0.01
+            {
+                let mut geral = gtk4::pango::AttrInt::new_letter_spacing(
+                    (formato.espacamento_letras * zoom * escala).round() as i32,
+                );
+                geral.set_start_index(0);
+                geral.set_end_index(u32::MAX);
+                attrs.insert(geral);
+                if formato.espacamento_palavras.abs() > 0.01 {
+                    for (byte, c) in texto.char_indices() {
+                        if c == ' ' {
+                            let mut espaco = gtk4::pango::AttrInt::new_letter_spacing(
+                                ((formato.espacamento_letras + formato.espacamento_palavras)
+                                    * zoom
+                                    * escala)
+                                    .round() as i32,
+                            );
+                            espaco.set_start_index(byte as u32);
+                            espaco.set_end_index(byte as u32 + 1);
+                            attrs.insert(espaco);
+                        }
+                    }
+                }
+            }
             widgets.entrada.set_attributes(&attrs);
             posicionar_na_camada(widgets, &widgets.entrada, pos);
             gtk4::prelude::EditableExt::set_alignment(&widgets.entrada, alinhamento);
@@ -287,6 +378,7 @@ pub(in super::super::super) fn posicionar_editores(app: &Compartilhado, widgets:
             abaixo_px,
             justificacao,
             trechos,
+            espacamento,
             estilo_face,
             zoom,
             tamanho_base,
@@ -317,6 +409,7 @@ pub(in super::super::super) fn posicionar_editores(app: &Compartilhado, widgets:
                 tamanho_base,
             );
             aplicar_tamanho_absoluto(&buffer, tamanho_px);
+            aplicar_espacamento_editor(&buffer, espacamento.0 * zoom, espacamento.1 * zoom);
             widgets.provedor_editor.load_from_data(&css);
             widgets.entrada.set_visible(false);
             widgets.texto.set_visible(true);

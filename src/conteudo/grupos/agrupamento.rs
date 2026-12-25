@@ -56,6 +56,7 @@ pub(crate) fn agrupar(
             passo_usuario: passo,
             ctm: IDENTIDADE,
             ordem,
+            ordem_desenho: ordem,
             inline,
             invisivel: false,
         });

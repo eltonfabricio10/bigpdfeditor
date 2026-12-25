@@ -306,6 +306,7 @@ fn fluxo_ilegivell_nao_apaga_pagina_ao_editar() {
         trechos_originais: Vec::new(),
         deslocamento: (0.0, 0.0),
         largura_extra: 0.0,
+        ordem_desenho: usize::MAX,
     });
     let copia = pasta.join("copia.pdf");
     assert!(pdf_copia::salvar_copia(&original, &copia, &estado).is_err());
@@ -371,6 +372,7 @@ fn corrigir_letra_sem_mudar_linhas_nao_empurra_resto() {
         trechos_originais: Vec::new(),
         deslocamento: (0.0, 0.0),
         largura_extra: 0.0,
+        ordem_desenho: usize::MAX,
     });
     let copia = pasta.join("copia.pdf");
     pdf_copia::salvar_copia(&original, &copia, &estado).unwrap();
@@ -504,6 +506,7 @@ fn copia_da_copia_bloco_editado_nao_duplica_original() {
         trechos_originais: Vec::new(),
         deslocamento: (0.0, 0.0),
         largura_extra: 0.0,
+        ordem_desenho: usize::MAX,
     };
     let mut estado = Estado::default();
     estado.blocos.push(bloco(
@@ -549,6 +552,7 @@ fn bloco_excluido_some_da_copia_sem_fantasma() {
         trechos_originais: Vec::new(),
         deslocamento: (0.0, 0.0),
         largura_extra: 0.0,
+        ordem_desenho: usize::MAX,
     });
     let copia = pasta.join("copia.pdf");
     pdf_copia::salvar_copia(&original, &copia, &estado).unwrap();
@@ -580,6 +584,7 @@ fn bloco_apagado_area_some_e_editor_vazio_mantem_altura() {
         trechos_originais: Vec::new(),
         deslocamento: (0.0, 0.0),
         largura_extra: 0.0,
+        ordem_desenho: usize::MAX,
     };
     assert!(bloco.apagado(), "lápide tem que ser apagado");
     bloco.texto = "Declaro que sim.".into();
@@ -622,6 +627,7 @@ fn objetos_entre_paginas_sem_duplicar_na_copia() {
         trechos_originais: Vec::new(),
         deslocamento: (0.0, 200.0),
         largura_extra: 0.0,
+        ordem_desenho: usize::MAX,
     });
     estado.campos.push(Campo {
         pagina: 1,
@@ -679,6 +685,7 @@ fn imagem_original_entre_paginas_sem_duplicar_na_copia() {
             recurso: "IMG1".into(),
             ocorrencia: 0,
             cobertura_opaca: 1.0,
+            ordem_desenho: usize::MAX,
         }),
         cobrir_original: None,
         cobrir_pagina: None,

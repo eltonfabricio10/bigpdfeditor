@@ -41,44 +41,59 @@ pub(super) fn herdar_no_doc(
     for grupo in &mut grupos {
         grupo.area = grupo.area.map(|a| caixa.para_tela(a));
     }
+    // Texto dentro de Form XObject: grupos só pra herança
+    // (Tc/kern/cor/recurso), com os recursos do form.
+    let mut grupos_form = conteudo::grupos_texto_em_forms(doc, pagina_id);
+    for (grupo, _) in &mut grupos_form {
+        grupo.area = grupo.area.map(|a| caixa.para_tela(a));
+    }
+    let todos: Vec<(&conteudo::Grupo, Option<&Dictionary>)> = grupos
+        .iter()
+        .map(|g| (g, None))
+        .chain(grupos_form.iter().map(|(g, r)| (g, Some(r))))
+        .collect();
     for bloco in blocos.iter_mut().filter(|b| b.pagina == pagina) {
         // Grupo do bloco é o de maior sobreposição com ele,
         // não o primeiro na mesma altura: em tabela, a linha
         // tem número branco, texto preto e outra coluna na
         // mesma faixa — pegar o primeiro herdava fonte/cor/
         // tamanho do vizinho e clicar quebrava a formatação.
-        let grupo = grupos
+        let grupo = todos
             .iter()
-            .filter(|g| g.tipo == Tipo::Texto && !g.invisivel)
-            .filter_map(|g| {
+            .filter(|(g, _)| g.tipo == Tipo::Texto && !g.invisivel)
+            .filter_map(|(g, recursos_grupo)| {
                 let a = g.area?;
                 let largura =
                     (a.direita().min(bloco.area.direita()) - a.x.max(bloco.area.x)).max(0.0);
                 let altura = (a.baixo().min(bloco.area.baixo()) - a.y.max(bloco.area.y)).max(0.0);
                 let sobreposicao = largura * altura;
-                (sobreposicao > 0.0).then_some((sobreposicao, g))
+                (sobreposicao > 0.0).then_some((sobreposicao, *g, *recursos_grupo))
             })
-            .fold(None::<(f64, &conteudo::Grupo)>, |melhor, atual| {
-                match melhor {
-                    // Empate prático (sombra deslocada 0,75pt
-                    // do título): vale o grupo desenhado por
-                    // último, que é o texto de verdade — a
-                    // sombra cinza vinha antes e roubava a cor.
-                    Some((area, grupo))
-                        if atual.0 < area * 0.98
-                            || (atual.0 < area * 1.02 && atual.1.ordem < grupo.ordem) =>
-                    {
-                        Some((area, grupo))
+            .fold(
+                None::<(f64, &conteudo::Grupo, Option<&Dictionary>)>,
+                |melhor, atual| {
+                    match melhor {
+                        // Empate prático (sombra deslocada 0,75pt
+                        // do título): vale o grupo desenhado por
+                        // último, que é o texto de verdade — a
+                        // sombra cinza vinha antes e roubava a cor.
+                        Some((area, grupo, recursos_grupo))
+                            if atual.0 < area * 0.98
+                                || (atual.0 < area * 1.02 && atual.1.ordem < grupo.ordem) =>
+                        {
+                            Some((area, grupo, recursos_grupo))
+                        }
+                        _ => Some(atual),
                     }
-                    _ => Some(atual),
-                }
-            })
-            .map(|(_, g)| g);
+                },
+            )
+            .map(|(_, g, r)| (g, r));
         // Herdar fiel: tamanho exato em pt e cor exata do
         // trecho (não o aproximado da caixa da linha nem preto
         // padrão) + família/peso/estilo da fonte original.
         // Clicar pra editar não muda a letra; só a barra muda.
-        if let Some(grupo) = grupo {
+        if let Some((grupo, recursos_grupo)) = grupo {
+            bloco.ordem_desenho = grupo.ordem_desenho;
             if grupo.tamanho_fonte > 0.0 {
                 bloco.formato.tamanho = grupo.tamanho_fonte;
             }
@@ -93,7 +108,8 @@ pub(super) fn herdar_no_doc(
                 bloco.formato.cor = cor;
             }
             if let Some(nome) = grupo.recurso.as_deref()
-                && let Some(original) = crate::fonte::analisar_original(doc, &recursos, nome)
+                && let Some(original) =
+                    crate::fonte::analisar_original(doc, recursos_grupo.unwrap_or(&recursos), nome)
             {
                 bloco.formato.familia = original.familia;
                 bloco.formato.negrito = original.negrito;
@@ -118,7 +134,7 @@ pub(super) fn herdar_no_doc(
         // solta de casar com ocorrência anterior igual.
         let mut trechos: Vec<crate::modelo::TrechoEstilo> = Vec::new();
         let mut cursor = 0usize;
-        for grupo in grupos.iter().filter(|g| {
+        for (grupo, recursos_grupo) in todos.iter().filter(|(g, _)| {
             g.tipo == Tipo::Texto
                 && !g.invisivel
                 && g.area
@@ -134,7 +150,9 @@ pub(super) fn herdar_no_doc(
             let Some(nome) = grupo.recurso.as_deref() else {
                 continue;
             };
-            let Some(original) = crate::fonte::analisar_original(doc, &recursos, nome) else {
+            let Some(original) =
+                crate::fonte::analisar_original(doc, recursos_grupo.unwrap_or(&recursos), nome)
+            else {
                 continue;
             };
             let mostrado = texto_mostrado_fonte(grupo, &original);

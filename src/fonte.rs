@@ -214,6 +214,17 @@ impl FonteOriginal {
 }
 
 impl FonteOriginal {
+    /// Subset simples (WinAnsi/Differences 1 byte): mapa
+    /// promete caractere novo, glifo pode ser outro.
+    pub fn subset_simples(&self) -> bool {
+        self.subset
+            && (matches!(&self.codificador, Some(Codificador::WinAnsi))
+                || matches!(
+                    &self.codificador,
+                    Some(Codificador::Mapa(m)) if m.values().all(|v| v.len() == 1)
+                ))
+    }
+
     /// Dá pra redesenhar `texto_novo` com essa fonte sem quebrar?
     /// `texto_original` é o que já estava no bloco: numa fonte
     /// subset, só os caracteres que já existiam têm glifo garantido.
@@ -223,17 +234,21 @@ impl FonteOriginal {
             return None;
         }
         if self.subset {
-            match codificador {
-                // ToUnicode/Differences dizem exatamente a cobertura.
-                Codificador::Mapa(_) => {}
-                _ => {
-                    if !texto_novo
-                        .chars()
-                        .all(|c| c.is_whitespace() || texto_original.contains(c))
-                    {
-                        return None;
-                    }
-                }
+            // Subset simples com WinAnsi/Differences: o mapa
+            // promete o caractere, mas o glifo naquele código
+            // é outro do subset (! digitado saía "e" na cópia
+            // dos Poemas). Só reutiliza com caracteres que já
+            // estavam no texto original; caractere novo cai
+            // pra fonte do sistema/equivalente, nunca glifo
+            // trocado em silêncio.
+            let mapa_simples = matches!(codificador, Codificador::WinAnsi)
+                || matches!(codificador, Codificador::Mapa(m) if m.values().all(|v| v.len() == 1));
+            if mapa_simples
+                && !texto_novo
+                    .chars()
+                    .all(|c| c.is_whitespace() || texto_original.contains(c))
+            {
+                return None;
             }
         }
         Some(FontePronta {

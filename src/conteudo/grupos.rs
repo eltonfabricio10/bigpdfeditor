@@ -260,6 +260,114 @@ pub fn grupos_da_pagina_resultado(
     ))
 }
 
+/// Grupos de texto dentro de Form XObject da página, com os
+/// recursos do form (fonte mora lá). Só pra herança de
+/// formato: NÃO entram nos grupos da página, senão a cópia
+/// duplicaria o texto fora do form. Sem eles, parágrafo em
+/// form (Poemas pág. 3) abria sem Tc/kern/cor herdados e
+/// requebrava diferente do original.
+pub fn grupos_texto_em_forms(doc: &Document, pagina_id: ObjectId) -> Vec<(Grupo, Dictionary)> {
+    let (_, altura) = tamanho_pagina(doc, pagina_id);
+    let recursos = recursos_pagina(doc, pagina_id);
+    let xobjects = recursos
+        .get(b"XObject")
+        .map(|x| dicionario(doc, x))
+        .unwrap_or_default();
+    let Ok(bytes) = bytes_conteudo_pagina(doc, pagina_id) else {
+        return Vec::new();
+    };
+    let Ok(conteudo) = Content::decode(&bytes) else {
+        return Vec::new();
+    };
+    let mut resultado = Vec::new();
+    let mut ctm = IDENTIDADE;
+    let mut pilha: Vec<Matriz> = Vec::new();
+    for op in &conteudo.operations {
+        match op.operator.as_str() {
+            "q" => pilha.push(ctm),
+            "Q" => ctm = pilha.pop().unwrap_or(IDENTIDADE),
+            "cm" => ctm = compor(&ctm, &matriz_de(op)),
+            "Do" => {
+                let Some(nome) = op
+                    .operands
+                    .first()
+                    .and_then(|o| o.as_name().ok())
+                    .map(|n| String::from_utf8_lossy(n).to_string())
+                else {
+                    continue;
+                };
+                let Ok(objeto) = xobjects.get(nome.as_bytes()) else {
+                    continue;
+                };
+                let resolvido = resolver(doc, objeto);
+                let Ok(fluxo) = resolvido.as_stream() else {
+                    continue;
+                };
+                if fluxo
+                    .dict
+                    .get(b"Subtype")
+                    .ok()
+                    .and_then(|o| o.as_name().ok())
+                    != Some(b"Form".as_slice())
+                {
+                    continue;
+                }
+                let matriz_form: Matriz = fluxo
+                    .dict
+                    .get(b"Matrix")
+                    .ok()
+                    .and_then(|m| resolver(doc, m).as_array().ok().cloned())
+                    .filter(|v| v.len() == 6)
+                    .map(|v| {
+                        [
+                            numero(&v[0]),
+                            numero(&v[1]),
+                            numero(&v[2]),
+                            numero(&v[3]),
+                            numero(&v[4]),
+                            numero(&v[5]),
+                        ]
+                    })
+                    .unwrap_or(IDENTIDADE);
+                let Ok(dados) = descomprimir_fluxo_conteudo(fluxo) else {
+                    continue;
+                };
+                let Ok(interno) = Content::decode(&dados) else {
+                    continue;
+                };
+                let recursos_form = fluxo
+                    .dict
+                    .get(b"Resources")
+                    .map(|r| dicionario(doc, r))
+                    .unwrap_or_default();
+                let ctm_form = compor(&ctm, &matriz_form);
+                let mut i = 0;
+                while i < interno.operations.len() {
+                    if interno.operations[i].operator == "BT" {
+                        let (novos, consumidos, _, _) = grupos_de_texto(
+                            &interno.operations[i..],
+                            &ctm_form,
+                            altura,
+                            &[],
+                            Vec::new(),
+                            resultado.len(),
+                            None,
+                        );
+                        for grupo in novos {
+                            resultado.push((grupo, recursos_form.clone()));
+                        }
+                        i += consumidos.max(1);
+                    } else {
+                        i += 1;
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    resultado
+}
+
 /// Imagens que já estão na página, pelo objeto original.
 pub fn imagens_da_pagina(
     doc: &Document,
@@ -277,12 +385,27 @@ pub fn imagens_da_pagina(
         .filter(|g| g.tipo == Tipo::Imagem)
         .filter_map(|g| {
             let recurso = g.recurso?;
+            // Imagem recortada gigante (pauta dos Poemas:
+            // 1869pt de largura numa folha de 1057): a área
+            // clicável/selecionada é a parte visível na
+            // folha — alça fora da janela e lateral dizendo
+            // 65,9cm não ajuda ninguém.
+            let (largura_folha, altura_folha) = caixa.tamanho_tela();
+            let area = caixa
+                .para_tela(g.area?)
+                .intersecao(&crate::modelo::Retangulo::new(
+                    0.0,
+                    0.0,
+                    largura_folha,
+                    altura_folha,
+                ))?;
             Some(ImagemOriginal {
                 pagina,
-                area: caixa.para_tela(g.area?),
+                area,
                 cobertura_opaca: cobertura_opaca(doc, &xobjects, &recurso),
                 recurso,
                 ocorrencia: g.ordem,
+                ordem_desenho: g.ordem_desenho,
             })
         })
         .collect()

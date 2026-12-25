@@ -231,7 +231,12 @@ impl Tela {
             }
         };
         // Elevação do trecho (sobrescrito) sobe a base.
-        let base = self.y_pdf(y_topo + formato.tamanho * 0.9 - desenho.elevacao);
+        let tamanho_base = if desenho.tamanho_base > 0.0 {
+            desenho.tamanho_base
+        } else {
+            formato.tamanho
+        };
+        let base = self.y_pdf(y_topo + tamanho_base * 0.9 - desenho.elevacao);
         if let Codificador::Mundial(pronto) = &fonte.codificador {
             self.texto_mundial(pronto, linha, formato, x + dx.max(0.0), base, espacamento);
             if formato.sublinhado {

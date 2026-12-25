@@ -181,6 +181,7 @@ pub(in super::super) fn clicar_folha(
                     y,
                     paragrafo.is_some() || campo.is_some() || caixinha.is_some(),
                 )
+                && !imagem_sob_texto(&a, original, paragrafo)
         })
         .map(|(i, _)| i);
 

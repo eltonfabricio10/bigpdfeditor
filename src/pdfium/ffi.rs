@@ -68,6 +68,14 @@ macro_rules! simbolos {
             /// folha e clicar não acerta o texto visível.
             pub FPDF_GetPageBoundingBox:
                 Option<unsafe extern "C" fn(Ponteiro, *mut RetanguloPdf) -> Bool>,
+            /// Opcionais: filhos de Form XObject. Sem eles, texto
+            /// dentro de form (página inteira embrulhada, comum
+            /// em e-book gerado por Cairo) não reconhece e o
+            /// clique morre na folha.
+            pub FPDFFormObj_CountObjects:
+                Option<unsafe extern "C" fn(Ponteiro) -> c_int>,
+            pub FPDFFormObj_GetObject:
+                Option<unsafe extern "C" fn(Ponteiro, c_int) -> Ponteiro>,
         }
 
         impl Simbolos {
@@ -102,6 +110,26 @@ macro_rules! simbolos {
                         FPDF_GetPageBoundingBox: {
                             let nome_c =
                                 CString::new("FPDF_GetPageBoundingBox").unwrap();
+                            let endereco = dlsym(biblioteca, nome_c.as_ptr());
+                            if endereco.is_null() {
+                                None
+                            } else {
+                                Some(std::mem::transmute_copy(&endereco))
+                            }
+                        },
+                        FPDFFormObj_CountObjects: {
+                            let nome_c =
+                                CString::new("FPDFFormObj_CountObjects").unwrap();
+                            let endereco = dlsym(biblioteca, nome_c.as_ptr());
+                            if endereco.is_null() {
+                                None
+                            } else {
+                                Some(std::mem::transmute_copy(&endereco))
+                            }
+                        },
+                        FPDFFormObj_GetObject: {
+                            let nome_c =
+                                CString::new("FPDFFormObj_GetObject").unwrap();
                             let endereco = dlsym(biblioteca, nome_c.as_ptr());
                             if endereco.is_null() {
                                 None

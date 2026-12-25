@@ -1,0 +1,224 @@
+//! Regressões do lote Poemas/Aula 29/declaração (2026-12-25):
+//! parágrafo centrado caligráfico não pica, entrelinha real
+//! herdada, linha única editada com folga limitada, small
+//! caps medido pelos trechos e CSS do editor sem
+//! `word-spacing` (propriedade inexistente no GTK).
+//! Dados fictícios.
+
+use bigpdfeditor::deteccao;
+use bigpdfeditor::modelo::*;
+use bigpdfeditor::reflow;
+
+fn bloco(texto: &str, largura: f64, altura: f64, formato: Formatacao) -> Bloco {
+    Bloco {
+        pagina: 0,
+        pagina_original: 0,
+        area: Retangulo::new(100.0, 100.0, largura, altura),
+        texto_original: texto.into(),
+        texto: texto.into(),
+        formato: formato.clone(),
+        formato_original: formato,
+        fonte_original: None,
+        fonte_recurso: None,
+        trechos: Vec::new(),
+        trechos_originais: Vec::new(),
+        deslocamento: (0.0, 0.0),
+        largura_extra: 0.0,
+        ordem_desenho: usize::MAX,
+    }
+}
+
+#[test]
+fn paragrafo_centrado_caligrafico_nao_pica_linhas() {
+    // Tinta caligráfica sobrepõe a linha seguinte (vão
+    // negativo) e cada linha centrada nasce num x: o bloco
+    // é um parágrafo só, com entrelinha herdada apertada.
+    let linhas = vec![
+        LinhaTexto {
+            texto: "É com grande entusiasmo que apresentamos".into(),
+            area: Retangulo::new(107.0, 191.0, 841.0, 51.0),
+            tamanho: 42.1,
+        },
+        LinhaTexto {
+            texto: "o nosso livro de poemas com caligrafia".into(),
+            area: Retangulo::new(167.0, 239.0, 727.0, 45.0),
+            tamanho: 42.1,
+        },
+        LinhaTexto {
+            texto: "para as crianças lerem e decorarem".into(),
+            area: Retangulo::new(197.0, 281.0, 667.0, 45.0),
+            tamanho: 42.1,
+        },
+        LinhaTexto {
+            texto: "com alegria todos os dias na escola".into(),
+            area: Retangulo::new(217.0, 323.0, 627.0, 45.0),
+            tamanho: 42.1,
+        },
+        LinhaTexto {
+            texto: "e em casa com a família reunida".into(),
+            area: Retangulo::new(257.0, 365.0, 547.0, 45.0),
+            tamanho: 42.1,
+        },
+    ];
+    let blocos = deteccao::blocos(0, &linhas);
+    assert_eq!(blocos.len(), 1, "parágrafo picou: {blocos:?}");
+    assert!(blocos[0].texto.contains("entusiasmo"));
+    assert!(blocos[0].texto.contains("decorarem"));
+    // Passo real ~42pt pra fonte 42,1: espaçamento ~0,8,
+    // não o 1,0 que abria o editor mais alto que a folha.
+    assert!(
+        blocos[0].formato.espacamento_linhas < 0.9,
+        "entrelinha não herdada: {}",
+        blocos[0].formato.espacamento_linhas
+    );
+    assert_eq!(blocos[0].formato.alinhamento, Alinhamento::Centro);
+}
+
+#[test]
+fn declaracao_tres_linhas_entrelinha_larga_nao_espreme() {
+    // Declaração com entrelinha larga: editar não pode
+    // espremer as linhas verticalmente.
+    let linhas = vec![
+        LinhaTexto {
+            texto: "Declaro que as informações prestadas nesta".into(),
+            area: Retangulo::new(72.0, 100.0, 450.0, 14.0),
+            tamanho: 12.0,
+        },
+        LinhaTexto {
+            texto: "ficha são verdadeiras e que autorizo o contato".into(),
+            area: Retangulo::new(72.0, 124.0, 450.0, 14.0),
+            tamanho: 12.0,
+        },
+        LinhaTexto {
+            texto: "pelos meios informados acima para o serviço.".into(),
+            area: Retangulo::new(72.0, 148.0, 430.0, 14.0),
+            tamanho: 12.0,
+        },
+    ];
+    let blocos = deteccao::blocos(0, &linhas);
+    assert_eq!(blocos.len(), 1, "declaração picou: {blocos:?}");
+    // Passo 24pt, fonte 12: espaçamento ~1,6.
+    assert!(
+        blocos[0].formato.espacamento_linhas > 1.4,
+        "entrelinha larga espremida: {}",
+        blocos[0].formato.espacamento_linhas
+    );
+    assert!(
+        (blocos[0].formato.altura_linha() - 24.0).abs() < 2.0,
+        "altura de linha longe do passo real: {}",
+        blocos[0].formato.altura_linha()
+    );
+}
+
+#[test]
+fn linha_unica_editada_fio_a_mais_nao_quebra() {
+    // Verso sobre a pauta + pontuação: folga de um tamanho
+    // antes de quebrar; cresceu de verdade, quebra.
+    let formato = Formatacao {
+        tamanho: 50.0,
+        ..Formatacao::default()
+    };
+    let verso = "E pela noite a descansar";
+    let largura = reflow::largura_texto(verso, &formato);
+    let mut editado = bloco(verso, largura, 63.0, formato.clone());
+    editado.texto = format!("{verso}!");
+    assert_eq!(
+        reflow::quebrar_paragrafo(&editado.texto, reflow::largura_bloco(&editado), &formato).len(),
+        1,
+        "verso + ! quebrou na prévia"
+    );
+    editado.texto = format!("{verso} e sonhar com os anjos do céu inteiro");
+    assert!(
+        reflow::quebrar_paragrafo(&editado.texto, reflow::largura_bloco(&editado), &formato).len()
+            > 1,
+        "linha que cresceu de verdade não quebrou"
+    );
+}
+
+#[test]
+fn small_caps_medido_pelos_trechos_nao_quebra() {
+    // Aula 29: primeira letra 22, resto 15,4. Medir tudo a
+    // 22 superestimava e a prévia quebrava o título.
+    let formato = Formatacao {
+        tamanho: 22.0,
+        negrito: true,
+        ..Formatacao::default()
+    };
+    let texto = "Nossa Senhora Aparecida";
+    let mut titulo = bloco(texto, 270.0, 22.0, formato.clone());
+    for inicio in [1usize, 7, 14] {
+        let fim = [5usize, 13, 23][[1usize, 7, 14].iter().position(|i| *i == inicio).unwrap()];
+        titulo.trechos.push(TrechoEstilo {
+            inicio,
+            fim,
+            negrito: true,
+            italico: false,
+            cor: None,
+            tamanho: Some(15.4),
+            elevacao: 0.0,
+        });
+    }
+    let escala = reflow::escala_trechos(&titulo, &formato);
+    assert!(escala < 0.85, "escala small caps: {escala}");
+    let linhas = reflow::quebrar_paragrafo_medido(
+        &titulo.texto,
+        reflow::largura_bloco(&titulo),
+        &formato,
+        &|t| reflow::largura_texto(t, &formato) * escala,
+    );
+    assert_eq!(linhas.len(), 1, "título small caps quebrou");
+}
+
+#[test]
+fn paragrafo_tres_linhas_nao_vira_duas_largas() {
+    // Sem \n guardado, altura de 3 linhas com entrelinha
+    // apertada: largura de quebra fica perto da original.
+    let formato = Formatacao {
+        tamanho: 12.0,
+        espacamento_linhas: 0.8,
+        ..Formatacao::default()
+    };
+    let texto = "Declaro que as informações prestadas nesta ficha são \
+                 verdadeiras e que autorizo o contato pelos meios \
+                 informados acima para tratar do serviço solicitado.";
+    let paragrafo = bloco(texto, 380.0, 12.0 * 0.9 + 2.0 * 12.0, formato.clone());
+    let largura = reflow::largura_bloco(&paragrafo);
+    assert!(
+        largura <= 380.0 * 1.15 + 8.0,
+        "caixa alargou demais: {largura}"
+    );
+    assert_eq!(
+        reflow::quebrar_paragrafo(texto, largura, &formato).len(),
+        3,
+        "3 linhas viraram outro número"
+    );
+}
+
+#[test]
+fn css_editor_sem_word_spacing() {
+    // `word-spacing` não existe no CSS do GTK: gerava
+    // Gtk-WARNING Theme parser a cada edição. Tw vai por
+    // Pango (tags/atributos), não por CSS.
+    let fonte = include_str!("../src/ui/janela/editores.rs");
+    for linha in fonte.lines() {
+        let codigo = linha.split("//").next().unwrap_or("");
+        assert!(
+            !codigo.contains("word-spacing"),
+            "word-spacing voltou ao CSS: {linha}"
+        );
+        assert!(
+            !codigo.contains("letter-spacing"),
+            "letter-spacing voltou ao CSS: {linha}"
+        );
+    }
+}
+
+#[test]
+fn cobertura_faixa_densa_nao_pinta_cor_da_letra() {
+    // Título grosso (Aula 29): faixa do meio dominada pela
+    // letra pintava faixa azul sobre editor/prévia.
+    let fonte = std::fs::read_to_string("src/ui/tela/previa_cache.rs").unwrap();
+    assert!(fonte.contains("fuga > 0.3"));
+    let salvamento = std::fs::read_to_string("src/salvamento.rs").unwrap();
+    assert!(salvamento.contains("letras_novas"));
+}

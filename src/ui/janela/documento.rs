@@ -592,6 +592,9 @@ pub(in super::super) fn aplicar_deteccao(
                 recurso: String::new(),
                 ocorrencia: usize::MAX,
                 cobertura_opaca: 1.0,
+                // Reserva sem ordem conhecida: por cima,
+                // comportamento de antes.
+                ordem_desenho: usize::MAX,
             });
         }
     } else {
