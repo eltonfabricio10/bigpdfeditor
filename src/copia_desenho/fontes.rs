@@ -65,6 +65,17 @@ impl Fontes {
         }
     }
 
+    /// Registra fonte original de outro recurso (Form) nos
+    /// recursos da página com apelido novo.
+    pub(crate) fn registrar_original(
+        &mut self,
+        id: lopdf::ObjectId,
+        pronta: FontePronta,
+    ) -> FontePronta {
+        let apelido = self.novo_apelido();
+        self.registrar(apelido, id, pronta)
+    }
+
     /// Fonte padrão do PDF (Helvetica/Times/Courier).
     pub(super) fn padrao(&mut self, doc: &mut Document, formato: &Formatacao) -> FontePronta {
         let nome_pdf = formato
@@ -234,6 +245,7 @@ impl Fontes {
         if bloco.formato.nome_fonte.is_none()
             && let Some(nome) = recurso_original
             && let Some(original) = fonte::analisar_original(doc, recursos, nome)
+                .or_else(|| fonte::analisar_original_em_qualquer_recurso(doc, nome))
         {
             let mesmo_estilo = original.familia == bloco.formato.familia
                 && original.negrito == bloco.formato.negrito
@@ -242,6 +254,13 @@ impl Fontes {
                 && let Some(mut pronta) =
                     original.reutilizavel_para(&bloco.texto, &bloco.texto_original)
             {
+                let na_pagina = recursos
+                    .get(b"Font")
+                    .map(|f| crate::conteudo::dicionario(doc, f))
+                    .is_ok_and(|fontes| fontes.get(nome.as_bytes()).is_ok());
+                if !na_pagina && let Some(id) = original.id {
+                    return self.registrar_original(id, pronta);
+                }
                 pronta.apelido = nome.to_string();
                 if !self.descricoes.contains(&pronta.descricao) {
                     self.descricoes.push(pronta.descricao.clone());

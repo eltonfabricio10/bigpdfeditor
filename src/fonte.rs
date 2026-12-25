@@ -17,7 +17,7 @@
 
 use crate::conteudo::{dicionario, numero, resolver};
 use crate::modelo::{Familia, Formatacao};
-use lopdf::{Dictionary, Document, Object};
+use lopdf::{Dictionary, Document, Object, ObjectId};
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -178,6 +178,9 @@ pub struct FonteOriginal {
     codificador: Option<Codificador>,
     larguras: Option<Arc<HashMap<char, f64>>>,
     subset: bool,
+    /// Objeto da fonte no documento (pra registrar nos
+    /// recursos da página quando ela vive num Form).
+    pub id: Option<ObjectId>,
 }
 
 impl FonteOriginal {
@@ -298,7 +301,38 @@ pub fn analisar_original(
         codificador,
         larguras,
         subset,
+        id: match objeto {
+            Object::Reference(id) => Some(*id),
+            _ => None,
+        },
     })
+}
+
+/// Fonte pelo nome do recurso em qualquer Resources do
+/// documento (texto em Form XObject: recurso não está na
+/// página, e analisar só nela trocava a caligrafia inteira
+/// por equivalente ao digitar um caractere novo).
+pub fn analisar_original_em_qualquer_recurso(doc: &Document, nome: &str) -> Option<FonteOriginal> {
+    for objeto in doc.objects.values() {
+        let dict = dicionario(doc, objeto);
+        let Some(fontes) = dict.get(b"Font").ok().map(|f| dicionario(doc, f)) else {
+            continue;
+        };
+        if fontes.get(nome.as_bytes()).is_ok() {
+            let mut recursos = Dictionary::new();
+            recursos.set("Font", Object::Dictionary(fontes));
+            if let Some(original) = analisar_original(doc, &recursos, nome) {
+                return Some(original);
+            }
+        }
+        // Resources dentro do dict (Form/página).
+        if let Some(recursos) = dict.get(b"Resources").ok().map(|r| dicionario(doc, r))
+            && let Some(original) = analisar_original(doc, &recursos, nome)
+        {
+            return Some(original);
+        }
+    }
+    None
 }
 
 fn analisar_simples(

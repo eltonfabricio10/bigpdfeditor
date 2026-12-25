@@ -1,0 +1,230 @@
+//! Fidelidade pós-edição (2026-12-25): reconhecer fielmente
+//! a página, seja o que for, e editar/preencher sem quebrar
+//! nada. Editar um caractere mantendo linhas/espaçamento
+//! não empurra vizinho, justificado continua justificado,
+//! título centrado não ganha recuo, campo preenchido e
+//! caixinha marcada voltam ao reabrir a cópia. Dados
+//! fictícios.
+
+use bigpdfeditor::modelo::*;
+use bigpdfeditor::{deteccao, deteccao_pdf, pdf_copia, pdf_teste, reflow};
+use std::path::PathBuf;
+
+fn pasta(nome: &str) -> PathBuf {
+    let pasta = std::env::temp_dir().join(format!(
+        "bigpdfeditor-fidelidade-{nome}-{}",
+        std::process::id()
+    ));
+    std::fs::create_dir_all(&pasta).unwrap();
+    pasta
+}
+
+fn bloco(texto: &str, formato: Formatacao, altura: f64) -> Bloco {
+    Bloco {
+        pagina: 0,
+        pagina_original: 0,
+        area: Retangulo::new(56.0, 100.0, 400.0, altura),
+        texto_original: texto.to_string(),
+        texto: texto.to_string(),
+        formato: formato.clone(),
+        formato_original: formato,
+        fonte_original: None,
+        fonte_recurso: None,
+        trechos: Vec::new(),
+        trechos_originais: Vec::new(),
+        deslocamento: (0.0, 0.0),
+        largura_extra: 0.0,
+        ordem_desenho: usize::MAX,
+    }
+}
+
+#[test]
+fn editar_mantendo_linhas_nao_empurra_com_qualquer_espacamento() {
+    // Entrelinha apertada (verso) e larga: a conta antiga
+    // comparava com entrelinha simples genérica e empurrava
+    // a página inteira ao corrigir um caractere.
+    for espacamento in [0.5, 0.73, 1.09, 1.5] {
+        let formato = Formatacao {
+            tamanho: 15.0,
+            espacamento_linhas: espacamento,
+            ..Formatacao::default()
+        };
+        let passo = formato.altura_linha();
+        let mut b = bloco(
+            "Primeira linha do parágrafo de teste aqui\nSegunda linha do mesmo parágrafo",
+            formato,
+            passo + 13.5,
+        );
+        b.texto.push('!');
+        assert_eq!(
+            reflow::delta_empurra(&b, 2),
+            0.0,
+            "espacamento {espacamento} empurrou sem linha nova"
+        );
+        // Linha a mais empurra só ela.
+        assert!((reflow::delta_empurra(&b, 3) - passo).abs() < 0.01);
+    }
+}
+
+#[test]
+fn posicao_linha_mesma_conta_previa_e_copia() {
+    assert_eq!(
+        reflow::posicao_linha(Alinhamento::Esquerda, 400.0, 300.0, 5, false),
+        (0.0, 0.0)
+    );
+    assert_eq!(
+        reflow::posicao_linha(Alinhamento::Centro, 400.0, 300.0, 5, false),
+        (50.0, 0.0)
+    );
+    assert_eq!(
+        reflow::posicao_linha(Alinhamento::Direita, 400.0, 300.0, 5, false),
+        (100.0, 0.0)
+    );
+    // Justificado distribui a folga nos espaços; última
+    // linha não distribui.
+    assert_eq!(
+        reflow::posicao_linha(Alinhamento::Justificado, 400.0, 300.0, 5, false),
+        (0.0, 20.0)
+    );
+    assert_eq!(
+        reflow::posicao_linha(Alinhamento::Justificado, 400.0, 300.0, 5, true),
+        (0.0, 0.0)
+    );
+    // Base única: redesenhar não nasce abaixo do original.
+    assert_eq!(reflow::base_linha(100.0, 12.0), 109.0);
+}
+
+fn linha(texto: &str, x: f64, y: f64, largura: f64) -> LinhaTexto {
+    LinhaTexto {
+        texto: texto.into(),
+        area: Retangulo::new(x, y, largura, 14.0),
+        tamanho: 12.0,
+    }
+}
+
+#[test]
+fn titulo_centrado_sem_recuo_e_justificado_com_recuo() {
+    // Título centrado de 2 linhas ganhava recuo de 65 pt da
+    // diferença entre as linhas e pulava ao editar.
+    let titulo = vec![
+        linha("GABARITO OFICIAL", 220.0, 100.0, 170.0),
+        linha("Processo Seletivo - Vestibular", 162.0, 118.0, 286.0),
+        linha("Texto corrido da página aqui embaixo.", 72.0, 180.0, 468.0),
+    ];
+    let blocos = deteccao::blocos_com_padroes_largura(
+        0,
+        &titulo,
+        612.0,
+        &bigpdfeditor::memoria_padroes::MemoriaPadroes::default(),
+    );
+    let titulo = &blocos[0];
+    assert_eq!(titulo.formato.alinhamento, Alinhamento::Centro);
+    assert_eq!(titulo.formato.recuo_primeira_linha, 0.0);
+
+    // Justificado com recuo de verdade mantém o recuo.
+    let paragrafo = vec![
+        linha(
+            "Há muitos anos, no Brasil, quando o país",
+            108.0,
+            100.0,
+            431.0,
+        ),
+        linha(
+            "ainda vivia o tempo dos pescadores no rio",
+            72.0,
+            120.0,
+            467.0,
+        ),
+        linha("e da pequena imagem encontrada no rio.", 72.0, 140.0, 300.0),
+    ];
+    let blocos = deteccao::blocos_com_padroes_largura(
+        0,
+        &paragrafo,
+        612.0,
+        &bigpdfeditor::memoria_padroes::MemoriaPadroes::default(),
+    );
+    assert_eq!(blocos[0].formato.alinhamento, Alinhamento::Justificado);
+    assert!(blocos[0].formato.recuo_primeira_linha > 30.0);
+}
+
+fn linhas_ficha(com_valor: bool) -> Vec<LinhaTexto> {
+    let mut linhas = vec![
+        linha("Nome:", 56.0, 119.0, 34.0),
+        linha("Endereço:", 56.0, 155.0, 62.0),
+        linha("[ ] Elétrica", 56.0, 329.0, 80.0),
+        linha("[ ] Hidráulica", 180.0, 329.0, 90.0),
+    ];
+    if com_valor {
+        linhas.insert(1, linha("Elton Teste", 150.0, 119.0, 55.0));
+    }
+    linhas
+}
+
+#[test]
+fn campo_e_caixinha_voltam_ao_reabrir_a_copia() {
+    let pasta = pasta("campo");
+    let original = pasta.join("ficha.pdf");
+    pdf_teste::criar_ficha(&original).unwrap();
+
+    let linhas = linhas_ficha(false);
+    let mut blocos = deteccao::blocos(0, &linhas);
+    let detectados = deteccao_pdf::detectar_completo(
+        &original,
+        None,
+        0,
+        &linhas,
+        595.0,
+        Formatacao::default(),
+        &mut blocos,
+    );
+    let mut estado = Estado {
+        campos: detectados.campos,
+        caixinhas: detectados.caixinhas,
+        ..Estado::default()
+    };
+    assert!(!estado.campos.is_empty() && !estado.caixinhas.is_empty());
+    estado.campos[0].texto = "Elton Teste".into();
+    estado.caixinhas[0].marcada = true;
+    let copia = pasta.join("copia.pdf");
+    pdf_copia::salvar_copia(&original, &copia, &estado).unwrap();
+
+    // Reabrir: valor volta no campo (não texto solto com
+    // campo vazio por cima) e X volta marcado.
+    let linhas = linhas_ficha(true);
+    let mut blocos = deteccao::blocos(0, &linhas);
+    let relido = deteccao_pdf::detectar_completo(
+        &copia,
+        None,
+        0,
+        &linhas,
+        595.0,
+        Formatacao::default(),
+        &mut blocos,
+    );
+    assert_eq!(relido.campos[0].texto, "Elton Teste");
+    assert!(relido.campos[0].valor_no_fluxo);
+    assert!(relido.caixinhas[0].marcada);
+    assert!(relido.caixinhas[0].marcada_original);
+
+    // Salvar a cópia reaberta sem mexer não duplica valor
+    // nem X: relendo de novo continua um de cada.
+    let estado2 = Estado {
+        campos: relido.campos,
+        caixinhas: relido.caixinhas,
+        ..Estado::default()
+    };
+    let copia2 = pasta.join("copia2.pdf");
+    pdf_copia::salvar_copia(&copia, &copia2, &estado2).unwrap();
+    let mut blocos = deteccao::blocos(0, &linhas);
+    let relido2 = deteccao_pdf::detectar_completo(
+        &copia2,
+        None,
+        0,
+        &linhas,
+        595.0,
+        Formatacao::default(),
+        &mut blocos,
+    );
+    assert_eq!(relido2.campos[0].texto, "Elton Teste");
+    assert!(relido2.caixinhas[0].marcada);
+}

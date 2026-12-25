@@ -46,6 +46,7 @@ pub fn campos_e_caixinhas_com_padroes(
                     marcada,
                     texto: String::new(),
                     largura_vao,
+                    marcada_original: marcada,
                 });
             }
             continue;
@@ -131,6 +132,7 @@ pub fn campos_e_caixinhas_com_padroes(
             },
             deslocamento: (0.0, 0.0),
             apagado: false,
+            valor_no_fluxo: false,
         });
     }
     for campo in &mut campos {
@@ -158,6 +160,100 @@ pub(super) fn eh_item_marcador(texto: &str) -> bool {
     }
 }
 
+/// Alinhamento reconhecido pela geometria das linhas
+/// (margens `(x, direita)` de cada uma), igual pra
+/// parágrafos iguais em qualquer página:
+///
+/// - várias linhas: bordas esquerdas alinhadas e direitas
+///   alinhadas (menos a última) = justificado, inclusive
+///   com 2 linhas; centros alinhados com bordas soltas =
+///   centro; direitas alinhadas com esquerdas soltas =
+///   direita; resto = esquerda (lista numerada inclusa).
+/// - linha única: centro só se o centro dela é o centro da
+///   folha (ou do conteúdo, sem largura real) com folga dos
+///   dois lados; direita só se encosta na margem direita do
+///   conteúdo sendo larga — célula curta da coluna direita
+///   de tabela não vira direita. Item de marcador é sempre
+///   esquerda: o recuo dele é a posição, não alinhamento.
+fn alinhamento_do_bloco(
+    margens: &[(f64, f64)],
+    conteudo_esq: f64,
+    conteudo_dir: f64,
+    largura_pagina: f64,
+    item_marcador: bool,
+) -> crate::modelo::Alinhamento {
+    use crate::modelo::Alinhamento;
+    if item_marcador || margens.is_empty() {
+        return Alinhamento::Esquerda;
+    }
+    let largura_conteudo = (conteudo_dir - conteudo_esq).max(1.0);
+    let espalha = |valores: &mut dyn Iterator<Item = f64>| {
+        let (mut min, mut max) = (f64::MAX, f64::MIN);
+        for v in valores {
+            min = min.min(v);
+            max = max.max(v);
+        }
+        if min == f64::MAX { 0.0 } else { max - min }
+    };
+    if margens.len() == 1 {
+        let (x, direita) = margens[0];
+        let largura = direita - x;
+        let (centro_ref, largura_ref) = if largura_pagina > 0.0 {
+            (largura_pagina / 2.0, largura_pagina)
+        } else {
+            ((conteudo_esq + conteudo_dir) / 2.0, largura_conteudo)
+        };
+        let centro = (x + direita) / 2.0;
+        if (centro - centro_ref).abs() <= (largura_ref * 0.015).max(5.0)
+            && largura < largura_conteudo * 0.92
+        {
+            return Alinhamento::Centro;
+        }
+        if conteudo_dir - direita <= 3.0
+            && largura >= largura_conteudo * 0.25
+            && x - conteudo_esq >= largura_conteudo * 0.25
+        {
+            return Alinhamento::Direita;
+        }
+        return Alinhamento::Esquerda;
+    }
+    let corpo = &margens[..margens.len() - 1];
+    let largura_bloco = margens.iter().map(|l| l.1).fold(f64::MIN, f64::max)
+        - margens.iter().map(|l| l.0).fold(f64::MAX, f64::min);
+    // Justificado: corpo encosta nas duas margens. Com 2
+    // linhas o corpo é uma só: ela tem que encostar na
+    // margem direita do conteúdo e a última ser mais curta
+    // começando na mesma esquerda.
+    let justificado = largura_bloco >= largura_conteudo * 0.55
+        && if margens.len() == 2 {
+            // Primeira linha pode vir com recuo e a última
+            // cheia (parágrafo continua na página seguinte):
+            // as duas encostam na direita e uma encosta na
+            // margem esquerda do conteúdo.
+            let menor_esq = margens.iter().map(|l| l.0).fold(f64::MAX, f64::min);
+            conteudo_dir - corpo[0].1 <= 3.0 && menor_esq - conteudo_esq <= 6.0
+        } else {
+            espalha(&mut corpo.iter().map(|l| l.1)) <= 3.0
+                && espalha(&mut corpo.iter().skip(1).map(|l| l.0)) <= 3.0
+        };
+    if justificado {
+        return Alinhamento::Justificado;
+    }
+    let espalha_esq = espalha(&mut margens.iter().map(|l| l.0));
+    let espalha_dir = espalha(&mut margens.iter().map(|l| l.1));
+    let espalha_centro = espalha(&mut margens.iter().map(|l| (l.0 + l.1) / 2.0));
+    if espalha_centro <= (largura_bloco * 0.01).max(4.0) && espalha_esq > 3.0 && espalha_dir > 3.0 {
+        return Alinhamento::Centro;
+    }
+    // Direita de verdade não encosta na margem esquerda do
+    // conteúdo; encostando, é justificado/esquerda.
+    let menor_esq = margens.iter().map(|l| l.0).fold(f64::MAX, f64::min);
+    if espalha_dir <= 3.0 && espalha_esq > 8.0 && menor_esq - conteudo_esq > 8.0 {
+        return Alinhamento::Direita;
+    }
+    Alinhamento::Esquerda
+}
+
 /// Agrupa linhas vizinhas em blocos de parágrafo: mesma coluna,
 /// espaçamento parecido, tamanho de fonte parecido. Com duas
 /// colunas, cada lado agrupa sozinho e os blocos saem em ordem
@@ -172,12 +268,30 @@ pub fn blocos_com_padroes(
     linhas: &[LinhaTexto],
     padroes: &MemoriaPadroes,
 ) -> Vec<Bloco> {
+    blocos_com_padroes_largura(pagina, linhas, 0.0, padroes)
+}
+
+/// Igual, com a largura real da página: o alinhamento de
+/// linha única (título centrado) se mede contra o centro da
+/// folha, não contra o conteúdo vizinho — sem isso, títulos
+/// iguais saíam um Direita e outro Esquerda conforme a
+/// página (Aula 29 × Atividade 01/02/03/04).
+pub fn blocos_com_padroes_largura(
+    pagina: usize,
+    linhas: &[LinhaTexto],
+    largura_pagina: f64,
+    padroes: &MemoriaPadroes,
+) -> Vec<Bloco> {
     // Sem largura da página aqui: estima pela direita do conteúdo.
-    let largura_estimada = linhas
-        .iter()
-        .map(|l| l.area.direita())
-        .fold(0.0f64, f64::max)
-        + MARGEM_DIREITA;
+    let largura_estimada = if largura_pagina > 0.0 {
+        largura_pagina
+    } else {
+        linhas
+            .iter()
+            .map(|l| l.area.direita())
+            .fold(0.0f64, f64::max)
+            + MARGEM_DIREITA
+    };
     let colunas = detectar_colunas(linhas, largura_estimada);
     let uteis: Vec<&LinhaTexto> = linhas
         .iter()
@@ -396,38 +510,38 @@ pub fn blocos_com_padroes(
             let passo = (bloco.area.altura - bloco.formato.tamanho * 0.9) / (meta.3 - 1) as f64;
             let espacamento = passo / (bloco.formato.tamanho * 1.25);
             if espacamento.is_finite() && (espacamento - 1.0).abs() > 0.08 {
-                bloco.formato.espacamento_linhas = espacamento.clamp(0.8, 1.8);
+                bloco.formato.espacamento_linhas = espacamento.clamp(0.35, 1.8);
             }
         }
-        if meta.3 > 1 && meta.0 - meta.1 > 8.0 {
-            bloco.formato.recuo_primeira_linha = meta.0 - meta.1;
-        }
-        // Item de lista: o recuo dele é a posição, não
-        // alinhamento — heurística de centro/direita deslocava
-        // o item ao abrir pra editar.
-        // Justificado: linhas (menos a última) encostam na
-        // mesma margem direita e esquerda — abrir pra editar
-        // mantinha esquerda e o parágrafo desjustificava.
-        let justificado = meta.4.len() >= 3 && {
-            let corpo = &meta.4[..meta.4.len() - 1];
-            let direita = corpo.iter().map(|l| l.1).fold(f64::MIN, f64::max);
-            let esquerda = corpo.iter().skip(1).map(|l| l.0).fold(f64::MAX, f64::min);
-            direita - meta.1 > 200.0
-                && corpo.iter().all(|l| direita - l.1 <= 2.5)
-                && corpo.iter().skip(1).all(|l| l.0 - esquerda <= 2.5)
-        };
-        let centro = (meta.1 + meta.2) / 2.0;
-        if justificado && !eh_item_marcador(&bloco.texto_original) {
-            bloco.formato.alinhamento = crate::modelo::Alinhamento::Justificado;
-        } else if eh_item_marcador(&bloco.texto_original) {
-            bloco.formato.alinhamento = crate::modelo::Alinhamento::Esquerda;
-        } else if meta.1 > largura_estimada * 0.45 {
-            bloco.formato.alinhamento = crate::modelo::Alinhamento::Direita;
-        } else if (centro - largura_estimada / 2.0).abs() < largura_estimada * 0.08
-            && meta.1 > largura_estimada * 0.08
-            && meta.3 > 1
+        // Recuo só depois do alinhamento (abaixo): título
+        // centrado de 2 linhas tem 1ª linha nascida à
+        // direita pelo centro, não por recuo — recuo falso
+        // de 65pt jogava a linha ao editar (Gabarito).
+        // Alinhamento pela geometria das linhas do bloco,
+        // não pela posição absoluta na página: posição
+        // fazia parágrafo igual sair um Centro e outro
+        // Justificado, título igual um Direita e outro
+        // Esquerda, e célula da coluna direita Direita.
+        let conteudo_esq = uteis.iter().map(|l| l.area.x).fold(f64::MAX, f64::min);
+        let conteudo_dir = uteis
+            .iter()
+            .map(|l| l.area.direita())
+            .fold(f64::MIN, f64::max);
+        bloco.formato.alinhamento = alinhamento_do_bloco(
+            &meta.4,
+            conteudo_esq,
+            conteudo_dir,
+            largura_pagina,
+            eh_item_marcador(&bloco.texto_original),
+        );
+        if meta.3 > 1
+            && meta.0 - meta.1 > 8.0
+            && matches!(
+                bloco.formato.alinhamento,
+                crate::modelo::Alinhamento::Esquerda | crate::modelo::Alinhamento::Justificado
+            )
         {
-            bloco.formato.alinhamento = crate::modelo::Alinhamento::Centro;
+            bloco.formato.recuo_primeira_linha = meta.0 - meta.1;
         }
         bloco.formato_original = bloco.formato.clone();
     }

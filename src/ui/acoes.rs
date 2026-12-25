@@ -20,7 +20,52 @@ pub(super) use configuracoes::abrir_configuracoes;
 // Data, assinatura e imagem
 // ---------------------------------------------------------------------
 
+/// Adiciona a data ao texto que já está no campo, sem apagar
+/// nada: no cursor de quem está editando (seleção não é
+/// substituída — entra depois dela), ou no fim do texto.
+/// Espaço só onde precisa: "Cidade:" vira "Cidade: 25/12/2026",
+/// texto já com espaço no fim não ganha outro, e antes de
+/// pontuação não entra espaço. Devolve o texto novo e a
+/// posição do cursor (em caracteres) logo depois da data.
+fn adicionar_data(texto: &str, posicao: Option<usize>, data: &str) -> (String, usize) {
+    let total = texto.chars().count();
+    let posicao = posicao.unwrap_or(total).min(total);
+    let corte = texto
+        .char_indices()
+        .nth(posicao)
+        .map(|(i, _)| i)
+        .unwrap_or(texto.len());
+    let (antes, depois) = texto.split_at(corte);
+    let espaco_antes = match antes.chars().last() {
+        Some(c) if !c.is_whitespace() && c != '(' => " ",
+        _ => "",
+    };
+    let espaco_depois = match depois.chars().next() {
+        Some(c) if !c.is_whitespace() && !",.;:!?)]".contains(c) => " ",
+        _ => "",
+    };
+    let novo = format!("{antes}{espaco_antes}{data}{espaco_depois}{depois}");
+    let cursor = posicao + espaco_antes.chars().count() + data.chars().count();
+    (novo, cursor)
+}
+
 pub(super) fn inserir_data(app: &Compartilhado, widgets: &Tela) {
+    // Cursor/seleção do editor antes do flush: a data entra
+    // ali, sem apagar o que já estava (nem o selecionado).
+    let posicao_editor = {
+        let a = app.borrow();
+        match a.selecao {
+            Selecao::Campo(_) if a.editando_campo => {
+                let entrada = &widgets.entrada;
+                let posicao = match gtk4::prelude::EditableExt::selection_bounds(entrada) {
+                    Some((inicio, fim)) if inicio != fim => fim.max(inicio),
+                    _ => gtk4::prelude::EditableExt::position(entrada),
+                };
+                Some(posicao.max(0) as usize)
+            }
+            _ => None,
+        }
+    };
     flush_editor(app, widgets);
     let mut a = app.borrow_mut();
     if a.documento.is_none() {
@@ -46,10 +91,24 @@ pub(super) fn inserir_data(app: &Compartilhado, widgets: &Tela) {
     }
     let hoje = data::hoje(a.config.formato_data_em_uso());
     a.registrar();
-    a.estado.campos[i].texto = hoje;
+    let (novo, cursor) = adicionar_data(&a.estado.campos[i].texto, posicao_editor, &hoje);
+    a.estado.campos[i].texto = novo;
+    // Quem estava editando continua editando, cursor logo
+    // depois da data que entrou.
+    let editando = a.editando_campo;
     drop(a);
     atualizar(app, widgets);
     super::janela::focar_selecao(app, widgets);
+    if editando {
+        let app = app.clone();
+        let widgets = widgets.clone();
+        gtk4::glib::idle_add_local_once(move || {
+            let a = app.borrow();
+            if matches!(a.selecao, Selecao::Campo(_)) && a.editando_campo {
+                gtk4::prelude::EditableExt::set_position(&widgets.entrada, cursor as i32);
+            }
+        });
+    }
 }
 
 /// Rótulo de assinatura nos idiomas principais (documento
@@ -681,6 +740,50 @@ pub(super) fn tamanho_imagem_cm(app: &Compartilhado, widgets: &Tela, largura: bo
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn data_adiciona_sem_apagar_o_texto() {
+        // Campo vazio: só a data.
+        assert_eq!(
+            adicionar_data("", None, "25/12/2026"),
+            ("25/12/2026".into(), 10)
+        );
+        // Texto antes: data entra depois, com um espaço.
+        assert_eq!(
+            adicionar_data("Elton", None, "25/12/2026"),
+            ("Elton 25/12/2026".into(), 16)
+        );
+        // Já tem espaço no fim: não dobra.
+        assert_eq!(
+            adicionar_data("Cidade: ", None, "25/12/2026").0,
+            "Cidade: 25/12/2026"
+        );
+        assert_eq!(
+            adicionar_data("Cidade:", None, "25/12/2026").0,
+            "Cidade: 25/12/2026"
+        );
+        // Cursor no meio: entra ali, resto fica.
+        assert_eq!(
+            adicionar_data("assinado em aqui", Some(12), "25/12/2026").0,
+            "assinado em 25/12/2026 aqui"
+        );
+        // Seleção preservada: inserção depois do trecho
+        // selecionado (posição = fim da seleção), nada some.
+        assert_eq!(
+            adicionar_data("Elton Ferreira", Some(5), "25/12/2026").0,
+            "Elton 25/12/2026 Ferreira"
+        );
+        // Antes de pontuação não entra espaço depois da data.
+        assert_eq!(
+            adicionar_data("em, conforme", Some(2), "25/12/2026").0,
+            "em 25/12/2026, conforme"
+        );
+        // Acento conta como um caractere na posição.
+        assert_eq!(
+            adicionar_data("São Paulo", Some(3), "25/12/2026"),
+            ("São 25/12/2026 Paulo".into(), 14)
+        );
+    }
 
     #[test]
     fn colar_respeita_teto_de_2000_px() {

@@ -13,16 +13,6 @@ pub(in super::super) fn clicar_folha(
     // Clique nunca cai no vazio por detecção pendente/falha da
     // thread: página ainda não detectada detecta agora, na
     // hora, antes de decidir o alvo.
-    let pagina_clique = {
-        let a = app.borrow();
-        if a.documento.is_none() {
-            return;
-        }
-        a.pagina_em_y(y_tela)
-    };
-    if !app.borrow().paginas_detectadas.contains(&pagina_clique) {
-        super::super::janela::detectar_pagina_em(app, Some(widgets), pagina_clique, true);
-    }
     // Fecha o texto no modelo antes de trocar de alvo
     // (debounce de 120 ms não pode escrever no bloco novo).
     flush_editor(app, widgets);
@@ -110,94 +100,10 @@ pub(in super::super) fn clicar_folha(
         }};
     }
 
-    // Quem está embaixo do clique, por tipo. As áreas já contam
-    // o deslocamento da prévia (parágrafo editado empurrando).
-    let imagem_colocada = a
-        .estado
-        .imagens
-        .iter()
-        .enumerate()
-        .rev()
-        .find(|(_, imagem)| {
-            imagem.pagina == pagina
-                && !imagem.apagada
-                && imagem
-                    .area
-                    .deslocado(0.0, deslocamento_em(&a, pagina, imagem.area.y))
-                    .contem(x, y)
-        })
-        .map(|(i, _)| i);
-    let caixinha = a
-        .estado
-        .caixinhas
-        .iter()
-        .enumerate()
-        .find(|(_, caixa)| {
-            let area = caixa
-                .area
-                .deslocado(0.0, deslocamento_em(&a, pagina, caixa.area.y));
-            // Tolerância generosa: caixinha é alvo pequeno e
-            // clicar no parêntese/colchete também marca.
-            let expandida = Retangulo::new(
-                area.x - 8.0,
-                area.y - 8.0,
-                area.largura + 16.0,
-                area.altura + 16.0,
-            );
-            caixa.pagina == pagina && expandida.contem(x, y)
-        })
-        .map(|(i, _)| i);
-    let campo = a
-        .estado
-        .campos
-        .iter()
-        .enumerate()
-        .find(|(_, campo)| {
-            campo.pagina == pagina
-                && campo_contem(campo, deslocamento_em(&a, pagina, campo.area.y), x, y)
-        })
-        .map(|(i, _)| i);
-    let paragrafo = bloco_no_ponto(&a, pagina, x, y);
-    let imagem_original = a
-        .imagens_originais
-        .iter()
-        .enumerate()
-        .rev()
-        .find(|(_, original)| {
-            let area = original
-                .area
-                .deslocado(0.0, deslocamento_em(&a, pagina, original.area.y));
-            original.pagina == pagina
-                && !original_ja_mexida(&a, original)
-                && area.contem(x, y)
-                && !moldura_transparente(
-                    original.cobertura_opaca,
-                    area,
-                    x,
-                    y,
-                    paragrafo.is_some() || campo.is_some() || caixinha.is_some(),
-                )
-                && !imagem_sob_texto(&a, original, paragrafo)
-        })
-        .map(|(i, _)| i);
-
-    // Linha já mexida não rouba caixinha/campo/texto.
-    let forma = forma_no_ponto(&a, pagina, x, y).filter(|&i| {
-        a.estado
-            .formas
-            .get(i)
-            .map(|f| f.original.is_none())
-            .unwrap_or(false)
-            || (caixinha.is_none() && campo.is_none() && paragrafo.is_none())
-    });
-    match alvo_clique(
-        imagem_colocada,
-        forma,
-        caixinha,
-        campo,
-        imagem_original,
-        paragrafo,
-    ) {
+    // Quem está embaixo do clique: resolver central, o
+    // mesmo do hover/clique direito/arrasto.
+    let alvos = resolver_alvos(&a, pagina, x, y);
+    match alvos.alvo() {
         AlvoClique::ImagemColocada(i) => {
             a.editando_bloco = false;
             a.selecao = Selecao::Imagem(i);

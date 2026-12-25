@@ -101,11 +101,14 @@ pub(super) fn area_caixinha_texto(
     // Centrado na altura da letra, não na caixa da linha:
     // centrar na caixa jogava o X pro canto inferior do vão
     // (foto do Elton).
-    // Só parênteses limitam o X: colchete/marcador mantêm o
-    // X grande de caneta. O vão livre inclui o respiro dos
-    // glifos, não só o espaço entre eles.
+    // Parênteses e colchetes limitam o X: ele fica dentro
+    // do vão sem encostar (foto do Elton no "[ ]"). O vão
+    // dos parênteses inclui o respiro dos glifos; o do
+    // colchete é o interior entre as hastes, sem respiro.
     let largura_vao = if prefixo.starts_with('(') {
         (x1 - x0) + linha.tamanho * 0.18
+    } else if prefixo.starts_with('[') {
+        x1 - x0
     } else {
         0.0
     };

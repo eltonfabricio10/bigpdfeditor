@@ -62,6 +62,7 @@ fn historico_desfaz_e_refaz() {
         formato: formato(),
         deslocamento: (0.0, 0.0),
         apagado: false,
+        valor_no_fluxo: false,
     });
     let anterior = historico.desfazer(&estado).unwrap();
     assert!(anterior.campos.is_empty());
@@ -187,6 +188,7 @@ fn copia_preenchida_sem_tocar_original() {
         formato: formato(),
         deslocamento: (0.0, 0.0),
         apagado: false,
+        valor_no_fluxo: false,
     });
     estado.caixinhas.push(Caixinha {
         pagina: 0,
@@ -195,6 +197,7 @@ fn copia_preenchida_sem_tocar_original() {
         marcada: true,
         texto: String::new(),
         largura_vao: 0.0,
+        marcada_original: false,
     });
 
     let relatorio = pdf_copia::salvar_copia(&original, &copia, &estado).unwrap();
@@ -437,9 +440,24 @@ fn x_caixinha_grande_e_proporcional() {
     // no vão sem encostar nos parênteses.
     let vao = Retangulo::new(112.0, 662.0, 5.2, 13.4);
     let (x, _) = area_x_caixinha(vao, 4.0);
-    assert!(x.largura <= 4.0 * 0.92 + 0.01, "X encostou: {x:?}");
+    assert!(x.largura <= 4.0 * 0.78 + 0.01, "X encostou: {x:?}");
     assert!(x.altura > x.largura, "X achatado: {x:?}");
     assert!((x.x + x.largura / 2.0 - (vao.x + vao.largura / 2.0)).abs() < 0.01);
+    // "[ ] Hidráulica" da ficha: interior entre as hastes
+    // de 3,34pt — X dentro do vão sem encostar, contando
+    // a espessura do traço (foto do Elton encostando).
+    let vao = Retangulo::new(182.8, 331.0, 4.4, 9.2);
+    let (x, espessura) = area_x_caixinha(vao, 3.34);
+    let centro = vao.x + vao.largura / 2.0;
+    assert!(
+        x.x - espessura / 2.0 > centro - 3.34 / 2.0,
+        "X encostou no colchete esquerdo: {x:?} esp {espessura}"
+    );
+    assert!(
+        x.direita() + espessura / 2.0 < centro + 3.34 / 2.0,
+        "X encostou no colchete direito: {x:?} esp {espessura}"
+    );
+    assert!(x.altura > x.largura, "X achatado: {x:?}");
 }
 #[test]
 fn base_campo_assentada_na_linha_impressa() {
@@ -506,6 +524,7 @@ fn excluir_preenchimento_mantem_campo_excluir_campo_apaga() {
         formato: formato(),
         deslocamento: (5.0, 5.0),
         apagado: false,
+        valor_no_fluxo: false,
     };
     campo.excluir_preenchimento();
     assert!(campo.texto.is_empty());

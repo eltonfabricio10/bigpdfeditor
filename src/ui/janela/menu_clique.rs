@@ -125,6 +125,7 @@ pub(in super::super) fn colar_area_transferencia(app: &Compartilhado, widgets: &
                             texto_original: String::new(),
                             deslocamento: (0.0, 0.0),
                             apagado: false,
+                            valor_no_fluxo: false,
                         });
                         a.selecao = Selecao::Campo(a.estado.campos.len() - 1);
                     }

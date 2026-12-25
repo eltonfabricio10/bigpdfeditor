@@ -61,9 +61,155 @@ pub(super) fn imagem_sob_texto(
     original: &ImagemOriginal,
     paragrafo: Option<usize>,
 ) -> bool {
-    paragrafo
-        .and_then(|i| a.estado.blocos.get(i))
-        .is_some_and(|bloco| original.ordem_desenho <= bloco.ordem_desenho)
+    let Some(bloco) = paragrafo.and_then(|i| a.estado.blocos.get(i)) else {
+        return false;
+    };
+    if original.ordem_desenho <= bloco.ordem_desenho {
+        return true;
+    }
+    // Fundo grande (pauta/folha decorada cobrindo metade da
+    // página ou mais): texto manda sobre o fundo mesmo se o
+    // fundo foi desenhado depois no fluxo — senão a página
+    // inteira vira imagem e o texto morre (relato do Elton:
+    // "só imagem pega, texto morto"). Foto comum sobre texto
+    // continua mandando pela ordem de desenho.
+    let tamanho_pagina = a
+        .tamanhos
+        .get(original.pagina)
+        .copied()
+        .unwrap_or((0.0, 0.0));
+    imagem_eh_fundo(original.area, tamanho_pagina)
+}
+
+/// Fundo da folha: cobre metade da página ou atravessa a
+/// folha na largura (faixa de pauta dos Poemas: 1058pt de
+/// largura, 133 de altura, desenhada depois do verso no
+/// fluxo — clicar no verso pegava a pauta). Texto sobre
+/// fundo manda no clique; fora do texto, o fundo continua
+/// selecionável.
+pub(super) fn imagem_eh_fundo(area: Retangulo, tamanho_pagina: (f64, f64)) -> bool {
+    let (largura_pagina, altura_pagina) = tamanho_pagina;
+    largura_pagina > 0.0
+        && altura_pagina > 0.0
+        && (area.area() >= 0.5 * largura_pagina * altura_pagina
+            || area.largura >= 0.9 * largura_pagina)
+}
+
+/// Todos os candidatos sob o ponto, resolvidos num lugar só:
+/// clique, clique direito, hover e arrasto usam a MESMA
+/// geometria e os MESMOS filtros (imagem sob texto, moldura
+/// transparente, linha mexida). Antes cada caminho tinha a
+/// sua cópia e divergiam — hover dizia imagem onde o clique
+/// pegava texto, e vice-versa.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(super) struct AlvosPonto {
+    pub imagem_colocada: Option<usize>,
+    pub forma: Option<usize>,
+    pub caixinha: Option<usize>,
+    pub campo: Option<usize>,
+    pub imagem_original: Option<usize>,
+    pub paragrafo: Option<usize>,
+}
+
+impl AlvosPonto {
+    pub fn alvo(&self) -> AlvoClique {
+        alvo_clique(
+            self.imagem_colocada,
+            self.forma,
+            self.caixinha,
+            self.campo,
+            self.imagem_original,
+            self.paragrafo,
+        )
+    }
+    /// Imagem que de fato manda no ponto (já filtrada contra
+    /// texto/fundo): hover e arrasto usam isto, não qualquer
+    /// imagem geométrica sob o cursor.
+    pub fn imagem_mandando(&self) -> bool {
+        self.imagem_colocada.is_some() || self.imagem_original.is_some()
+    }
+}
+
+pub(super) fn resolver_alvos(a: &App, pagina: usize, x: f64, y: f64) -> AlvosPonto {
+    let imagem_colocada = a
+        .estado
+        .imagens
+        .iter()
+        .enumerate()
+        .rev()
+        .find(|(_, imagem)| {
+            imagem.pagina == pagina
+                && !imagem.apagada
+                && imagem
+                    .area
+                    .deslocado(0.0, deslocamento_em(a, pagina, imagem.area.y))
+                    .contem(x, y)
+        })
+        .map(|(i, _)| i);
+    let caixinha = a
+        .estado
+        .caixinhas
+        .iter()
+        .enumerate()
+        .find(|(_, caixa)| {
+            caixa.pagina == pagina
+                && caixa
+                    .area
+                    .deslocado(0.0, deslocamento_em(a, pagina, caixa.area.y))
+                    .expandido(8.0)
+                    .contem(x, y)
+        })
+        .map(|(i, _)| i);
+    let campo = a
+        .estado
+        .campos
+        .iter()
+        .enumerate()
+        .find(|(_, campo)| {
+            campo.pagina == pagina
+                && campo_contem(campo, deslocamento_em(a, pagina, campo.area.y), x, y)
+        })
+        .map(|(i, _)| i);
+    let paragrafo = bloco_no_ponto(a, pagina, x, y);
+    let imagem_original = a
+        .imagens_originais
+        .iter()
+        .enumerate()
+        .rev()
+        .find(|(_, original)| {
+            let area = original
+                .area
+                .deslocado(0.0, deslocamento_em(a, pagina, original.area.y));
+            original.pagina == pagina
+                && !original_ja_mexida(a, original)
+                && area.contem(x, y)
+                && !moldura_transparente(
+                    original.cobertura_opaca,
+                    area,
+                    x,
+                    y,
+                    paragrafo.is_some() || campo.is_some() || caixinha.is_some(),
+                )
+                && !imagem_sob_texto(a, original, paragrafo)
+        })
+        .map(|(i, _)| i);
+    // Linha já mexida não rouba caixinha/campo/texto.
+    let forma = forma_no_ponto(a, pagina, x, y).filter(|&i| {
+        a.estado
+            .formas
+            .get(i)
+            .map(|f| f.original.is_none())
+            .unwrap_or(false)
+            || (caixinha.is_none() && campo.is_none() && paragrafo.is_none())
+    });
+    AlvosPonto {
+        imagem_colocada,
+        forma,
+        caixinha,
+        campo,
+        imagem_original,
+        paragrafo,
+    }
 }
 
 /// Moldura decorativa transparente (cobertura opaca baixa)
@@ -303,6 +449,29 @@ pub(super) fn bloco_no_ponto(a: &App, pagina: usize, x: f64, y: f64) -> Option<u
         )
         .contem(x, y)
     };
+    // Reserva: tinta acima da área detectada (caligrafia com
+    // ascendente alto: o topo da letra fica ~0,7 tamanho
+    // acima da área) também pega o bloco — mas só se nenhum
+    // bloco contém o ponto na área exata, pra vizinho não
+    // roubar clique.
+    let contem_expandido = |(i, bloco): &(usize, &Bloco)| {
+        if bloco.pagina != pagina
+            || (bloco.apagado() && !(a.selecao == Selecao::Bloco(*i) && a.editando_bloco))
+        {
+            return false;
+        }
+        let desloc = deslocamentos.get(i).copied().unwrap_or(0.0);
+        let area = reflow::area_bloco(bloco).deslocado(0.0, desloc);
+        let folga_topo = (bloco.formato.tamanho * 0.75).max(2.0);
+        let folga_pe = (bloco.formato.tamanho * 0.35).max(2.0);
+        Retangulo::new(
+            area.x - 2.0,
+            area.y - folga_topo,
+            area.largura + 4.0,
+            area.altura + folga_topo + folga_pe,
+        )
+        .contem(x, y)
+    };
     a.estado
         .blocos
         .iter()
@@ -310,6 +479,14 @@ pub(super) fn bloco_no_ponto(a: &App, pagina: usize, x: f64, y: f64) -> Option<u
         .rev()
         .find(|par| par.1.eh_inserido() && contem(par))
         .or_else(|| a.estado.blocos.iter().enumerate().find(|par| contem(par)))
+        .or_else(|| {
+            a.estado
+                .blocos
+                .iter()
+                .enumerate()
+                .rev()
+                .find(|par| contem_expandido(par))
+        })
         .map(|(i, _)| i)
 }
 
@@ -376,78 +553,8 @@ pub(in super::super) fn selecionar_alvo(
     }
     // Quem chama fez flush: texto da caixa está no modelo.
     remover_caixa_vazia_fora(&mut a, pagina, x, y, None);
-    let imagem = a
-        .estado
-        .imagens
-        .iter()
-        .enumerate()
-        .rev()
-        .find(|(_, i)| {
-            i.pagina == pagina
-                && !i.apagada
-                && i.area
-                    .deslocado(0.0, deslocamento_em(&a, pagina, i.area.y))
-                    .contem(x, y)
-        })
-        .map(|(i, _)| i);
-    let caixinha = a
-        .estado
-        .caixinhas
-        .iter()
-        .enumerate()
-        .find(|(_, caixa)| {
-            let area = caixa
-                .area
-                .deslocado(0.0, deslocamento_em(&a, pagina, caixa.area.y));
-            let expandida = Retangulo::new(
-                area.x - 8.0,
-                area.y - 8.0,
-                area.largura + 16.0,
-                area.altura + 16.0,
-            );
-            caixa.pagina == pagina && expandida.contem(x, y)
-        })
-        .map(|(i, _)| i);
-    let campo = a
-        .estado
-        .campos
-        .iter()
-        .enumerate()
-        .find(|(_, c)| {
-            c.pagina == pagina && campo_contem(c, deslocamento_em(&a, pagina, c.area.y), x, y)
-        })
-        .map(|(i, _)| i);
-    let paragrafo = bloco_no_ponto(&a, pagina, x, y);
-    let original = a
-        .imagens_originais
-        .iter()
-        .enumerate()
-        .rev()
-        .find(|(_, o)| {
-            let area = o.area.deslocado(0.0, deslocamento_em(&a, pagina, o.area.y));
-            o.pagina == pagina
-                && !original_ja_mexida(&a, o)
-                && area.contem(x, y)
-                && !moldura_transparente(
-                    o.cobertura_opaca,
-                    area,
-                    x,
-                    y,
-                    paragrafo.is_some() || campo.is_some() || caixinha.is_some(),
-                )
-                && !imagem_sob_texto(&a, o, paragrafo)
-        })
-        .map(|(i, _)| i);
-    // Linha já mexida não rouba campo/texto por cima dela.
-    let forma = forma_no_ponto(&a, pagina, x, y).filter(|&i| {
-        a.estado
-            .formas
-            .get(i)
-            .map(|f| f.original.is_none())
-            .unwrap_or(false)
-            || (campo.is_none() && paragrafo.is_none())
-    });
-    let selecao = match alvo_clique(imagem, forma, caixinha, campo, original, paragrafo) {
+    let alvos = resolver_alvos(&a, pagina, x, y);
+    let selecao = match alvos.alvo() {
         AlvoClique::ImagemColocada(i) => Selecao::Imagem(i),
         AlvoClique::Forma(i) => Selecao::Forma(i),
         AlvoClique::Campo(i) => Selecao::Campo(i),
@@ -464,4 +571,40 @@ pub(in super::super) fn selecionar_alvo(
     drop(a);
     atualizar(app, widgets);
     selecao
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{AlvosPonto, imagem_eh_fundo};
+    use bigpdfeditor::modelo::Retangulo;
+
+    #[test]
+    fn pauta_e_fundo_grande_sao_fundo() {
+        // Faixa de pauta dos Poemas atravessando a folha.
+        assert!(imagem_eh_fundo(
+            Retangulo::new(0.0, 317.0, 1058.0, 133.0),
+            (1058.0, 1687.0)
+        ));
+        // Fundo de página inteira.
+        assert!(imagem_eh_fundo(
+            Retangulo::new(0.0, 0.0, 1058.0, 1687.0),
+            (1058.0, 1687.0)
+        ));
+        // Foto comum sobre texto não é fundo: ordem manda.
+        assert!(!imagem_eh_fundo(
+            Retangulo::new(100.0, 100.0, 300.0, 400.0),
+            (595.0, 842.0)
+        ));
+    }
+
+    #[test]
+    fn texto_sobre_fundo_pega_o_clique() {
+        // Resolver já filtrou a pauta: só o parágrafo resta.
+        let alvos = AlvosPonto {
+            paragrafo: Some(3),
+            ..Default::default()
+        };
+        assert_eq!(alvos.alvo(), super::AlvoClique::Paragrafo(3));
+        assert!(!alvos.imagem_mandando());
+    }
 }

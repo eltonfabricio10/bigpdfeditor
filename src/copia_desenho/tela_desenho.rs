@@ -217,26 +217,20 @@ impl Tela {
             return;
         }
         let largura_texto = fonte.largura(linha, formato);
-        let (dx, espacamento) = match formato.alinhamento {
-            Alinhamento::Esquerda => (0.0, 0.0),
-            Alinhamento::Centro => ((largura - largura_texto) / 2.0, 0.0),
-            Alinhamento::Direita => (largura - largura_texto, 0.0),
-            Alinhamento::Justificado => {
-                let espacos = linha.matches(' ').count();
-                if ultima || espacos == 0 {
-                    (0.0, 0.0)
-                } else {
-                    (0.0, ((largura - largura_texto) / espacos as f64).max(0.0))
-                }
-            }
-        };
+        let (dx, espacamento) = crate::reflow::posicao_linha(
+            formato.alinhamento,
+            largura,
+            largura_texto,
+            linha.matches(' ').count(),
+            ultima,
+        );
         // Elevação do trecho (sobrescrito) sobe a base.
         let tamanho_base = if desenho.tamanho_base > 0.0 {
             desenho.tamanho_base
         } else {
             formato.tamanho
         };
-        let base = self.y_pdf(y_topo + tamanho_base * 0.9 - desenho.elevacao);
+        let base = self.y_pdf(crate::reflow::base_linha(y_topo, tamanho_base) - desenho.elevacao);
         if let Codificador::Mundial(pronto) = &fonte.codificador {
             self.texto_mundial(pronto, linha, formato, x + dx.max(0.0), base, espacamento);
             if formato.sublinhado {
@@ -284,13 +278,32 @@ impl Tela {
             self.op("Tw", vec![real(tw)]);
         }
         self.op("Td", vec![real(x + dx.max(0.0)), real(base)]);
-        self.op(
-            "Tj",
-            vec![Object::String(
-                fonte.codificador.codificar(linha),
-                StringFormat::Hexadecimal,
-            )],
-        );
+        if tw.abs() > 0.01 && linha.contains(' ') {
+            // Tw só vale pro espaço ASCII de fonte simples;
+            // em subset CID o espaço tem outro código e o
+            // justificado saía sem distribuição. TJ com
+            // ajuste depois de cada espaço vale pra todas.
+            let ajuste = -tw * 1000.0 / formato.tamanho.max(1.0);
+            let mut pedacos: Vec<Object> = Vec::new();
+            for (i, parte) in linha.split_inclusive(' ').enumerate() {
+                if i > 0 {
+                    pedacos.push(real(ajuste));
+                }
+                pedacos.push(Object::String(
+                    fonte.codificador.codificar(parte),
+                    StringFormat::Hexadecimal,
+                ));
+            }
+            self.op("TJ", vec![Object::Array(pedacos)]);
+        } else {
+            self.op(
+                "Tj",
+                vec![Object::String(
+                    fonte.codificador.codificar(linha),
+                    StringFormat::Hexadecimal,
+                )],
+            );
+        }
         self.op("ET", vec![]);
         self.op("Q", vec![]);
         if formato.sublinhado {

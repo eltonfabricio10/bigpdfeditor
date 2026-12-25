@@ -59,6 +59,19 @@ pub(super) fn editando_no_ponto(app: &Compartilhado, widgets: &Tela, x: f64, y: 
     x >= ex && x < ex + alocacao.width() as f64 && y >= ey && y < ey + alocacao.height() as f64
 }
 
+/// Posição do cursor (em caracteres) a partir do
+/// `xy_to_index` do Pango: o índice é o começo do caractere
+/// sob o ponto e `trailing` diz quantos caracteres somar —
+/// clicar na metade direita da letra põe o cursor depois
+/// dela. Ignorar o `trailing` fazia o cursor andar uma
+/// letra pra trás sozinho (relato do Elton editando campo).
+pub(super) fn posicao_do_clique(texto: &str, indice: i32, trailing: i32) -> i32 {
+    let base = texto[..(indice.max(0) as usize).min(texto.len())]
+        .chars()
+        .count() as i32;
+    (base + trailing.max(0)).min(texto.chars().count() as i32)
+}
+
 /// Posição de caractere sob o ponto (coordenadas da área)
 /// no editor aberto. A camada dos editores não recebe
 /// ponteiro (senão cobre a folha), então quem traduz
@@ -84,12 +97,9 @@ fn posicao_no_editor(app: &Compartilhado, widgets: &Tela, x: f64, y: f64) -> Opt
         if let Some(attrs) = widgets.entrada.attributes() {
             layout.set_attributes(Some(&attrs));
         }
-        let (_, indice, _) = layout.xy_to_index(((x - ex) * gtk4::pango::SCALE as f64) as i32, 0);
-        Some(
-            texto[..(indice.max(0) as usize).min(texto.len())]
-                .chars()
-                .count() as i32,
-        )
+        let (_, indice, trailing) =
+            layout.xy_to_index(((x - ex) * gtk4::pango::SCALE as f64) as i32, 0);
+        Some(posicao_do_clique(&texto, indice, trailing))
     } else {
         None
     }
@@ -258,3 +268,23 @@ mod clicar;
 pub(super) use clicar::*;
 mod hover_geometria;
 pub(super) use hover_geometria::*;
+
+#[cfg(test)]
+mod tests {
+    use super::posicao_do_clique;
+
+    #[test]
+    fn cursor_onde_clicar_sem_andar_pra_tras() {
+        // Metade esquerda da letra: cursor antes dela.
+        assert_eq!(posicao_do_clique("Elton", 0, 0), 0);
+        // Metade direita do "E": cursor depois, não antes.
+        assert_eq!(posicao_do_clique("Elton", 0, 1), 1);
+        assert_eq!(posicao_do_clique("Elton", 2, 1), 3);
+        // Fim do texto e além: para no fim.
+        assert_eq!(posicao_do_clique("Elton", 5, 0), 5);
+        assert_eq!(posicao_do_clique("Elton", 99, 1), 5);
+        // Acento: índice em bytes, posição em caracteres.
+        assert_eq!(posicao_do_clique("São", 1, 1), 2);
+        assert_eq!(posicao_do_clique("São", 3, 1), 3);
+    }
+}

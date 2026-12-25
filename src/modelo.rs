@@ -208,7 +208,7 @@ impl Formatacao {
             .unwrap_or_else(|| self.familia.nome_tela())
     }
     pub fn altura_linha(&self) -> f64 {
-        self.tamanho * 1.25 * self.espacamento_linhas.clamp(0.5, 3.0)
+        self.tamanho * 1.25 * self.espacamento_linhas.clamp(0.3, 3.0)
     }
     /// Altura de linha sem o espaçamento escolhido (a do original).
     pub fn altura_linha_simples(&self) -> f64 {
@@ -241,6 +241,9 @@ pub struct Campo {
     /// cópia cobrir o valor/linha original e tirar o widget
     /// AcroForm — sem fantasma. Desfazer traz de volta.
     pub apagado: bool,
+    /// Valor já desenhado no fluxo da página (cópia reaberta):
+    /// mostrar de novo duplicava; editar cobre o original.
+    pub valor_no_fluxo: bool,
 }
 
 impl Campo {
@@ -317,30 +320,36 @@ pub struct Caixinha {
     /// Número/texto digitado dentro dos parênteses (atividade
     /// de ordenar: "( )" pede 1 a 6, não X). Vazio = só X.
     pub texto: String,
-    /// Largura livre entre os parênteses, quando conhecida:
-    /// o X não pode encostar neles. 0 = sem limite (colchete,
-    /// marcador, caixinha desenhada ou de formulário).
+    /// Largura livre entre parênteses/colchetes, quando
+    /// conhecida: o X não pode encostar neles. 0 = sem
+    /// limite (marcador, caixinha desenhada ou formulário).
     pub largura_vao: f64,
+    /// X já desenhado no documento (cópia reaberta): não
+    /// desenhar outro por cima; desmarcar cobre só o X.
+    pub marcada_original: bool,
 }
 
 /// Caixa do X da caixinha: grande e proporcional, como
 /// X de caneta — altura quase a do colchete/parêntese e
-/// largura ~0,85 da altura. Preso dentro do vão estreito
-/// de [ ] ele ficava pequeno e espremido (foto do Elton);
-/// centrado, pode passar um fio sobre o colchete, igual
-/// à mão. Mesma conta na tela e na cópia.
+/// largura ~0,85 da altura, mas dentro do vão livre sem
+/// encostar nos colchetes/parênteses (foto do Elton:
+/// "[X] Hidráulica" encostando de novo). Mesma conta na
+/// tela e na cópia.
 /// Devolve (área, espessura).
 pub fn area_x_caixinha(area: Retangulo, largura_vao: f64) -> (Retangulo, f64) {
     let mut altura = (area.altura * 0.98).max(1.0);
     let mut largura = (altura * 0.85).min(area.largura * 1.6).max(1.0);
-    // "()" apertado: o vão livre manda. X mais largo que ele
-    // encosta nos parênteses (foto do Elton); estreitando,
-    // a altura acompanha pra não virar risco espremido.
-    if largura_vao > 0.0 && largura > largura_vao * 0.92 {
-        largura = (largura_vao * 0.92).max(1.0);
-        altura = (largura / 0.6).min(altura).max(1.0);
+    // Vão livre manda: X a 78% dele deixa margem dos dois
+    // lados já contando a espessura do traço — a 92% o
+    // traço encostava no colchete/parêntese. Estreitando,
+    // a altura acompanha (proporção 0,5) pra não virar
+    // risco espremido nem X fininho demais.
+    let mut espessura = (altura * 0.15).clamp(0.9, 2.4);
+    if largura_vao > 0.0 && largura > largura_vao * 0.78 {
+        largura = (largura_vao * 0.78).max(1.0);
+        altura = (largura / 0.5).min(altura).max(1.0);
+        espessura = espessura.min((largura * 0.22).max(0.7));
     }
-    let espessura = (altura * 0.15).clamp(0.9, 2.4);
     let x = area.x + (area.largura - largura) / 2.0;
     let y = area.y + (area.altura - altura) / 2.0;
     (Retangulo::new(x, y, largura, altura), espessura)

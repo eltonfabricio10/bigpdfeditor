@@ -70,19 +70,28 @@ pub(super) fn desenhar_formas_selecao(
     // Itens da seleção destacados e o retângulo visível
     // também depois de soltar: sumir ao soltar deixava a
     // seleção invisível (só os itens demarcados, sem a
-    // área que foi escolhida).
+    // área que foi escolhida). Fundo translúcido só
+    // desenhando o retângulo; soltou, fica só o contorno
+    // tracejado e o contorno dos itens, sem fundo por cima
+    // do conteúdo (jeito dos outros programas).
     if let Some(sel) = &a.selecao_area
         && sel.pagina == pagina
     {
         {
-            contexto.set_source_rgba(0.1, 0.45, 0.95, 0.10);
-            contexto.rectangle(
-                sel.retangulo.x,
-                sel.retangulo.y,
-                sel.retangulo.largura,
-                sel.retangulo.altura,
+            let desenhando = matches!(
+                a.arrasto.as_ref().map(|x| x.tipo),
+                Some(super::super::super::janela::TipoArrasto::SelecaoArea)
             );
-            let _ = contexto.fill();
+            if let Some(alfa) = fundo_selecao_area(desenhando) {
+                contexto.set_source_rgba(0.1, 0.45, 0.95, alfa);
+                contexto.rectangle(
+                    sel.retangulo.x,
+                    sel.retangulo.y,
+                    sel.retangulo.largura,
+                    sel.retangulo.altura,
+                );
+                let _ = contexto.fill();
+            }
             contexto.set_source_rgba(0.1, 0.45, 0.95, 0.9);
             contexto.set_line_width(1.4 / zoom.max(0.1));
             contexto.set_dash(&[6.0 / zoom.max(0.1), 4.0 / zoom.max(0.1)], 0.0);
@@ -289,5 +298,23 @@ pub(super) fn desenhar_formas_selecao(
         contexto.set_dash(&[], 0.0);
         desenhar_alcas(contexto, area, zoom);
         contexto.restore().ok();
+    }
+}
+
+/// Alfa do fundo do retângulo de seleção: translúcido leve
+/// só enquanto arrasta desenhando; depois de soltar, sem
+/// fundo — só contorno tracejado e contorno dos itens.
+fn fundo_selecao_area(desenhando: bool) -> Option<f64> {
+    desenhando.then_some(0.10)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::fundo_selecao_area;
+
+    #[test]
+    fn selecao_area_sem_fundo_depois_de_soltar() {
+        assert_eq!(fundo_selecao_area(true), Some(0.10));
+        assert_eq!(fundo_selecao_area(false), None);
     }
 }

@@ -470,6 +470,7 @@ fn inline_desce_com_bloco_editado_e_overlay_preserva() {
             formato: Formatacao::default(),
             deslocamento: (0.0, 0.0),
             apagado: false,
+            valor_no_fluxo: false,
         }],
         ..Estado::default()
     };
@@ -590,6 +591,7 @@ fn estado_preencher() -> Estado {
             formato: Formatacao::default(),
             deslocamento: (0.0, 0.0),
             apagado: false,
+            valor_no_fluxo: false,
         }],
         ..Estado::default()
     }

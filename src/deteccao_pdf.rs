@@ -22,6 +22,7 @@ use crate::modelo::{Caixinha, Campo, Formatacao, LinhaTexto, Retangulo};
 use lopdf::{Dictionary, Document, Object, ObjectId};
 use std::path::Path;
 
+mod valor_fluxo;
 mod vetorial;
 use vetorial::*;
 mod heranca;
@@ -274,6 +275,7 @@ pub fn detectar_completo_com_padroes(
     }
     deteccao::ordenar_por_coluna(&mut campos, colunas.as_ref(), |c| c.area);
     deteccao::ordenar_por_coluna(&mut caixinhas, colunas.as_ref(), |c| c.area);
+    valor_fluxo::reconhecer(&mut campos, &mut caixinhas, linhas, &grupos, largura_pagina);
     // Imagens pelo objeto e desenho vetorial, da mesma carga
     // (antes a interface carregava o PDF mais duas vezes).
     let imagens = conteudo::imagens_da_pagina(&doc, pagina_id, pagina);
@@ -481,6 +483,7 @@ fn acroform(
                 marcada: valor.as_deref().map(|v| v != "Off").unwrap_or(false),
                 texto: String::new(),
                 largura_vao: 0.0,
+                marcada_original: false,
             }),
             Some("Tx") | None => campos.push(Campo {
                 pagina,
@@ -492,6 +495,7 @@ fn acroform(
                 formato: formato_padrao.clone(),
                 deslocamento: (0.0, 0.0),
                 apagado: false,
+                valor_no_fluxo: false,
             }),
             _ => {}
         }

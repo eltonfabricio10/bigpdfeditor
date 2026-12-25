@@ -351,7 +351,8 @@ pub(in super::super) fn detectar_pagina_em(
             let senha_texto = senha
                 .as_ref()
                 .and_then(|b| std::str::from_utf8(b).ok().map(|s| s.to_string()));
-            let mut blocos = deteccao::blocos_com_padroes(origem, &linhas, &padroes);
+            let mut blocos =
+                deteccao::blocos_com_padroes_largura(origem, &linhas, largura, &padroes);
             let mut detectados = deteccao_pdf::detectar_completo_com_padroes(
                 &caminho,
                 senha_texto.as_deref(),
@@ -426,7 +427,8 @@ pub(in super::super) fn detectar_pagina_em(
         .and_then(|b| std::str::from_utf8(b).ok().map(|s| s.to_string()));
     let (detectados, blocos) = match &caminho {
         Some(caminho) => {
-            let mut blocos = deteccao::blocos_com_padroes(origem, &linhas, &padroes);
+            let mut blocos =
+                deteccao::blocos_com_padroes_largura(origem, &linhas, largura, &padroes);
             let mut detectados = deteccao_pdf::detectar_completo_com_padroes(
                 caminho,
                 senha_texto.as_deref(),
@@ -460,7 +462,7 @@ pub(in super::super) fn detectar_pagina_em(
                     caminhos: Vec::new(),
                     cifrado: false,
                 },
-                deteccao::blocos_com_padroes(origem, &linhas, &padroes),
+                deteccao::blocos_com_padroes_largura(origem, &linhas, largura, &padroes),
             )
         }
     };

@@ -74,6 +74,7 @@ fn campo_italico_sublinhado_e_centralizado_na_copia() {
             formato,
             deslocamento: (0.0, 0.0),
             apagado: false,
+            valor_no_fluxo: false,
         }],
         ..Estado::default()
     };
@@ -323,6 +324,7 @@ fn paginas_girar_apagar_inserir_na_copia() {
             formato: Formatacao::default(),
             deslocamento: (0.0, 0.0),
             apagado: false,
+            valor_no_fluxo: false,
         }],
         paginas: vec![
             PaginaDoc {
@@ -421,6 +423,7 @@ fn duplicar_pagina_na_copia_com_edits_proprios() {
         formato: Formatacao::default(),
         deslocamento: (0.0, 0.0),
         apagado: false,
+        valor_no_fluxo: false,
     };
     let mut estado = Estado {
         campos: vec![campo(0, "Original"), campo(2, "Terceira")],
@@ -994,6 +997,7 @@ fn caixinha_parenteses_x_no_vao() {
         marcada: true,
         texto: String::new(),
         largura_vao: 0.0,
+        marcada_original: false,
     });
     let copia = pasta.join("copia.pdf");
     pdf_copia::salvar_copia(&original, &copia, &estado).unwrap();
@@ -1059,6 +1063,7 @@ fn campo_apagado_sem_fantasma_e_largura_inteira() {
         formato: Formatacao::default(),
         deslocamento: (0.0, 0.0),
         apagado: false,
+        valor_no_fluxo: false,
     });
     let copia = pasta.join("copia.pdf");
     pdf_copia::salvar_copia(&original, &copia, &estado).unwrap();
@@ -1087,6 +1092,7 @@ fn campo_excluido_inteiro_sem_fantasma_na_copia() {
         formato: Formatacao::default(),
         deslocamento: (0.0, 0.0),
         apagado: false,
+        valor_no_fluxo: false,
     };
     campo.excluir_campo();
     let estado = Estado {
@@ -1130,6 +1136,7 @@ fn fonte_do_sistema_escolhida_pelo_nome_embute_na_copia() {
             formato,
             deslocamento: (0.0, 0.0),
             apagado: false,
+            valor_no_fluxo: false,
         }],
         ..Estado::default()
     };
@@ -1231,6 +1238,7 @@ fn fonte_escolhida_em_negrito_reabre_reconhecida() {
                 },
                 deslocamento: (0.0, 0.0),
                 apagado: false,
+                valor_no_fluxo: false,
             }],
             ..Estado::default()
         };

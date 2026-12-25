@@ -312,72 +312,32 @@ pub(in super::super) fn comecar_arrasto(
     // texto/campo/margem/seleção, mexe só com a imagem.
     // Sob o cursor vira a seleção; já selecionada, a área
     // expandida pega as alças mesmo fora dela.
-    let sob_cursor = a
-        .estado
-        .imagens
-        .iter()
-        .enumerate()
-        .rev()
-        .find(|(_, imagem)| {
-            imagem.pagina == pagina
-                && !imagem.apagada
-                && imagem
-                    .area
-                    .deslocado(0.0, deslocamento_em(&a, pagina, imagem.area.y))
-                    .contem(x, y)
-        })
-        .map(|(i, _)| i);
-    if let Some(i) = sob_cursor {
+    // Resolver central: imagem de fundo sob texto não rouba
+    // o arrasto do texto, igual ao clique/hover.
+    let alvos = super::resolver_alvos(&a, pagina, x, y);
+    if let Some(i) = alvos.imagem_colocada {
         a.selecao = Selecao::Imagem(i);
-    } else {
-        // Moldura transparente sobre texto não rouba o
-        // arrasto/clique do texto de dentro (borda dela sim).
-        let paragrafo_embaixo = super::bloco_no_ponto(&a, pagina, x, y);
-        let tem_texto_embaixo = paragrafo_embaixo.is_some()
-            || a.estado.campos.iter().any(|campo| {
-                campo.pagina == pagina
-                    && super::campo_contem(campo, deslocamento_em(&a, pagina, campo.area.y), x, y)
-            })
-            || a.estado.caixinhas.iter().any(|caixa| {
-                caixa.pagina == pagina
-                    && caixa
-                        .area
-                        .deslocado(0.0, deslocamento_em(&a, pagina, caixa.area.y))
-                        .expandido(8.0)
-                        .contem(x, y)
-            });
-        let original_sob = a
-            .imagens_originais
-            .iter()
-            .enumerate()
-            .rev()
-            .find(|(_, original)| {
-                let area = original
-                    .area
-                    .deslocado(0.0, deslocamento_em(&a, pagina, original.area.y));
-                original.pagina == pagina
-                    && !super::original_ja_mexida(&a, original)
-                    && area.contem(x, y)
-                    && !super::moldura_transparente(
-                        original.cobertura_opaca,
-                        area,
-                        x,
-                        y,
-                        tem_texto_embaixo,
-                    )
-                    && !super::imagem_sob_texto(&a, original, paragrafo_embaixo)
-            })
-            .map(|(i, _)| i);
-        if let Some(i) = original_sob {
-            a.selecao = Selecao::ImagemOriginal(i);
-        }
+    } else if let Some(i) = alvos.imagem_original {
+        a.selecao = Selecao::ImagemOriginal(i);
     }
-    let area_imagem = match a.selecao {
-        Selecao::Imagem(i) => a
-            .cortando
-            .or_else(|| a.estado.imagens.get(i).map(|img| img.area)),
-        Selecao::ImagemOriginal(i) => a.imagens_originais.get(i).map(|o| o.area),
-        _ => None,
+    // Seleção antiga de imagem não sequestra o ponto: só
+    // arrasta imagem se o resolver diz que ela manda aqui
+    // (texto sobre pauta/fundo ganha) ou se o ponto está
+    // numa alça dela. Antes, imagem selecionada uma vez
+    // prendia todo clique seguinte sobre texto embaixo
+    // dela — "só imagem pega, texto morto".
+    let imagem_do_ponto =
+        alvos.imagem_mandando() || super::sobre_alca_selecionada(&a, pagina, x, y);
+    let area_imagem = if imagem_do_ponto {
+        match a.selecao {
+            Selecao::Imagem(i) => a
+                .cortando
+                .or_else(|| a.estado.imagens.get(i).map(|img| img.area)),
+            Selecao::ImagemOriginal(i) => a.imagens_originais.get(i).map(|o| o.area),
+            _ => None,
+        }
+    } else {
+        None
     };
     if let Some(area) = area_imagem {
         let na_tela = area.deslocado(0.0, deslocamento_em(&a, pagina, area.y));
@@ -421,7 +381,7 @@ pub(in super::super) fn comecar_arrasto(
     // caixinha/texto que está por cima dela (campo continua
     // campo); já selecionada, arrasta normal pelas alças.
     let mut forma_bloqueada = false;
-    if let Some(i) = super::forma_no_ponto(&a, pagina, x, y) {
+    if let Some(i) = alvos.forma {
         let eh_original = a
             .estado
             .formas
@@ -430,26 +390,7 @@ pub(in super::super) fn comecar_arrasto(
             .unwrap_or(false);
         let prioridade = eh_original
             && a.selecao != Selecao::Forma(i)
-            && (a.estado.campos.iter().any(|c| {
-                c.pagina == pagina
-                    && super::campo_contem(c, deslocamento_em(&a, pagina, c.area.y), x, y)
-            }) || a.estado.caixinhas.iter().any(|c| {
-                c.pagina == pagina
-                    && c.area
-                        .deslocado(0.0, deslocamento_em(&a, pagina, c.area.y))
-                        .expandido(8.0)
-                        .contem(x, y)
-            }) || a.estado.blocos.iter().any(|b| {
-                b.pagina == pagina
-                    && !b.apagado()
-                    && Retangulo::new(
-                        b.area.x + b.deslocamento.0 - 2.0,
-                        b.area.y + b.deslocamento.1 - 2.0,
-                        b.largura_atual() + 4.0,
-                        b.area.altura + 4.0,
-                    )
-                    .contem(x, y)
-            }));
+            && (alvos.campo.is_some() || alvos.caixinha.is_some() || alvos.paragrafo.is_some());
         if !prioridade {
             a.selecao = Selecao::Forma(i);
         } else {

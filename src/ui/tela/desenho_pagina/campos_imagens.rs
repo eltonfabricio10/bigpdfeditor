@@ -80,13 +80,18 @@ pub(super) fn desenhar_campos_imagens(
                 );
                 let _ = contexto.stroke();
             }
-            if !campo.texto.is_empty() && !(selecionado && a.editando_campo) {
+            if !campo.texto.is_empty()
+                && !(selecionado && a.editando_campo)
+                && !(campo.valor_no_fluxo
+                    && campo.texto == campo.texto_original
+                    && campo.deslocamento == (0.0, 0.0))
+            {
                 desenhar_linha_texto(
                     contexto,
                     texto_area.x + 2.0,
                     // Base assentada na linha impressa (pé da
                     // área), igual digitando e na cópia.
-                    campo.base_texto() + desloc - campo.formato.tamanho * 0.9,
+                    campo.base_texto() + desloc - campo.formato.tamanho * 0.75,
                     texto_area.largura,
                     &campo.texto,
                     &campo.formato,
@@ -112,7 +117,19 @@ pub(super) fn desenhar_campos_imagens(
                 contexto.rectangle(ar.x, ar.y, ar.largura, ar.altura);
                 let _ = contexto.fill();
             }
+            if caixa.marcada_original && !caixa.marcada && caixa.texto.is_empty() {
+                // Desmarcou: cobre só o X desenhado.
+                let (x_area, _) = bigpdfeditor::modelo::area_x_caixinha(ar, caixa.largura_vao);
+                contexto.set_source_rgb(fundo.0, fundo.1, fundo.2);
+                let cobrir = x_area.expandido(1.0);
+                contexto.rectangle(cobrir.x, cobrir.y, cobrir.largura, cobrir.altura);
+                let _ = contexto.fill();
+                continue;
+            }
             if !caixa.marcada && caixa.texto.is_empty() {
+                continue;
+            }
+            if caixa.marcada && caixa.marcada_original {
                 continue;
             }
             contexto.set_source_rgb(Cor::AZUL_CANETA.r, Cor::AZUL_CANETA.g, Cor::AZUL_CANETA.b);

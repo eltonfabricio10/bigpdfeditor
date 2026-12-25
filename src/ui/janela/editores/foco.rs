@@ -90,11 +90,9 @@ pub(in super::super::super) fn cursor_no_clique(
             if let Some(attrs) = widgets.entrada.attributes() {
                 layout.set_attributes(Some(&attrs));
             }
-            let (_, indice, _) =
+            let (_, indice, trailing) =
                 layout.xy_to_index((local_x * gtk4::pango::SCALE as f64) as i32, 0);
-            let posicao = texto[..(indice.max(0) as usize).min(texto.len())]
-                .chars()
-                .count() as i32;
+            let posicao = posicao_do_clique(&texto, indice, trailing);
             focar_preservando_rolagem(widgets, widgets.entrada.upcast_ref());
             gtk4::prelude::EditableExt::set_position(&widgets.entrada, posicao);
         }

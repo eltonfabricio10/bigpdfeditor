@@ -287,19 +287,26 @@ pub struct LinhaQuebrada {
 /// inteiro mesmo se a área detectada veio um fio estreita.
 /// Parágrafo de verdade quebra na largura atual (alças).
 pub fn largura_bloco(bloco: &Bloco) -> f64 {
+    let original = bloco.fonte_original.clone();
+    largura_bloco_com(bloco, &|t, f| {
+        let mut f = f.clone();
+        if f.nome_fonte.is_none() {
+            f.nome_fonte = original.clone();
+        }
+        largura_texto(t, &f)
+    })
+}
+
+/// Largura de quebra medindo com a fonte de quem desenha:
+/// prévia mede na fonte de tela, cópia na fonte que embute.
+/// Medir a folga numa e quebrar na outra fazia linha única
+/// editada quebrar em 2 só na cópia e empurrar a página.
+pub fn largura_bloco_com(bloco: &Bloco, medir: &dyn Fn(&str, &Formatacao) -> f64) -> f64 {
     let atual = bloco.largura_atual();
-    // Medir com a fonte do documento quando registrada:
-    // na genérica o verso caligráfico media largo e a
-    // folga de linha única não cabia (quebrava na prévia).
-    let mut formato_medida = bloco.formato.clone();
-    if formato_medida.nome_fonte.is_none() {
-        formato_medida.nome_fonte = bloco.fonte_original.clone();
-    }
-    let bloco = &{
-        let mut b = bloco.clone();
-        b.formato = formato_medida;
-        b
-    };
+    // Quem mede recebe o formato real: injetar nome da
+    // fonte aqui fazia a cópia medir a folga numa fonte
+    // (Helvetica do sistema) e quebrar noutra (original),
+    // linha única quebrava em 2 só na cópia.
     // A quebra usa 98% da largura (margem de segurança):
     // folga tem que vencer esses 2%, senão frase longa
     // joga a última palavra pra baixo ao clicar/mover.
@@ -316,10 +323,19 @@ pub fn largura_bloco(bloco: &Bloco) -> f64 {
         // Small caps: medir no tamanho base superestima
         // e a folga era negada (título Aula 29 quebrava
         // na prévia). Escala dos trechos igual à quebra.
-        let conteudo = folga(
-            largura_texto(&bloco.texto, &bloco.formato) * escala_trechos(bloco, &bloco.formato),
+        let conteudo =
+            folga(medir(&bloco.texto, &bloco.formato) * escala_trechos(bloco, &bloco.formato));
+        // Folga conta do texto original medido na mesma
+        // fonte da tela, não da área detectada: fonte da
+        // tela mais larga que a do PDF (título da ficha:
+        // área 257, texto medido 271) comia a folga inteira
+        // e a prévia quebrava em 2 o que o editor mostrava
+        // em 1. A seleção continua na área original —
+        // largura_bloco é só a largura de quebra.
+        let conteudo_original = folga(
+            medir(&bloco.texto_original, &bloco.formato) * escala_trechos(bloco, &bloco.formato),
         );
-        if conteudo <= atual + bloco.formato.tamanho * 1.2 {
+        if conteudo <= conteudo_original.max(atual) + bloco.formato.tamanho * 1.2 {
             return atual.max(conteudo);
         }
         return atual;
@@ -332,7 +348,7 @@ pub fn largura_bloco(bloco: &Bloco) -> f64 {
         // Small caps pelos trechos, igual à editada: medir
         // tudo no tamanho base alargava a moldura do título.
         return atual.max(folga(
-            largura_texto(&bloco.texto, &bloco.formato) * escala_trechos(bloco, &bloco.formato),
+            medir(&bloco.texto, &bloco.formato) * escala_trechos(bloco, &bloco.formato),
         ));
     }
     if bloco.largura_extra == 0.0
@@ -359,7 +375,12 @@ pub fn largura_bloco(bloco: &Bloco) -> f64 {
         .max(0.0) as usize
             + 1;
         let linhas_originais = estimadas.max(bloco.texto.matches('\n').count() + 1);
-        if quebrar_paragrafo(&bloco.texto, atual, &bloco.formato).len() <= linhas_originais {
+        if quebrar_paragrafo_medido(&bloco.texto, atual, &bloco.formato, &|t| {
+            medir(t, &bloco.formato)
+        })
+        .len()
+            <= linhas_originais
+        {
             return atual;
         }
         // Teto curto: alargar 1,6× fazia a caixa estourar a
@@ -369,7 +390,12 @@ pub fn largura_bloco(bloco: &Bloco) -> f64 {
         let (mut baixa, mut alta) = (atual, atual * 1.15 + 6.0);
         for _ in 0..40 {
             let meio = (baixa + alta) / 2.0;
-            if quebrar_paragrafo(&bloco.texto, meio, &bloco.formato).len() <= linhas_originais {
+            if quebrar_paragrafo_medido(&bloco.texto, meio, &bloco.formato, &|t| {
+                medir(t, &bloco.formato)
+            })
+            .len()
+                <= linhas_originais
+            {
                 alta = meio;
             } else {
                 baixa = meio;
@@ -640,175 +666,5 @@ pub fn altura(texto: &str, largura: f64, formato: &Formatacao) -> f64 {
     quebrar_paragrafo(texto, largura, formato).len() as f64 * formato.altura_linha()
 }
 
-/// Altura com medição real da fonte.
-pub fn altura_medido(
-    texto: &str,
-    largura: f64,
-    formato: &Formatacao,
-    medir: &dyn Fn(&str) -> f64,
-) -> f64 {
-    quebrar_paragrafo_medido(texto, largura, formato, medir).len() as f64 * formato.altura_linha()
-}
-
-/// Linhas que o bloco ocupava no documento. Com quebras
-/// explícitas no texto original (lista, itens), a conta é
-/// a das quebras: estimar pela altura da área arredondava
-/// pra menos em bloco longo de entrelinha apertada e uma
-/// quebra nova empurrava o vizinho por duas linhas.
-pub fn linhas_originais_bloco(bloco: &Bloco) -> f64 {
-    if bloco.texto_original.contains('\n') {
-        return (bloco.texto_original.matches('\n').count() + 1) as f64;
-    }
-    let altura_original = bloco.formato_original.altura_linha_simples();
-    if !altura_original.is_finite() || altura_original <= 0.0 {
-        return 1.0;
-    }
-    (bloco.area.altura / altura_original).round().max(1.0)
-}
-
-/// Quanto o bloco editado empurra o conteúdo abaixo dele:
-/// altura nova (linhas × espaçamento escolhido) menos
-/// altura original (linhas originais × simples). Uma
-/// quebra nova empurra exatamente uma altura de linha.
-/// Mesma conta na prévia e na cópia salva.
-pub fn delta_empurra(bloco: &Bloco, linhas_novas: usize) -> f64 {
-    if bloco.eh_inserido() || !bloco.foi_editado() {
-        return 0.0;
-    }
-    if bloco.texto.trim().is_empty() {
-        return -bloco.area.altura;
-    }
-    let altura_linha = bloco.formato.altura_linha();
-    let altura_original = bloco.formato_original.altura_linha_simples();
-    if !altura_linha.is_finite() || altura_linha <= 0.0 || !bloco.area.altura.is_finite() {
-        return 0.0;
-    }
-    let delta =
-        linhas_novas as f64 * altura_linha - linhas_originais_bloco(bloco) * altura_original;
-    if delta.is_finite() { delta } else { 0.0 }
-}
-
-/// Editando bloco vazio (apagou tudo e deu Enter): as
-/// quebras até o nº de linhas original não empurram nada
-/// — o vizinho fica onde estava, sem subir por trás do
-/// editor. Quebra além disso empurra só o excesso, uma
-/// altura de linha por Enter, sem a caixa passar por
-/// cima do vizinho nem empurrar demais.
-pub fn excesso_quebras_vazio(bloco: &Bloco) -> f64 {
-    if bloco.eh_inserido() || !bloco.texto.trim().is_empty() {
-        return 0.0;
-    }
-    let linhas = bloco.texto.matches('\n').count() as f64 + 1.0;
-    ((linhas - linhas_originais_bloco(bloco)) * bloco.formato.altura_linha()).max(0.0)
-}
-
-/// Altura do editor do bloco: área original + o delta que
-/// ele empurra. Trocar a base pra linhas × altura de
-/// linha fazia a caixa crescer mais que o empurrão a cada
-/// quebra (a área é a caixa da tinta, menor que linhas ×
-/// entrelinha). Vazio editando mantém a área e só cresce
-/// pelo excesso de quebras.
-pub fn altura_editor_bloco(bloco: &Bloco) -> f64 {
-    let altura_linha = bloco.formato.altura_linha();
-    if bloco.eh_inserido() {
-        return (linhas_bloco(bloco) as f64 * altura_linha).max(altura_linha);
-    }
-    if !bloco.foi_editado() {
-        return bloco.area.altura.max(altura_linha * 0.8);
-    }
-    if bloco.texto.trim().is_empty() {
-        return (bloco.area.altura + excesso_quebras_vazio(bloco)).max(altura_linha);
-    }
-    (bloco.area.altura + delta_empurra(bloco, linhas_bloco(bloco))).max(altura_linha)
-}
-
-/// Linhas do bloco medindo pelos trechos de estilo (small
-/// caps: resto menor que o tamanho base). Medir tudo no
-/// base contava 2 linhas no título de 1 (Aula 29) e a
-/// moldura ao sair da edição caía pra baixo.
-pub fn linhas_bloco(bloco: &Bloco) -> usize {
-    let mut formato = bloco.formato.clone();
-    if formato.nome_fonte.is_none() {
-        formato.nome_fonte = bloco.fonte_original.clone();
-    }
-    let escala = escala_trechos(bloco, &formato);
-    quebrar_paragrafo_medido(&bloco.texto, largura_bloco(bloco), &formato, &|t| {
-        largura_texto(t, &formato) * escala
-    })
-    .len()
-}
-
-/// Área única do bloco nos três estados — hover, edição e
-/// seleção fora dela mostram a MESMA caixa (foto do Elton:
-/// hover certo, editor maior, seleção diferente). Sem o
-/// deslocamento de reflow da página, que quem desenha soma.
-/// Inalterado é a área reconhecida; editado mantém x e
-/// largura originais (só alça muda largura_extra) e cresce
-/// em altura só pelo delta que empurra o resto. A folga
-/// de largura_bloco é só pra quebra não jogar a última
-/// palavra pra baixo: usá-la na moldura fazia a seleção
-/// pós-edição maior e deslocada da prévia (Aula 29, foto
-/// do Elton; a linha de baixo, sem editar, estava certa).
-pub fn area_bloco(bloco: &Bloco) -> Retangulo {
-    let altura = if bloco.eh_inserido() {
-        (linhas_bloco(bloco) as f64 * bloco.formato.altura_linha())
-            .max(bloco.formato.altura_linha())
-    } else if !bloco.foi_editado() {
-        bloco.area.altura
-    } else if bloco.texto.trim().is_empty() {
-        bloco.area.altura + excesso_quebras_vazio(bloco)
-    } else {
-        // Sem piso de altura de linha: editou sem mudar o
-        // nº de linhas, a caixa é a mesma do hover.
-        (bloco.area.altura + delta_empurra(bloco, linhas_bloco(bloco))).max(1.0)
-    };
-    Retangulo::new(
-        bloco.area.x + bloco.deslocamento.0,
-        bloco.area.y + bloco.deslocamento.1,
-        bloco.largura_atual(),
-        altura,
-    )
-}
-
-/// Altura do editor do parágrafo: clicar pra editar NÃO
-/// aumenta o campo demarcado — abre do tamanho do bloco
-/// original; só cresce se o texto editado quebrar mais linhas
-/// de verdade (aí empurra o resto, como desenhado).
-pub fn altura_editor(
-    texto: &str,
-    largura: f64,
-    formato: &Formatacao,
-    altura_original: f64,
-    editado: bool,
-) -> f64 {
-    if editado && texto.trim().is_empty() {
-        // Apagou todo o texto editando: a caixa mantém a
-        // altura original até fechar — encolher pra uma
-        // linha revelava o vizinho subindo por trás do
-        // editor. Fechou, a área some de vez. Quebras além
-        // das linhas originais crescem só pelo excesso.
-        let linhas = texto.matches('\n').count() as f64 + 1.0;
-        let linhas_originais = (altura_original / formato.altura_linha_simples())
-            .round()
-            .max(1.0);
-        let excesso = ((linhas - linhas_originais) * formato.altura_linha()).max(0.0);
-        (altura_original + excesso).max(formato.altura_linha())
-    } else if editado {
-        altura(texto, largura, formato).max(formato.altura_linha())
-    } else {
-        altura_original.max(formato.altura_linha() * 0.8)
-    }
-}
-
-/// Fator do tamanho no editor: 0,965 só pra texto do
-/// documento desenhado na equivalente (Liberation mais
-/// larga que a Helvetica do PDF). Caixa inserida é fonte
-/// do programa: encolher fazia 'opa blz' editando menor
-/// que a prévia ao sair, espaçamento mudando.
-pub fn fator_tamanho_editor(bloco: &Bloco, equivalente: bool) -> f64 {
-    if bloco.eh_inserido() || bloco.formato.nome_fonte.is_some() || !equivalente {
-        1.0
-    } else {
-        0.965
-    }
-}
+mod delta;
+pub use delta::*;

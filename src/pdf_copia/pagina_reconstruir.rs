@@ -70,7 +70,12 @@ pub(super) fn reconstruir_pagina(
         let recurso_original = grupos
             .iter()
             .find(|g| g.tipo == Tipo::Texto && grupo_da_area(g, &bloco.area))
-            .and_then(|g| g.recurso.clone());
+            .and_then(|g| g.recurso.clone())
+            // Texto em Form XObject: grupo não traz recurso,
+            // mas a herança da detecção guardou o nome.
+            // Sem ele a caligrafia virava sans inteira ao
+            // digitar um caractere novo.
+            .or_else(|| bloco.fonte_recurso.clone());
         let mut fonte = fontes.para_bloco(doc, recursos, recurso_original.as_deref(), bloco);
         // Subset simples sem o caractere novo: bloco inteiro
         // na equivalente trocava a caligrafia por sans e
@@ -81,6 +86,7 @@ pub(super) fn reconstruir_pagina(
             && bloco.formato.nome_fonte.is_none()
             && let Some(nome) = recurso_original.as_deref()
             && let Some(original) = crate::fonte::analisar_original(doc, recursos, nome)
+                .or_else(|| crate::fonte::analisar_original_em_qualquer_recurso(doc, nome))
             && original.familia == bloco.formato.familia
             && original.negrito == bloco.formato.negrito
             && original.italico == bloco.formato.italico
@@ -91,14 +97,27 @@ pub(super) fn reconstruir_pagina(
             && let Some(mut pronta) =
                 original.reutilizavel_para(&bloco.texto_original, &bloco.texto_original)
         {
-            pronta.apelido = nome.to_string();
+            // Recurso só no Form: registra na página com
+            // apelido novo, senão o Tj aponta pra nada.
+            let na_pagina = recursos
+                .get(b"Font")
+                .map(|f| crate::conteudo::dicionario(doc, f))
+                .is_ok_and(|fontes| fontes.get(nome.as_bytes()).is_ok());
             fonte_nova = Some(fonte);
-            fonte = pronta;
+            fonte = if na_pagina {
+                pronta.apelido = nome.to_string();
+                pronta
+            } else if let Some(id) = original.id {
+                fontes.registrar_original(id, pronta)
+            } else {
+                pronta.apelido = nome.to_string();
+                pronta
+            };
         }
         let escala = reflow::escala_trechos(bloco, &bloco.formato);
         let linhas = reflow::quebrar_paragrafo_medido(
             &bloco.texto,
-            reflow::largura_bloco(bloco),
+            reflow::largura_bloco_com(bloco, &|t, f| fonte.largura(t, f)),
             &bloco.formato,
             &|t| fonte.largura(t, &bloco.formato) * escala,
         );
@@ -199,20 +218,6 @@ pub(super) fn reconstruir_pagina(
                 &bloco.trechos,
                 &bloco.formato,
             );
-            let largura_total: f64 = segmentos
-                .iter()
-                .map(|(texto, formato, _, _)| info.fonte.largura(texto, formato))
-                .sum();
-            let dx = match bloco.formato.alinhamento {
-                crate::modelo::Alinhamento::Centro => {
-                    ((bloco.largura_atual() - recuo - largura_total) / 2.0).max(0.0)
-                }
-                crate::modelo::Alinhamento::Direita => {
-                    (bloco.largura_atual() - recuo - largura_total).max(0.0)
-                }
-                _ => 0.0,
-            };
-            let mut desloc_x = 0.0;
             // Runs por cobertura do subset: caractere novo
             // sai na equivalente, resto na original.
             let segmentos: Vec<(String, crate::modelo::Formatacao, bool, f64)> =
@@ -250,8 +255,11 @@ pub(super) fn reconstruir_pagina(
                         .map(|(t, f, _, e)| (t.clone(), f.clone(), false, *e))
                         .collect()
                 };
-            for (texto, formato, run_novo, elevacao) in &segmentos {
-                let fonte_segmento = if *run_novo {
+            // Largura real da linha: cada trecho na fonte
+            // dele (negrito medido na regular subestimava e
+            // o justificado estourava a margem direita).
+            let fonte_de = |formato: &crate::modelo::Formatacao, run_novo: bool| {
+                if run_novo {
                     info.fonte_nova.as_ref().unwrap_or(&info.fonte)
                 } else {
                     info.fontes_trechos
@@ -259,9 +267,27 @@ pub(super) fn reconstruir_pagina(
                         .find(|(chave, _)| *chave == (formato.negrito, formato.italico))
                         .map(|(_, f)| f)
                         .unwrap_or(&info.fonte)
-                };
+                }
+            };
+            let largura_total: f64 = segmentos
+                .iter()
+                .map(|(texto, formato, run_novo, _)| {
+                    fonte_de(formato, *run_novo).largura(texto, formato)
+                })
+                .sum();
+            let (dx, extra_espaco) = reflow::posicao_linha(
+                bloco.formato.alinhamento,
+                bloco.largura_atual() - recuo,
+                largura_total,
+                linha.texto.matches(' ').count(),
+                ultima,
+            );
+            let mut desloc_x = 0.0;
+            for (texto, formato, run_novo, elevacao) in &segmentos {
+                let fonte_segmento = fonte_de(formato, *run_novo);
                 let mut formato_desenho = formato.clone();
                 formato_desenho.alinhamento = crate::modelo::Alinhamento::Esquerda;
+                formato_desenho.espacamento_palavras += extra_espaco;
                 let desenho = LinhaDesenho {
                     x: bloco.area.x + bloco.deslocamento.0 + recuo + dx + desloc_x,
                     y_topo: y_destino,
@@ -283,7 +309,8 @@ pub(super) fn reconstruir_pagina(
                         .or_default()
                         .push((y, t.ops));
                 }
-                desloc_x += fonte_segmento.largura(texto, formato);
+                desloc_x += fonte_segmento.largura(texto, formato)
+                    + extra_espaco * texto.matches(' ').count() as f64;
             }
         }
         base.ops

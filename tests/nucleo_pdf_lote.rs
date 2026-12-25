@@ -207,6 +207,7 @@ fn campo(pagina: usize, area: Retangulo, original: &str, texto: &str) -> Campo {
         formato: Formatacao::default(),
         deslocamento: (0.0, 0.0),
         apagado: false,
+        valor_no_fluxo: false,
     }
 }
 
@@ -838,6 +839,7 @@ fn radio_achatado_nao_deixa_valor_nem_aparencia() {
         marcada: true,
         texto: String::new(),
         largura_vao: 0.0,
+        marcada_original: false,
     });
     let copia = pasta.join("copia.pdf");
     pdf_copia::salvar_copia(&original, &copia, &estado).unwrap();

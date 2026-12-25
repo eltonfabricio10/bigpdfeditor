@@ -9,7 +9,9 @@ use super::super::acoes::{
 
 use super::super::barra::{AcaoBarra, Barra, ContextoPainel, PainelExtras, RECUO_PT};
 
-use super::super::clique::{atualizar_arrasto, clicar_folha, comecar_arrasto, proximo_campo};
+use super::super::clique::{
+    atualizar_arrasto, clicar_folha, comecar_arrasto, posicao_do_clique, proximo_campo,
+};
 
 use super::super::dialogos::{
     abrir_com_confirmacao, confirmar_fechamento, confirmar_saida, pedir_senha,
@@ -106,7 +108,7 @@ pub(in super::super) fn css_editor(
     // Pango usa a altura natural da fonte e a última
     // linha cortava na caixa. Larga vai por pixels_below.
     let altura_linha_css = if formato.espacamento_linhas < 0.95 {
-        format!("{:.3}", formato.espacamento_linhas.clamp(0.6, 1.0))
+        format!("{:.3}", formato.espacamento_linhas.clamp(0.35, 1.0))
     } else {
         "normal".to_string()
     };

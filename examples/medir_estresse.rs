@@ -106,6 +106,7 @@ fn main() {
             formato: Formatacao::default(),
             deslocamento: (0.0, 0.0),
             apagado: false,
+            valor_no_fluxo: false,
         });
     }
     let destino = caminho.with_extension("copia.pdf");

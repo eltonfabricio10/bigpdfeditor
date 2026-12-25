@@ -303,53 +303,20 @@ pub(in super::super) fn atualizar_hover(
             widgets.area.queue_draw();
         }
     }
-    // Alvos na prioridade do clique: imagem por cima de
-    // texto/campo move (mão), forma inserida também;
-    // linha do documento só depois de campo/caixinha/texto.
-    let imagem_sob = a.estado.imagens.iter().any(|imagem| {
-        imagem.pagina == pagina
-            && !imagem.apagada
-            && imagem
-                .area
-                .deslocado(0.0, deslocamento_em(&a, pagina, imagem.area.y))
-                .contem(x, y)
-    }) || a.imagens_originais.iter().any(|original| {
-        original.pagina == pagina
-            && !original_ja_mexida(&a, original)
-            && original
-                .area
-                .deslocado(0.0, deslocamento_em(&a, pagina, original.area.y))
-                .contem(x, y)
-    });
-    // Só forma inserida ou linha já mexida; linha intacta
-    // do documento não muda o ponteiro nem demarca.
-    let forma_sob = forma_no_ponto(&a, pagina, x, y);
+    // Alvos na prioridade do clique, pelo resolver central:
+    // imagem de fundo sob texto não apaga a demarcação do
+    // texto (antes o hover tinha filtro próprio e divergia
+    // do clique).
+    let alvos = resolver_alvos(&a, pagina, x, y);
+    let imagem_sob = alvos.imagem_mandando();
+    let forma_sob = alvos.forma;
     let forma_inserida_sob = forma_sob
         .and_then(|i| a.estado.formas.get(i))
         .map(|f| f.original.is_none())
         .unwrap_or(false);
-    let caixinha = a
-        .estado
-        .caixinhas
-        .iter()
-        .enumerate()
-        .find(|(_, c)| {
-            c.pagina == pagina
-                && c.area
-                    .deslocado(0.0, deslocamento_em(&a, pagina, c.area.y))
-                    .contem(x, y)
-        })
-        .map(|(i, _)| (1u8, i));
-    let campo = a
-        .estado
-        .campos
-        .iter()
-        .enumerate()
-        .find(|(_, c)| {
-            c.pagina == pagina && campo_contem(c, deslocamento_em(&a, pagina, c.area.y), x, y)
-        })
-        .map(|(i, _)| (0u8, i));
-    let paragrafo = bloco_no_ponto(&a, pagina, x, y).map(|i| (2u8, i));
+    let caixinha = alvos.caixinha.map(|i| (1u8, i));
+    let campo = alvos.campo.map(|i| (0u8, i));
+    let paragrafo = alvos.paragrafo.map(|i| (2u8, i));
     let alvo_texto = campo.is_some() || paragrafo.is_some();
     // I-beam só no alvo que já está editando. O mesmo alvo
     // apenas selecionado (1 clique) move: mão. Campo/texto

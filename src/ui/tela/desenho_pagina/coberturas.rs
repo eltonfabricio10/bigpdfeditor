@@ -94,7 +94,14 @@ pub(super) fn desenhar_coberturas(
             };
             // Bordas encaixadas no pixel da tela: borda
             // fracionária de máscara branca vira fio de cabelo.
-            let encaixe = |v: f64| (v * zoom).round() / zoom;
+            // Encaixa pelas BORDAS (esquerda/direita, topo/pé),
+            // não posição+largura separados: encaixar a largura
+            // sozinha encolhia a cobertura até 1px e sobravam
+            // pontinhos/tirinhas do original embaixo (relato
+            // do Elton embaixo das caixinhas).
+            let retangulo_encaixado = |x: f64, y: f64, largura: f64, altura: f64| {
+                retangulo_encaixado(x, y, largura, altura, zoom)
+            };
             // Fundo em faixas (pauta cinza atrás do verso):
             // cada faixa com a cor dela, sem buraco branco.
             // Sem faixas amostradas, cor única de fundo.
@@ -106,23 +113,25 @@ pub(super) fn desenhar_coberturas(
                             continue;
                         }
                         contexto.set_source_rgb(cor.0, cor.1, cor.2);
-                        contexto.rectangle(
-                            encaixe(x_cobrir - 2.0),
-                            encaixe(y0 - 2.0),
-                            encaixe(largura_cobrir + 4.0),
-                            encaixe(altura_faixa + 4.0),
+                        let (rx, ry, rl, ra) = retangulo_encaixado(
+                            x_cobrir - 2.0,
+                            y0 - 2.0,
+                            largura_cobrir + 4.0,
+                            altura_faixa + 4.0,
                         );
+                        contexto.rectangle(rx, ry, rl, ra);
                         let _ = contexto.fill();
                     }
                 }
                 _ => {
                     contexto.set_source_rgb(fundo.0, fundo.1, fundo.2);
-                    contexto.rectangle(
-                        encaixe(x_cobrir - 2.0),
-                        encaixe(bloco.area.y + desloc - 2.0),
-                        encaixe(largura_cobrir + 4.0),
-                        encaixe(altura_cobrir + 4.0),
+                    let (rx, ry, rl, ra) = retangulo_encaixado(
+                        x_cobrir - 2.0,
+                        bloco.area.y + desloc - 2.0,
+                        largura_cobrir + 4.0,
+                        altura_cobrir + 4.0,
                     );
+                    contexto.rectangle(rx, ry, rl, ra);
                     let _ = contexto.fill();
                 }
             }
@@ -369,4 +378,44 @@ pub(super) fn desenhar_coberturas(
         }
     }
     imagens_pagina
+}
+
+/// Retângulo com as bordas encaixadas no pixel da tela:
+/// esquerda/topo e direita/pé arredondam cada um, a
+/// largura/altura sai da diferença — nunca menor que o
+/// pedido por mais de meio pixel de cada lado.
+fn retangulo_encaixado(
+    x: f64,
+    y: f64,
+    largura: f64,
+    altura: f64,
+    zoom: f64,
+) -> (f64, f64, f64, f64) {
+    let encaixe = |v: f64| (v * zoom).round() / zoom;
+    let x0 = encaixe(x);
+    let y0 = encaixe(y);
+    (x0, y0, encaixe(x + largura) - x0, encaixe(y + altura) - y0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::retangulo_encaixado;
+
+    #[test]
+    fn cobertura_encaixada_nao_encolhe() {
+        // Caso que deixava pontinhos: posição fracionária e
+        // altura que, encaixada sozinha, encolhia a cobertura.
+        for zoom in [0.59, 1.0, 1.1, 1.5, 2.0] {
+            for y in [332.3, 332.6, 332.9] {
+                let (_, ry, _, ra) = retangulo_encaixado(10.4, y, 52.3, 16.4, zoom);
+                assert!(ry <= y + 0.5 / zoom, "topo {ry} abaixo de {y} zoom {zoom}");
+                assert!(
+                    ry + ra >= y + 16.4 - 0.5 / zoom,
+                    "pé {} acima de {} zoom {zoom}",
+                    ry + ra,
+                    y + 16.4
+                );
+            }
+        }
+    }
 }

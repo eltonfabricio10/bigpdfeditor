@@ -116,7 +116,7 @@ pub(in super::super) fn desenhar_texto_bloco(
     let escala = reflow::escala_trechos(bloco, &formato_medida);
     let linhas = reflow::quebrar_paragrafo_medido(
         &bloco.texto,
-        reflow::largura_bloco(bloco),
+        reflow::largura_bloco_com(bloco, &|t, f| reflow::largura_texto(t, f)),
         &formato_medida,
         &|t| reflow::largura_texto(t, &formato_medida) * escala,
     );
@@ -145,15 +145,21 @@ pub(in super::super) fn desenhar_texto_bloco(
             .iter()
             .map(|(texto, formato, _, _)| reflow::largura_texto(texto, formato))
             .sum();
-        let dx = match bloco.formato.alinhamento {
-            Alinhamento::Centro => ((bloco.largura_atual() - recuo - largura_total) / 2.0).max(0.0),
-            Alinhamento::Direita => (bloco.largura_atual() - recuo - largura_total).max(0.0),
-            _ => 0.0,
-        };
+        // Mesma conta da cópia: centro/direita deslocam,
+        // justificado distribui nos espaços (forçar
+        // esquerda por segmento perdia a justificação).
+        let (dx, extra_espaco) = reflow::posicao_linha(
+            bloco.formato.alinhamento,
+            bloco.largura_atual() - recuo,
+            largura_total,
+            linha.texto.matches(' ').count(),
+            i + 1 == total,
+        );
         let mut desloc_x = 0.0;
         for (texto, formato, _, elevacao) in &segmentos {
             let mut formato_desenho = formato.clone();
             formato_desenho.alinhamento = Alinhamento::Esquerda;
+            formato_desenho.espacamento_palavras += extra_espaco;
             desloc_x += desenhar_linha_texto_fonte_base(
                 contexto,
                 bloco.area.x + bloco.deslocamento.0 + recuo + dx + desloc_x,
@@ -356,7 +362,7 @@ pub(in super::super) fn desenhar_linha_texto_fonte_base(
         Alinhamento::Centro => ((largura - largura_texto) / 2.0).max(0.0),
         Alinhamento::Direita => (largura - largura_texto).max(0.0),
     };
-    let base = y_topo + tamanho_base * 0.9;
+    let base = reflow::base_linha(y_topo, tamanho_base);
     let avanco = if formato.alinhamento == Alinhamento::Justificado && !ultima {
         // Justifica palavra por palavra.
         let palavras: Vec<&str> = linha.split(' ').collect();

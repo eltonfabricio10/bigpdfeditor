@@ -284,3 +284,52 @@ fn caixa_inserida_editor_mesmo_tamanho_da_previa() {
     assert_eq!(reflow::fator_tamanho_editor(&documento, true), 0.965);
     assert_eq!(reflow::fator_tamanho_editor(&documento, false), 1.0);
 }
+
+#[test]
+fn titulo_ficha_editado_nao_quebra_na_previa() {
+    // Título da ficha: área detectada 257, texto medido na
+    // fonte da tela (negrito) mais largo que a área. Digitar
+    // um fio a mais não pode quebrar em 2 na prévia o que o
+    // editor mostra em 1; crescer de verdade quebra.
+    let formato = Formatacao {
+        tamanho: 18.0,
+        negrito: true,
+        nome_fonte: Some("Helvetica".into()),
+        ..Formatacao::default()
+    };
+    let titulo = "Ficha de atendimento (fictícia)";
+    let mut editado = bloco(titulo, 250.0, 18.0, formato.clone());
+    editado.texto = format!("{titulo}x");
+    assert_eq!(
+        reflow::quebrar_paragrafo(&editado.texto, reflow::largura_bloco(&editado), &formato).len(),
+        1,
+        "título + x quebrou na prévia"
+    );
+    editado.texto = format!("{titulo} com muitas palavras a mais aqui");
+    assert!(
+        reflow::quebrar_paragrafo(&editado.texto, reflow::largura_bloco(&editado), &formato).len()
+            > 1,
+        "título que cresceu de verdade não quebrou"
+    );
+}
+
+#[test]
+fn rotulo_caixinha_caixa_igual_ao_texto() {
+    // "Hidráulica": área detectada 52, texto medido na fonte
+    // da tela mais largo — caixa acompanha o texto original
+    // sem vazar, e digitar a mais não estica a caixa.
+    let formato = Formatacao {
+        tamanho: 12.0,
+        nome_fonte: Some("Helvetica".into()),
+        ..Formatacao::default()
+    };
+    let mut rotulo = bloco("Hidráulica", 52.0, 12.0, formato.clone());
+    let medido = reflow::largura_texto("Hidráulica", &formato);
+    let largura = reflow::area_bloco(&rotulo).largura;
+    assert!(
+        largura >= medido.min(52.0 + 12.0) - 0.01,
+        "caixa {largura} menor que o texto {medido}"
+    );
+    rotulo.texto = "Hidráulicax".into();
+    assert_eq!(reflow::area_bloco(&rotulo).largura, largura);
+}

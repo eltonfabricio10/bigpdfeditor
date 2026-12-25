@@ -3,7 +3,7 @@
 
 use crate::fonte::{self, Codificador, FontePronta};
 
-use crate::modelo::{Alinhamento, Estado, Forma, Formatacao, Retangulo, TipoForma};
+use crate::modelo::{Estado, Forma, Formatacao, Retangulo, TipoForma};
 
 use lopdf::content::Operation;
 

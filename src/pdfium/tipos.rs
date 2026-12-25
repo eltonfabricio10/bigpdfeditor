@@ -739,6 +739,10 @@ pub fn ajustar_caixinhas(caixinhas: &mut [Caixinha], trechos: &[Trecho]) {
             // Vão livre real entre os parênteses (+ respiro
             // dos glifos): o X não encosta neles.
             caixinha.largura_vao = (interior_x1 - interior_x0) + abre.area.altura * 0.08;
+        } else {
+            // Colchete: interior entre as hastes, sem
+            // respiro — X dentro do vão, sem encostar.
+            caixinha.largura_vao = interior_x1 - interior_x0;
         }
         caixinha.area.x = centro_x - caixinha.area.largura / 2.0;
         caixinha.area.y = abre.area.y + abre.area.altura / 2.0 - caixinha.area.altura / 2.0;

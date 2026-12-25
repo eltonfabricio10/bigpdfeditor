@@ -69,11 +69,16 @@ pub(super) fn desenhar_overlay(
         );
     }
     // --- Preencher: campos ---
-    for campo in estado
-        .campos
-        .iter()
-        .filter(|c| c.pagina == indice && !c.texto.is_empty())
-    {
+    for campo in estado.campos.iter().filter(|c| {
+        c.pagina == indice
+            && !c.texto.is_empty()
+            // Valor já desenhado na página e intacto: desenhar
+            // de novo duplicava (cópia reaberta e salva).
+            && !(c.valor_no_fluxo
+                && c.texto == c.texto_original
+                && c.deslocamento == (0.0, 0.0)
+                && c.pagina == c.pagina_original)
+    }) {
         relatorio.campos_preenchidos += 1;
         let fonte = fontes.para_campo(doc, &campo.formato, &campo.texto);
         // Texto arrastado sai na posição nova; a linha
@@ -102,7 +107,7 @@ pub(super) fn desenhar_overlay(
         // Base assentada na linha impressa, igual à tela e
         // independente do tamanho (inclusive encolhido pra
         // caber na largura): topo = base - 0,9*tamanho final.
-        let y_topo_campo = campo.base_texto() + desloc_campo - formato.tamanho * 0.9;
+        let y_topo_campo = campo.base_texto() + desloc_campo - formato.tamanho * 0.75;
         rotear(
             y,
             campo.area.altura,
@@ -160,10 +165,32 @@ pub(super) fn desenhar_overlay(
             itens_extra,
         );
     }
+    // Desmarcou X que já estava desenhado: cobre só a área
+    // do X (colchetes ficam).
     for caixa in estado
         .caixinhas
         .iter()
-        .filter(|c| c.pagina == indice && c.marcada)
+        .filter(|c| c.pagina == indice && c.marcada_original && !c.marcada && c.texto.is_empty())
+    {
+        let y = caixa.area.y + desloc_overlay(caixa.area.y);
+        let area = caixa.area;
+        let largura_vao = caixa.largura_vao;
+        rotear(
+            y,
+            area.altura,
+            &|t: &mut Tela, y_destino: f64| {
+                let a = Retangulo::new(area.x, y_destino, area.largura, area.altura);
+                let (x_area, _) = crate::modelo::area_x_caixinha(a, largura_vao);
+                t.cobrir(x_area.expandido(1.0));
+            },
+            tela,
+            itens_extra,
+        );
+    }
+    for caixa in estado
+        .caixinhas
+        .iter()
+        .filter(|c| c.pagina == indice && c.marcada && !c.marcada_original)
     {
         let y = caixa.area.y + desloc_overlay(caixa.area.y);
         let area = caixa.area;
