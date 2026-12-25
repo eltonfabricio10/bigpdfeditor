@@ -108,6 +108,37 @@ impl FonteSistema {
     pub fn restrita(&self) -> bool {
         self.fs_type.map(|f| f & 0x0002 != 0).unwrap_or(false)
     }
+    /// Algum caractere visível com avanço (quase) zero no
+    /// hmtx? Subset de alguns geradores apaga o avanço de
+    /// parte dos glifos porque o PDF guarda as larguras no
+    /// /Widths — o original renderiza certo, mas quem usa o
+    /// programa da fonte fora do PDF (editor na tela) vê a
+    /// letra sobreposta na seguinte ou sumindo (W/H/J/I do
+    /// Elton). Combinante e largura-zero de verdade não
+    /// contam; letra/pontuação real não é tão estreita.
+    pub fn avanco_quebrado(&self) -> bool {
+        self.mapa.iter().any(|(c, gid)| {
+            !c.is_whitespace()
+                && !c.is_control()
+                && !matches!(
+                    *c,
+                    '\u{00ad}'
+                        | '\u{061c}'
+                        | '\u{180e}'
+                        | '\u{200b}'..='\u{200f}'
+                        | '\u{202a}'..='\u{202e}'
+                        | '\u{2060}'..='\u{2064}'
+                        | '\u{feff}'
+                        | '\u{0300}'..='\u{036f}'
+                        | '\u{1ab0}'..='\u{1aff}'
+                        | '\u{1dc0}'..='\u{1dff}'
+                        | '\u{20d0}'..='\u{20ff}'
+                        | '\u{fe00}'..='\u{fe0f}'
+                        | '\u{fe20}'..='\u{fe2f}'
+                )
+                && self.largura_glifo(*gid) < 0.05
+        })
+    }
     /// Tem tabela `sbix` (bitmap colorido, ex. Apple Color Emoji)?
     pub fn tem_sbix(&self) -> bool {
         subset_fonte::ler_sfnt(&self.bytes, self.indice)

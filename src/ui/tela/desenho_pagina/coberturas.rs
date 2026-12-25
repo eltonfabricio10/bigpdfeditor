@@ -225,7 +225,24 @@ pub(super) fn desenhar_coberturas(
                     .and_then(|nome| a.fontes_tela.get(nome))
                     .map(|f| f.familia_principal(bloco.formato.familia))
             });
-            desenhar_texto_bloco(contexto, bloco, desloc, limite, fonte_tela.as_deref());
+            let estilo_face = if bloco.formato.nome_fonte.is_some() {
+                (false, false)
+            } else {
+                bloco
+                    .fonte_original
+                    .as_ref()
+                    .and_then(|nome| a.fontes_tela.get(nome))
+                    .map(|f| f.estilo_face())
+                    .unwrap_or((false, false))
+            };
+            desenhar_texto_bloco(
+                contexto,
+                bloco,
+                desloc,
+                limite,
+                fonte_tela.as_deref(),
+                estilo_face,
+            );
         }
     }
     {

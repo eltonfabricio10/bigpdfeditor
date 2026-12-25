@@ -623,7 +623,7 @@ pub fn aplicar_fonte_real(blocos: &mut [Bloco], trechos: &[Trecho]) {
         // embaralhava glifos da mesma linha (y da tinta varia).
         let mut estilo: Vec<crate::modelo::TrechoEstilo> = Vec::new();
         let mut cursor = 0usize;
-        for t in do_bloco {
+        for t in &do_bloco {
             let mostrado = t.texto.trim();
             let Some(pos) = bloco.texto[cursor..]
                 .find(mostrado)
@@ -634,8 +634,38 @@ pub fn aplicar_fonte_real(blocos: &mut [Bloco], trechos: &[Trecho]) {
             let inicio_byte = cursor + pos;
             cursor = inicio_byte + mostrado.len();
             let formato_t = t.formato();
+            // Cor/tamanho/elevação próprios também são trecho:
+            // palavra vermelha, maior ou sobrescrita achatava
+            // ao editar quando só negrito/itálico contavam.
+            let cor_trecho = (formato_t.cor != bloco.formato.cor).then_some(formato_t.cor);
+            let tamanho_trecho = ((formato_t.tamanho - bloco.formato.tamanho).abs() > 0.5)
+                .then_some(formato_t.tamanho);
+            // Elevação pela base da tinta na mesma linha, só
+            // pra trecho menor (sobrescrito/subscrito): palavra
+            // maior tem baixo maior sem estar rebaixada.
+            let elevacao_trecho = if formato_t.tamanho < bloco.formato.tamanho - 0.5 {
+                let baixo_linha = do_bloco
+                    .iter()
+                    .filter(|o| {
+                        (o.tamanho - bloco.formato.tamanho).abs() <= 0.5
+                            && o.area.y < t.area.baixo()
+                            && o.area.baixo() > t.area.y
+                    })
+                    .map(|o| o.area.baixo())
+                    .fold(f64::MIN, f64::max);
+                if baixo_linha > f64::MIN {
+                    (baixo_linha - t.area.baixo()).clamp(-formato_t.tamanho, formato_t.tamanho)
+                } else {
+                    0.0
+                }
+            } else {
+                0.0
+            };
             if formato_t.negrito == bloco.formato.negrito
                 && formato_t.italico == bloco.formato.italico
+                && cor_trecho.is_none()
+                && tamanho_trecho.is_none()
+                && elevacao_trecho.abs() <= 0.5
             {
                 continue;
             }
@@ -645,6 +675,9 @@ pub fn aplicar_fonte_real(blocos: &mut [Bloco], trechos: &[Trecho]) {
                 && ultimo.fim == inicio
                 && ultimo.negrito == formato_t.negrito
                 && ultimo.italico == formato_t.italico
+                && ultimo.cor == cor_trecho
+                && ultimo.tamanho == tamanho_trecho
+                && (ultimo.elevacao - elevacao_trecho).abs() < 0.5
             {
                 ultimo.fim = fim;
             } else {
@@ -653,6 +686,9 @@ pub fn aplicar_fonte_real(blocos: &mut [Bloco], trechos: &[Trecho]) {
                     fim,
                     negrito: formato_t.negrito,
                     italico: formato_t.italico,
+                    cor: cor_trecho,
+                    tamanho: tamanho_trecho,
+                    elevacao: elevacao_trecho,
                 });
             }
         }

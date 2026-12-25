@@ -554,9 +554,67 @@ pub(in super::super) fn aplicar_tamanho_absoluto(buffer: &gtk4::TextBuffer, tama
 pub(in super::super) fn aplicar_trechos_editor(
     buffer: &gtk4::TextBuffer,
     trechos: &[TrechoEstilo],
+    estilo_face: (bool, bool),
+    tamanho_px: f64,
+    zoom: f64,
+    tamanho_base: f64,
 ) {
+    // Face embutida já negrito/itálico: a tag continua
+    // marcando o trecho (o modelo lê a presença dela), mas
+    // sem pedir o estilo de novo — sintético por cima
+    // sobrepunha a letra estreita no editor.
+    tag_editor(buffer, "bpe-negrito").set_weight(if estilo_face.0 { 400 } else { 700 });
+    tag_editor(buffer, "bpe-italico").set_style(if estilo_face.1 {
+        gtk4::pango::Style::Normal
+    } else {
+        gtk4::pango::Style::Italic
+    });
     let (inicio, fim) = buffer.bounds();
     buffer.remove_all_tags(&inicio, &fim);
+    // Tags de trecho (cor/tamanho/elevação) levam os valores
+    // no nome em milésimos: ler de volta não depende de zoom
+    // nem perde precisão de cor.
+    let nome_trecho = |trecho: &TrechoEstilo| {
+        let cor = trecho.cor.map_or_else(
+            || "x".to_string(),
+            |c| {
+                format!(
+                    "{}_{}_{}",
+                    (c.r * 1000.0).round() as i64,
+                    (c.g * 1000.0).round() as i64,
+                    (c.b * 1000.0).round() as i64
+                )
+            },
+        );
+        let tamanho = trecho.tamanho.map_or_else(
+            || "x".to_string(),
+            |t| format!("{}", (t * 1000.0).round() as i64),
+        );
+        format!(
+            "bpe-trecho-{}-{}-{}",
+            cor,
+            tamanho,
+            (trecho.elevacao * 1000.0).round() as i64
+        )
+    };
+    let usados: Vec<String> = trechos
+        .iter()
+        .filter(|t| t.cor.is_some() || t.tamanho.is_some() || t.elevacao.abs() > 0.01)
+        .map(nome_trecho)
+        .collect();
+    // Limpa tags de trecho de blocos anteriores.
+    let mut velhas: Vec<gtk4::TextTag> = Vec::new();
+    buffer.tag_table().foreach(|tag| {
+        if let Some(nome) = tag.name()
+            && nome.starts_with("bpe-trecho-")
+            && !usados.iter().any(|u| u == nome.as_str())
+        {
+            velhas.push(tag.clone());
+        }
+    });
+    for tag in velhas {
+        buffer.tag_table().remove(&tag);
+    }
     for trecho in trechos {
         let de = buffer.iter_at_offset(trecho.inicio as i32);
         let ate = buffer.iter_at_offset(trecho.fim as i32);
@@ -565,6 +623,43 @@ pub(in super::super) fn aplicar_trechos_editor(
         }
         if trecho.italico {
             buffer.apply_tag(&tag_editor(buffer, "bpe-italico"), &de, &ate);
+        }
+        if trecho.cor.is_some() || trecho.tamanho.is_some() || trecho.elevacao.abs() > 0.01 {
+            let nome = nome_trecho(trecho);
+            let tag = match buffer.tag_table().lookup(&nome) {
+                Some(tag) => tag,
+                None => {
+                    let tag = gtk4::TextTag::new(Some(&nome));
+                    buffer.tag_table().add(&tag);
+                    tag
+                }
+            };
+            if let Some(cor) = trecho.cor {
+                tag.set_foreground_rgba(Some(&gtk4::gdk::RGBA::new(
+                    cor.r as f32,
+                    cor.g as f32,
+                    cor.b as f32,
+                    1.0,
+                )));
+            }
+            if let Some(tamanho) = trecho.tamanho
+                && tamanho_base > 0.0
+            {
+                let mut desc = gtk4::pango::FontDescription::new();
+                desc.set_absolute_size(
+                    (tamanho_px * tamanho / tamanho_base).max(1.0) * gtk4::pango::SCALE as f64,
+                );
+                tag.set_font_desc(Some(&desc));
+            }
+            if trecho.elevacao.abs() > 0.01 {
+                tag.set_rise((trecho.elevacao * zoom * gtk4::pango::SCALE as f64) as i32);
+            }
+            // Acima da tag de tamanho do bloco.
+            let total = buffer.tag_table().size();
+            if total > 0 {
+                tag.set_priority(total - 1);
+            }
+            buffer.apply_tag(&tag, &de, &ate);
         }
     }
 }
@@ -577,14 +672,55 @@ pub(in super::super) fn ler_trechos_editor(buffer: &gtk4::TextBuffer) -> Vec<Tre
         let iter = buffer.iter_at_offset(i as i32);
         let negrito = iter.has_tag(&tag_editor(buffer, "bpe-negrito"));
         let italico = iter.has_tag(&tag_editor(buffer, "bpe-italico"));
+        // Cor/tamanho/elevação codificados no nome da tag.
+        let (mut cor, mut tamanho, mut elevacao) = (None, None, 0.0);
+        for tag in iter.tags() {
+            let Some(nome) = tag.name() else { continue };
+            let Some(resto) = nome.strip_prefix("bpe-trecho-") else {
+                continue;
+            };
+            let partes: Vec<&str> = resto.rsplitn(3, '-').collect();
+            if partes.len() != 3 {
+                continue;
+            }
+            elevacao = partes[0].parse::<i64>().unwrap_or(0) as f64 / 1000.0;
+            if partes[1] != "x" {
+                tamanho = partes[1].parse::<i64>().ok().map(|v| v as f64 / 1000.0);
+            }
+            if partes[2] != "x" {
+                let canais: Vec<i64> = partes[2]
+                    .split('_')
+                    .filter_map(|v| v.parse().ok())
+                    .collect();
+                if canais.len() == 3 {
+                    cor = Some(bigpdfeditor::modelo::Cor {
+                        r: canais[0] as f64 / 1000.0,
+                        g: canais[1] as f64 / 1000.0,
+                        b: canais[2] as f64 / 1000.0,
+                    });
+                }
+            }
+        }
+        let tem_estilo =
+            negrito || italico || cor.is_some() || tamanho.is_some() || elevacao != 0.0;
         match atual {
-            Some(mut trecho) if trecho.negrito == negrito && trecho.italico == italico => {
+            Some(mut trecho)
+                if trecho.negrito == negrito
+                    && trecho.italico == italico
+                    && trecho.cor == cor
+                    && trecho.tamanho == tamanho
+                    && trecho.elevacao == elevacao =>
+            {
                 trecho.fim = i + 1;
                 atual = Some(trecho);
             }
             _ => {
                 if let Some(trecho) = atual.take()
-                    && (trecho.negrito || trecho.italico)
+                    && (trecho.negrito
+                        || trecho.italico
+                        || trecho.cor.is_some()
+                        || trecho.tamanho.is_some()
+                        || trecho.elevacao != 0.0)
                 {
                     trechos.push(trecho);
                 }
@@ -593,12 +729,20 @@ pub(in super::super) fn ler_trechos_editor(buffer: &gtk4::TextBuffer) -> Vec<Tre
                     fim: i + 1,
                     negrito,
                     italico,
+                    cor,
+                    tamanho,
+                    elevacao,
                 });
+                let _ = tem_estilo;
             }
         }
     }
     if let Some(trecho) = atual
-        && (trecho.negrito || trecho.italico)
+        && (trecho.negrito
+            || trecho.italico
+            || trecho.cor.is_some()
+            || trecho.tamanho.is_some()
+            || trecho.elevacao != 0.0)
     {
         trechos.push(trecho);
     }

@@ -7,22 +7,35 @@ pub(in super::super) fn renderizar_pagina(
     documento: &motor::Documento,
     pagina: usize,
     zoom: f64,
+    escala: f64,
 ) -> Option<cairo::ImageSurface> {
     // Bitmap BGRA do PDFium direto pra superfície Cairo, com o
-    // teto de pixels dentro do motor.
-    documento.superficie(pagina, zoom)
+    // teto de pixels dentro do motor. Renderiza na resolução
+    // do dispositivo (escala Wayland) e marca a superfície:
+    // tamanho lógico continua pt×zoom, sem borrão ampliado.
+    let escala = escala.clamp(1.0, 3.0);
+    let superficie = documento.superficie(pagina, zoom * escala)?;
+    superficie.set_device_scale(escala, escala);
+    Some(superficie)
 }
 
-pub(super) fn folha_em_branco(largura: f64, altura: f64, zoom: f64) -> Option<cairo::ImageSurface> {
-    if largura * zoom > 6000.0 || altura * zoom > 6000.0 {
+pub(super) fn folha_em_branco(
+    largura: f64,
+    altura: f64,
+    zoom: f64,
+    escala: f64,
+) -> Option<cairo::ImageSurface> {
+    let escala = escala.clamp(1.0, 3.0);
+    if largura * zoom * escala > 6000.0 || altura * zoom * escala > 6000.0 {
         return None;
     }
-    let w = (largura * zoom).ceil().max(1.0) as i32;
-    let h = (altura * zoom).ceil().max(1.0) as i32;
+    let w = (largura * zoom * escala).ceil().max(1.0) as i32;
+    let h = (altura * zoom * escala).ceil().max(1.0) as i32;
     let superficie = cairo::ImageSurface::create(cairo::Format::ARgb32, w, h).ok()?;
     let contexto = cairo::Context::new(&superficie).ok()?;
     contexto.set_source_rgb(1.0, 1.0, 1.0);
     contexto.paint().ok()?;
+    superficie.set_device_scale(escala, escala);
     superficie.flush();
     Some(superficie)
 }
@@ -36,6 +49,7 @@ pub(in super::super) fn girar_superficie(
     if graus == 0 {
         return superficie;
     }
+    let escala = superficie.device_scale();
     let (w, h) = (superficie.width(), superficie.height());
     let (nw, nh) = if graus == 180 { (w, h) } else { (h, w) };
     let Ok(nova) = cairo::ImageSurface::create(cairo::Format::ARgb32, nw, nh) else {
@@ -61,6 +75,7 @@ pub(in super::super) fn girar_superficie(
         let _ = contexto.set_source_surface(&superficie, 0.0, 0.0);
         let _ = contexto.paint();
     }
+    nova.set_device_scale(escala.0, escala.1);
     nova.flush();
     nova
 }
@@ -86,7 +101,7 @@ pub(in super::super) fn guardar_cache(
     while total > LIMITE_CACHE_BYTES && a.cache_ordem.len() > 1 {
         // Descarta a mais antiga que não é a página/zoom na tela;
         // zooms velhos da mesma página também saem.
-        let atual = (a.pagina, (a.zoom * 100.0) as i32);
+        let atual = (a.pagina, (a.zoom * a.escala_tela * 100.0) as i32);
         let Some(posicao) = a.cache_ordem.iter().position(|&c| c != atual) else {
             break;
         };
@@ -191,6 +206,7 @@ pub(super) fn cor_fundo_perto(
     zoom: f64,
 ) -> Option<(f64, f64, f64)> {
     superficie.flush();
+    let fator = superficie.device_scale().0.max(0.1);
     let (largura_px, altura_px, passo) =
         (superficie.width(), superficie.height(), superficie.stride());
     if largura_px <= 0 || altura_px <= 0 || passo <= 0 {
@@ -200,7 +216,7 @@ pub(super) fn cor_fundo_perto(
     let passo_x = ((largura_px / 256).max(1)) as usize;
     let mut melhor: Option<(f64, (f64, f64, f64))> = None;
     for y_pt in [topo - 4.0, pe + 4.0] {
-        let y = (y_pt * zoom).round() as i32;
+        let y = (y_pt * zoom * fator).round() as i32;
         if y < 0 || y >= altura_px {
             continue;
         }
@@ -281,6 +297,7 @@ pub(super) fn preparar_previa(
         return previa;
     }
     superficie.flush();
+    let fator = superficie.device_scale().0.max(0.1);
     let (largura_px, altura_px, passo) =
         (superficie.width(), superficie.height(), superficie.stride());
     if largura_px <= 0 || altura_px <= 0 || passo <= 0 {
@@ -296,7 +313,7 @@ pub(super) fn preparar_previa(
             return previa;
         };
         let linha_px = |y_pt: f64| -> Option<&[u8]> {
-            let y = (y_pt * zoom).round() as i32;
+            let y = (y_pt * zoom * fator).round() as i32;
             if y < 0 || y >= altura_px {
                 return None;
             }
@@ -376,6 +393,7 @@ pub(super) fn preparar_previa(
             1,
             passo_faixa,
         ) {
+            linha.set_device_scale(fator, fator);
             previa.faixas.push(FaixaFundo { y0, y1, linha });
         }
     }
@@ -465,12 +483,13 @@ pub(super) fn pintar_fundo(
         if pe <= topo {
             continue;
         }
+        let fator = faixa.linha.device_scale().0.max(0.1);
         contexto.save().ok();
         contexto.translate(MARGEM_FOLHA, topo);
-        contexto.scale(1.0, pe - topo);
+        contexto.scale(1.0, (pe - topo) * fator);
         let _ = contexto.set_source_surface(&faixa.linha, 0.0, 0.0);
         contexto.source().set_filter(cairo::Filter::Nearest);
-        contexto.rectangle(0.0, 0.0, largura * zoom, 1.0);
+        contexto.rectangle(0.0, 0.0, largura * zoom, 1.0 / fator);
         let _ = contexto.fill();
         contexto.restore().ok();
     }

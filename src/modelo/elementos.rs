@@ -480,13 +480,13 @@ pub struct LinhaTexto {
 /// Parte uma linha quebrada em segmentos de estilo, a partir
 /// do índice em caracteres do início da linha no texto todo.
 /// Devolve (texto, formato do segmento, deslocamento em
-/// caracteres dentro da linha).
+/// caracteres dentro da linha, elevação da base em pontos).
 pub fn segmentos_linha(
     linha: &str,
     inicio_linha: usize,
     trechos: &[TrechoEstilo],
     formato: &Formatacao,
-) -> Vec<(String, Formatacao, usize)> {
+) -> Vec<(String, Formatacao, usize, f64)> {
     let total = linha.chars().count();
     let mut cortes: Vec<usize> = vec![0, total];
     for trecho in trechos {
@@ -507,18 +507,27 @@ pub fn segmentos_linha(
         }
         let meio = inicio_linha + de;
         let mut formato_segmento = formato.clone();
+        let mut elevacao = 0.0;
         if let Some(trecho) = trechos.iter().find(|t| meio >= t.inicio && meio < t.fim) {
             formato_segmento.negrito = trecho.negrito;
             formato_segmento.italico = trecho.italico;
+            if let Some(cor) = trecho.cor {
+                formato_segmento.cor = cor;
+            }
+            if let Some(tamanho) = trecho.tamanho {
+                formato_segmento.tamanho = tamanho;
+            }
+            elevacao = trecho.elevacao;
         }
         segmentos.push((
             chars[de..ate].iter().collect::<String>(),
             formato_segmento,
             de,
+            elevacao,
         ));
     }
     if segmentos.is_empty() {
-        segmentos.push((linha.to_string(), formato.clone(), 0));
+        segmentos.push((linha.to_string(), formato.clone(), 0, 0.0));
     }
     segmentos
 }

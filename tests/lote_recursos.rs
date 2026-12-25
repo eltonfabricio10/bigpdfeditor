@@ -469,8 +469,15 @@ fn duplicar_pagina_na_copia_com_edits_proprios() {
 fn fonte_tela_prioridade_do_pdf() {
     // Embutida vence família exata do sistema; equivalente por último.
     assert_eq!(
-        fonte_tela::escolher(Some("Liberation Serif".into()), Some("DejaVu Serif".into())),
-        FonteTela::Embutida("DejaVu Serif".into())
+        fonte_tela::escolher(
+            Some("Liberation Serif".into()),
+            Some(("DejaVu Serif".into(), true, false))
+        ),
+        FonteTela::Embutida {
+            nome: "DejaVu Serif".into(),
+            negrito_face: true,
+            italico_face: false,
+        }
     );
     assert_eq!(
         fonte_tela::escolher(Some("Liberation Serif".into()), None),
@@ -478,7 +485,12 @@ fn fonte_tela_prioridade_do_pdf() {
     );
     assert_eq!(fonte_tela::escolher(None, None), FonteTela::Equivalente);
     // Fallback por caractere: lista exata + equivalente.
-    let css = FonteTela::Embutida("DejaVu Serif".into()).familias_css(Familia::ComSerifa);
+    let css = FonteTela::Embutida {
+        nome: "DejaVu Serif".into(),
+        negrito_face: true,
+        italico_face: false,
+    }
+    .familias_css(Familia::ComSerifa);
     assert!(
         css.contains("DejaVu Serif") && css.contains("Liberation Serif"),
         "{css}"
@@ -512,6 +524,70 @@ fn fonte_embutida_extraivel_e_restrita_nao() {
     let extraida = extraida.unwrap();
     assert!(!extraida.bytes.is_empty());
     assert!(extraida.cobertura.contains(&'ç'));
+    // Face já negrito: tela não pede de novo (sintético
+    // sobrepunha o I); face regular + pedido continua.
+    let face_bold = FonteTela::Embutida {
+        nome: "X".into(),
+        negrito_face: true,
+        italico_face: true,
+    };
+    assert!(!face_bold.negrito_tela(true));
+    assert!(!face_bold.italico_tela(true));
+    let face_regular = FonteTela::Embutida {
+        nome: "X".into(),
+        negrito_face: false,
+        italico_face: false,
+    };
+    assert!(face_regular.negrito_tela(true));
+    assert!(face_regular.italico_tela(true));
+    assert!(!face_regular.negrito_tela(false));
+}
+
+#[test]
+fn fonte_embutida_avanco_zerado_e_quebrada() {
+    // Subset com avanço apagado (W/H/J somiam editando):
+    // a fonte íntegra não acusa, a zerada acusa e a
+    // extração pra tela recusa esse tipo de programa.
+    let pasta = pasta("fonte-avanco");
+    let original = pasta.join("embutida.pdf");
+    pdf_teste::criar_com_fonte_embutida(&original).unwrap();
+    let extraida = fonte_tela::extrair_embutida(
+        &original,
+        None,
+        0,
+        "F1",
+        "Declaração com fonte embutida e acentuação: coração, açúcar,",
+    )
+    .unwrap();
+    let integra =
+        bigpdfeditor::fonte_sistema::ler_fonte(extraida.bytes.clone(), "x".into(), 0).unwrap();
+    assert!(!integra.avanco_quebrado(), "fonte íntegra acusada");
+    // Zera o avanço do glifo do 'o' no hmtx dos bytes.
+    let mut bytes = extraida.bytes.clone();
+    let u16be = |b: &[u8], p: usize| u16::from_be_bytes([b[p], b[p + 1]]) as usize;
+    let u32be =
+        |b: &[u8], p: usize| u32::from_be_bytes([b[p], b[p + 1], b[p + 2], b[p + 3]]) as usize;
+    let total_tabelas = u16be(&bytes, 4);
+    let mut hmtx = None;
+    let mut hhea = None;
+    for i in 0..total_tabelas {
+        let rec = 12 + i * 16;
+        let tag = &bytes[rec..rec + 4];
+        if tag == b"hmtx" {
+            hmtx = Some(u32be(&bytes, rec + 8));
+        }
+        if tag == b"hhea" {
+            hhea = Some(u32be(&bytes, rec + 8));
+        }
+    }
+    let (hmtx, hhea) = (hmtx.unwrap(), hhea.unwrap());
+    let metricas = u16be(&bytes, hhea + 34);
+    let gid = integra.glifo('o').unwrap() as usize;
+    assert!(gid < metricas, "glifo fora das métricas do teste");
+    bytes[hmtx + gid * 4] = 0;
+    bytes[hmtx + gid * 4 + 1] = 0;
+    let quebrada = bigpdfeditor::fonte_sistema::ler_fonte(bytes, "x".into(), 0).unwrap();
+    assert!(quebrada.avanco_quebrado(), "avanço zerado não acusado");
 }
 
 #[test]

@@ -75,7 +75,8 @@ pub(in super::super::super) fn recortar_imagem_original(
         Some(doc) => (doc.origem?, doc.rotacao),
         None => (pagina, 0),
     };
-    let mut superficie = girar_superficie(renderizar_pagina(documento, origem, zoom)?, rotacao);
+    let mut superficie =
+        girar_superficie(renderizar_pagina(documento, origem, zoom, 1.0)?, rotacao);
     let (x0, y0) = (
         (area_original.x * zoom) as i32,
         (area_original.y * zoom) as i32,

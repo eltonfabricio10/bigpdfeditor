@@ -173,7 +173,7 @@ pub(super) fn reconstruir_pagina(
             );
             let largura_total: f64 = segmentos
                 .iter()
-                .map(|(texto, formato, _)| info.fonte.largura(texto, formato))
+                .map(|(texto, formato, _, _)| info.fonte.largura(texto, formato))
                 .sum();
             let dx = match bloco.formato.alinhamento {
                 crate::modelo::Alinhamento::Centro => {
@@ -185,7 +185,7 @@ pub(super) fn reconstruir_pagina(
                 _ => 0.0,
             };
             let mut desloc_x = 0.0;
-            for (texto, formato, _) in &segmentos {
+            for (texto, formato, _, elevacao) in &segmentos {
                 let fonte_segmento = info
                     .fontes_trechos
                     .iter()
@@ -202,6 +202,7 @@ pub(super) fn reconstruir_pagina(
                     formato: &formato_desenho,
                     fonte: fonte_segmento,
                     ultima,
+                    elevacao: *elevacao,
                 };
                 if pagina_extra == 0 {
                     base.texto(&desenho);

@@ -169,6 +169,18 @@ fn largura_moldada_cache(texto: &str, formato: &Formatacao) -> Option<f64> {
 }
 
 pub fn largura_texto(texto: &str, formato: &Formatacao) -> f64 {
+    // Espaçamento/escala herdados do PDF entram na largura:
+    // sem isso a quebra de linha do título com tracking ou
+    // condensado media outra largura que a da folha.
+    let natural = largura_natural(texto, formato);
+    let caracteres = texto.chars().count() as f64;
+    let espacos = texto.matches(' ').count() as f64;
+    natural * formato.escala_horizontal.clamp(0.1, 4.0)
+        + formato.espacamento_letras * caracteres
+        + formato.espacamento_palavras * espacos
+}
+
+fn largura_natural(texto: &str, formato: &Formatacao) -> f64 {
     // Caminho real: fonte do estilo cobre tudo -> larguras dela.
     if let Some(fonte) = fonte_do_estilo(formato) {
         let mut soma = 0.0;

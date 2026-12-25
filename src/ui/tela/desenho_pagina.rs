@@ -29,6 +29,14 @@ pub(in super::super) fn desenhar(
     contexto: &cairo::Context,
     origem: (f64, f64),
 ) {
+    // Escala do dispositivo pra folha renderizar nítida.
+    {
+        let escala = contexto.target().device_scale().0.clamp(1.0, 3.0);
+        let mut a = app.borrow_mut();
+        if (a.escala_tela - escala).abs() > 0.01 {
+            a.escala_tela = escala;
+        }
+    }
     contexto.set_source_rgb(0.55, 0.56, 0.58);
     let _ = contexto.paint();
     contexto.translate(origem.0, origem.1);
@@ -63,7 +71,8 @@ pub(in super::super) fn desenhar_pagina(
     let mut a = app.borrow_mut();
     let (largura, altura) = a.tamanhos.get(pagina).copied().unwrap_or((595.0, 842.0));
     let zoom = a.zoom;
-    let chave = (pagina, (zoom * 100.0) as i32);
+    let escala = a.escala_tela;
+    let chave = (pagina, (zoom * escala * 100.0) as i32);
     // Ctrl+roda: com superfície de outro zoom no cache, a
     // prévia escalada segura o quadro e o render exato só
     // entra quando a roda para (zoom_previa desliga).
@@ -73,20 +82,22 @@ pub(in super::super) fn desenhar_pagina(
         let superficie = {
             let pagina_doc = a.estado.paginas.get(pagina).copied();
             match pagina_doc {
-                Some(doc) if doc.origem.is_none() => folha_em_branco(doc.largura, doc.altura, zoom),
+                Some(doc) if doc.origem.is_none() => {
+                    folha_em_branco(doc.largura, doc.altura, zoom, escala)
+                }
                 Some(doc) => {
                     let documento = a.documento.as_ref().unwrap();
-                    renderizar_pagina(documento, doc.origem.unwrap_or(pagina), zoom)
+                    renderizar_pagina(documento, doc.origem.unwrap_or(pagina), zoom, escala)
                         .map(|s| girar_superficie(s, doc.rotacao))
                 }
                 None => {
                     let documento = a.documento.as_ref().unwrap();
-                    renderizar_pagina(documento, pagina, zoom)
+                    renderizar_pagina(documento, pagina, zoom, escala)
                 }
             }
         };
         if let Some(superficie) = superficie {
-            guardar_cache(&mut a, pagina, zoom, superficie);
+            guardar_cache(&mut a, pagina, zoom * escala, superficie);
         }
     }
 

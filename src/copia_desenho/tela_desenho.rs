@@ -230,7 +230,8 @@ impl Tela {
                 }
             }
         };
-        let base = self.y_pdf(y_topo + formato.tamanho * 0.9);
+        // Elevação do trecho (sobrescrito) sobe a base.
+        let base = self.y_pdf(y_topo + formato.tamanho * 0.9 - desenho.elevacao);
         if let Codificador::Mundial(pronto) = &fonte.codificador {
             self.texto_mundial(pronto, linha, formato, x + dx.max(0.0), base, espacamento);
             if formato.sublinhado {
@@ -263,8 +264,19 @@ impl Tela {
                 real(formato.cor.b),
             ],
         );
-        if espacamento > 0.0 {
-            self.op("Tw", vec![real(espacamento)]);
+        // Espaçamento/escala herdados do original voltam como
+        // Tc/Tw/Tz: sem eles a cópia do título com tracking
+        // ou condensado saía com outra largura que a folha.
+        let escala = formato.escala_horizontal.clamp(0.1, 4.0);
+        if (escala - 1.0).abs() > 0.005 {
+            self.op("Tz", vec![real(escala * 100.0)]);
+        }
+        if formato.espacamento_letras.abs() > 0.01 {
+            self.op("Tc", vec![real(formato.espacamento_letras / escala)]);
+        }
+        let tw = espacamento + formato.espacamento_palavras / escala;
+        if tw.abs() > 0.01 {
+            self.op("Tw", vec![real(tw)]);
         }
         self.op("Td", vec![real(x + dx.max(0.0)), real(base)]);
         self.op(
@@ -327,6 +339,15 @@ impl Tela {
                 real(formato.cor.b),
             ],
         );
+        // Escala/espaçamento herdados também no caminho
+        // mundial (Tw fica no ajuste TJ do justificado).
+        let escala = formato.escala_horizontal.clamp(0.1, 4.0);
+        if (escala - 1.0).abs() > 0.005 {
+            self.op("Tz", vec![real(escala * 100.0)]);
+        }
+        if formato.espacamento_letras.abs() > 0.01 {
+            self.op("Tc", vec![real(formato.espacamento_letras / escala)]);
+        }
         self.op("Td", vec![real(x), real(base)]);
         let mut rise_atual = 0.0f64;
         for run in &runs {

@@ -102,6 +102,7 @@ pub(in super::super) fn desenhar_texto_bloco(
     desloc: f64,
     limite: f64,
     fonte_tela: Option<&str>,
+    estilo_face: (bool, bool),
 ) {
     // Medir/quebrar com a fonte do documento quando ela é a
     // de tela: medir na genérica quebrava a prévia diferente
@@ -137,7 +138,7 @@ pub(in super::super) fn desenhar_texto_bloco(
             segmentos_linha(&linha.texto, linha.inicio, &bloco.trechos, &formato_medida);
         let largura_total: f64 = segmentos
             .iter()
-            .map(|(texto, formato, _)| reflow::largura_texto(texto, formato))
+            .map(|(texto, formato, _, _)| reflow::largura_texto(texto, formato))
             .sum();
         let dx = match bloco.formato.alinhamento {
             Alinhamento::Centro => ((bloco.largura_atual() - recuo - largura_total) / 2.0).max(0.0),
@@ -145,21 +146,55 @@ pub(in super::super) fn desenhar_texto_bloco(
             _ => 0.0,
         };
         let mut desloc_x = 0.0;
-        for (texto, formato, _) in &segmentos {
+        for (texto, formato, _, elevacao) in &segmentos {
             let mut formato_desenho = formato.clone();
             formato_desenho.alinhamento = Alinhamento::Esquerda;
             desenhar_linha_texto_fonte(
                 contexto,
                 bloco.area.x + bloco.deslocamento.0 + recuo + dx + desloc_x,
-                y,
+                y - elevacao,
                 bloco.largura_atual() - recuo - dx - desloc_x,
                 texto,
                 &formato_desenho,
                 i + 1 == total,
                 fonte_tela,
+                estilo_face,
             );
             desloc_x += reflow::largura_texto(texto, formato);
         }
+    }
+}
+
+/// Mostra a linha com Tc/Tw herdados: caractere a caractere
+/// quando há espaçamento; caminho direto sem ele.
+fn mostrar_espacado(
+    contexto: &cairo::Context,
+    x: f64,
+    base: f64,
+    linha: &str,
+    formato: &Formatacao,
+) {
+    if formato.espacamento_letras.abs() < 0.01 && formato.espacamento_palavras.abs() < 0.01 {
+        contexto.move_to(x, base);
+        let _ = contexto.show_text(linha);
+        return;
+    }
+    let mut cx = x;
+    for c in linha.chars() {
+        let texto = c.to_string();
+        contexto.move_to(cx, base);
+        let _ = contexto.show_text(&texto);
+        let avanco = contexto
+            .text_extents(&texto)
+            .map(|e| e.x_advance())
+            .unwrap_or(formato.tamanho * 0.5);
+        cx += avanco
+            + formato.espacamento_letras
+            + if c == ' ' {
+                formato.espacamento_palavras
+            } else {
+                0.0
+            };
     }
 }
 
@@ -172,7 +207,17 @@ pub(in super::super) fn desenhar_linha_texto(
     formato: &Formatacao,
     ultima: bool,
 ) {
-    desenhar_linha_texto_fonte(contexto, x, y_topo, largura, linha, formato, ultima, None)
+    desenhar_linha_texto_fonte(
+        contexto,
+        x,
+        y_topo,
+        largura,
+        linha,
+        formato,
+        ultima,
+        None,
+        (false, false),
+    )
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -185,29 +230,39 @@ pub(in super::super) fn desenhar_linha_texto_fonte(
     formato: &Formatacao,
     ultima: bool,
     fonte_tela: Option<&str>,
+    estilo_face: (bool, bool),
 ) {
     if linha.is_empty() {
         return;
     }
     contexto.select_font_face(
         fonte_tela.unwrap_or_else(|| formato.nome_tela_fonte()),
-        if formato.italico {
+        // Face embutida já com o estilo: pedir de novo é
+        // sintético por cima (letra estreita sobreposta).
+        if formato.italico && !estilo_face.1 {
             cairo::FontSlant::Italic
         } else {
             cairo::FontSlant::Normal
         },
-        if formato.negrito {
+        if formato.negrito && !estilo_face.0 {
             cairo::FontWeight::Bold
         } else {
             cairo::FontWeight::Normal
         },
     );
-    contexto.set_font_size(formato.tamanho);
+    // Escala horizontal herdada (condensado/esticado) na
+    // matriz da fonte: prévia com a largura da folha.
+    let escala_h = formato.escala_horizontal.clamp(0.1, 4.0);
+    contexto.set_font_matrix(cairo::Matrix::new(
+        formato.tamanho * escala_h,
+        0.0,
+        0.0,
+        formato.tamanho,
+        0.0,
+        0.0,
+    ));
     contexto.set_source_rgb(formato.cor.r, formato.cor.g, formato.cor.b);
-    let largura_texto = contexto
-        .text_extents(linha)
-        .map(|e| e.width())
-        .unwrap_or_else(|_| reflow::largura_texto(linha, formato));
+    let largura_texto = reflow::largura_texto(linha, formato);
     let dx = match formato.alinhamento {
         Alinhamento::Esquerda | Alinhamento::Justificado => 0.0,
         Alinhamento::Centro => ((largura - largura_texto) / 2.0).max(0.0),
@@ -220,26 +275,19 @@ pub(in super::super) fn desenhar_linha_texto_fonte(
         if palavras.len() > 1 {
             let soma: f64 = palavras
                 .iter()
-                .map(|p| contexto.text_extents(p).map(|e| e.width()).unwrap_or(0.0))
+                .map(|p| reflow::largura_texto(p, formato))
                 .sum();
             let espaco = ((largura - soma) / (palavras.len() - 1) as f64).max(2.0);
             let mut cx = x;
             for palavra in palavras {
-                contexto.move_to(cx, base);
-                let _ = contexto.show_text(palavra);
-                cx += contexto
-                    .text_extents(palavra)
-                    .map(|e| e.width())
-                    .unwrap_or(0.0)
-                    + espaco;
+                mostrar_espacado(contexto, cx, base, palavra, formato);
+                cx += reflow::largura_texto(palavra, formato) + espaco;
             }
         } else {
-            contexto.move_to(x, base);
-            let _ = contexto.show_text(linha);
+            mostrar_espacado(contexto, x, base, linha, formato);
         }
     } else {
-        contexto.move_to(x + dx, base);
-        let _ = contexto.show_text(linha);
+        mostrar_espacado(contexto, x + dx, base, linha, formato);
     }
     if formato.sublinhado {
         contexto.set_line_width(0.7);

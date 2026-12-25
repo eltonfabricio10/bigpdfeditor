@@ -76,6 +76,7 @@ pub fn construir(
         espaco: false,
         zoom: 1.0,
         zoom_previa: false,
+        escala_tela: 1.0,
         selecao: Selecao::Nenhuma,
         editando_bloco: false,
         edicao_congelada: None,
@@ -718,6 +719,7 @@ pub(in super::super) fn instalar_css() {
          .tela-vazia { background-color: @window_bg_color; color: @window_fg_color; } \
          .menu-itens button { border-radius: 8px; padding: 6px 10px; } \
          .menu-itens button:hover { background-color: alpha(@accent_bg_color, 0.28); } \
+         .menu-itens.sem-hover button:hover { background-color: transparent; } \
          popover.menu button { border-radius: 8px; padding: 6px 10px; } \
          popover.menu button:hover { background-color: alpha(@accent_bg_color, 0.28); \
            color: @window_fg_color; } \

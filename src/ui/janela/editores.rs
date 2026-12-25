@@ -62,10 +62,46 @@ pub(in super::super) fn css_editor(
         (None, Some(fonte)) => fonte.familias_css(formato.familia),
         (None, None) => format!("\"{}\"", formato.familia.nome_tela()),
     };
+    // Face embutida já negrito/itálico: pedir de novo é
+    // sintético por cima e a letra estreita sobrepõe.
+    // Fonte escolhida pelo nome é do sistema: pede normal.
+    let pedir_negrito = formato.negrito
+        && (formato.nome_fonte.is_some()
+            || fonte_tela.is_none_or(|f| f.negrito_tela(formato.negrito)));
+    let pedir_italico = formato.italico
+        && (formato.nome_fonte.is_some()
+            || fonte_tela.is_none_or(|f| f.italico_tela(formato.italico)));
     let reserva = match formato.familia {
         Familia::SemSerifa => "Sans",
         Familia::ComSerifa => "Serif",
         Familia::Mono => "Monospace",
+    };
+    // Espaçamento/escala herdados em em (relativo ao tamanho
+    // absoluto do Pango, sem passar pela escala DPI do CSS):
+    // título com tracking/condensado abre com a largura da
+    // folha, não espremido/esticado ao clicar.
+    let espacamento_css = if formato.tamanho > 0.0 {
+        format!(
+            "letter-spacing: {:.4}em; word-spacing: {:.4}em; font-stretch: {};",
+            formato.espacamento_letras / formato.tamanho,
+            formato.espacamento_palavras / formato.tamanho,
+            // Palavra-chave: percentual o GTK ignora; com face
+            // condensada/expandida no sistema ela entra, sem
+            // ela a caixa do editor cresce (posicionar).
+            match formato.escala_horizontal {
+                e if e < 0.62 => "ultra-condensed",
+                e if e < 0.75 => "extra-condensed",
+                e if e < 0.87 => "condensed",
+                e if e < 0.96 => "semi-condensed",
+                e if e > 1.65 => "ultra-expanded",
+                e if e > 1.4 => "extra-expanded",
+                e if e > 1.22 => "expanded",
+                e if e > 1.08 => "semi-expanded",
+                _ => "normal",
+            }
+        )
+    } else {
+        String::new()
     };
     format!(
         // line-height normal: altura de linha fixa em px
@@ -77,7 +113,7 @@ pub(in super::super) fn css_editor(
         // em máquina com escala != 1. O tamanho vai absoluto
         // pelo Pango (tamanho_px), igual ao pt*zoom da folha.
         ".bloco-folha, .bloco-folha text, .campo-folha, .campo-folha text {{ \
-         font-family: {}, {}; line-height: normal; \
+         font-family: {}, {}; line-height: normal; {} \
          color: {}; font-weight: {}; font-style: {}; \
          text-decoration: {}; padding: 0; min-height: 0; background-color: {}; }} \
          .campo-folha text, .bloco-folha text {{ background: transparent; }} \
@@ -87,9 +123,10 @@ pub(in super::super) fn css_editor(
          background-color: rgba(60,110,220,0.35); color: {}; }}",
         familias,
         reserva,
+        espacamento_css,
         formato.cor.para_hex(),
-        if formato.negrito { "bold" } else { "normal" },
-        if formato.italico { "italic" } else { "normal" },
+        if pedir_negrito { "bold" } else { "normal" },
+        if pedir_italico { "italic" } else { "normal" },
         if formato.sublinhado {
             "underline"
         } else {
@@ -148,7 +185,7 @@ pub(in super::super) fn resolver_fonte_tela(app: &Compartilhado, widgets: &Tela)
     };
     let (nome, recurso, origem, texto, negrito, italico, caminho, mut senha) = pedido;
     // 1) Embutida no PDF, se aproveitável e a licença permitir.
-    let mut embutida_nome: Option<String> = None;
+    let mut embutida_nome: Option<(String, bool, bool)> = None;
     if let (Some(caminho), Some(recurso)) = (&caminho, &recurso) {
         let senha_texto = senha
             .as_ref()
@@ -244,7 +281,20 @@ pub(in super::super) fn resolver_fonte_tela(app: &Compartilhado, widgets: &Tela)
                         })
                         .unwrap_or(false);
                 if carregou {
-                    embutida_nome = familia;
+                    // Estilo da face: metadado da fonte OU nome
+                    // no documento (subset apaga o peso do
+                    // OS/2 mas o BaseFont continua Arial-Bold;
+                    // sem isso o CSS pede bold de novo e o
+                    // fontconfig engrossa por cima).
+                    let (_, nome_negrito, nome_italico) =
+                        bigpdfeditor::fonte::inferir_estilo(&nome);
+                    embutida_nome = familia.map(|familia| {
+                        (
+                            familia,
+                            embutida.negrito_face || nome_negrito,
+                            embutida.italico_face || nome_italico,
+                        )
+                    });
                     app.borrow_mut().fontes_temp.push(temporario);
                 } else {
                     let _ = std::fs::remove_file(&temporario);

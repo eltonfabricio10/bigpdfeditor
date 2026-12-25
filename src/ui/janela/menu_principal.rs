@@ -69,6 +69,8 @@ pub(crate) fn botoes_menu(caixa: &gtk4::Box) -> Vec<gtk4::Button> {
 
 /// Foco no primeiro item aceso do menu (teclado).
 pub(crate) fn focar_primeiro_menu(popover: &gtk4::Popover) {
+    // Teclado selecionando: destaque de hover liberado.
+    liberar_hover(popover);
     if let Some(caixa) = popover.child().and_downcast::<gtk4::Box>()
         && let Some(botao) = botoes_menu(&caixa).iter().find(|b| b.is_sensitive())
     {
@@ -169,6 +171,10 @@ fn abrir_submenu_foco(
     }
     if focar {
         focar_primeiro_menu(&sub);
+    } else if sub.is_visible() {
+        // Hover/clique no grupo só abre o submenu: nenhum
+        // item selecionado até o ponteiro mexer lá dentro.
+        abrir_sem_selecao(&sub, botao);
     }
 }
 
@@ -221,6 +227,7 @@ fn popover_itens(
     popover.set_direction(direcao);
     caixa.set_direction(direcao);
     ligar_setas_menu(&caixa);
+    vigiar_hover(&caixa);
     let mut mnemonicos = std::collections::HashSet::new();
     for item in itens {
         let linha = gtk4::Box::new(gtk4::Orientation::Horizontal, 10);
@@ -438,6 +445,7 @@ pub(crate) fn montar_menus(app: &Compartilhado, widgets: &Tela) {
     caixa.set_margin_end(6);
     caixa.set_direction(direcao);
     ligar_setas_menu(&caixa);
+    vigiar_hover(&caixa);
     let mut mnemonicos = std::collections::HashSet::new();
     for (rotulo, icone, itens) in &grupos {
         let linha = gtk4::Box::new(gtk4::Orientation::Horizontal, 10);
@@ -522,7 +530,13 @@ pub(crate) fn montar_menus(app: &Compartilhado, widgets: &Tela) {
     // clique, Esc ou clique fora. Abrir marca o instante
     // pro grupo que nascer embaixo do ponteiro parado não
     // abrir o submenu sozinho.
-    popover.connect_show(|_| registrar_popup_menu());
+    let caixa_show = caixa.clone();
+    popover.connect_show(move |_| {
+        registrar_popup_menu();
+        // Nasce sem grupo selecionado: destaque só quando
+        // o ponteiro se mexer dentro da lista.
+        caixa_show.add_css_class("sem-hover");
+    });
     widgets.menu.set_popover(Some(&popover));
     // Barra clássica: um botão nomeado por grupo, botão
     // comum sem setinha (MenuButton desenha seta feia).

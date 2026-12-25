@@ -104,6 +104,28 @@ impl Pagina {
         }
     }
 
+    /// Canto superior esquerdo da caixa de exibição
+    /// (CropBox) em coordenadas do PDF: limites de objeto vêm
+    /// no espaço inteiro da página, mas a folha mostra só o
+    /// recorte — sem descontar o canto, texto de página
+    /// recortada nascia fora da folha (y negativo) e não
+    /// pegava clique nem hover.
+    pub(super) fn caixa_exibicao(&self) -> (f64, f64) {
+        if let Some(ler) = self.simbolos.FPDF_GetPageBoundingBox {
+            let mut caixa = super::ffi::RetanguloPdf {
+                esquerda: 0.0,
+                topo: 0.0,
+                direita: 0.0,
+                baixo: 0.0,
+            };
+            // SAFETY: página válida; caixa é nossa.
+            if unsafe { ler(self.pagina, &mut caixa) } != 0 {
+                return (caixa.esquerda as f64, caixa.topo as f64);
+            }
+        }
+        (0.0, self.dimensoes_sem_giro().1)
+    }
+
     /// Área de objeto (sem giro) na folha como exibida.
     pub(super) fn area_exibida(&self, area: Retangulo) -> Retangulo {
         let (largura, altura) = self.dimensoes_sem_giro();
@@ -120,16 +142,17 @@ impl Drop for Pagina {
 }
 
 /// Converte limites do PDF (origem embaixo) pra área do modelo
-/// (origem em cima).
+/// (origem em cima), descontando o canto da caixa de exibição
+/// (CropBox deslocado).
 pub(super) fn area_do_pdf(
     esquerda: f32,
     baixo: f32,
     direita: f32,
     topo: f32,
-    altura_pagina: f64,
+    caixa: (f64, f64),
 ) -> Retangulo {
-    let x = esquerda.min(direita) as f64;
-    let topo_modelo = altura_pagina - topo.max(baixo) as f64;
+    let x = esquerda.min(direita) as f64 - caixa.0;
+    let topo_modelo = caixa.1 - topo.max(baixo) as f64;
     Retangulo::new(
         x,
         topo_modelo,
@@ -138,7 +161,7 @@ pub(super) fn area_do_pdf(
     )
 }
 
-pub(super) fn area_objeto(simbolos: &Simbolos, objeto: Ponteiro, altura_pagina: f64) -> Retangulo {
+pub(super) fn area_objeto(simbolos: &Simbolos, objeto: Ponteiro, caixa: (f64, f64)) -> Retangulo {
     let (mut esq, mut baixo, mut dir, mut topo) = (0f32, 0f32, 0f32, 0f32);
     // SAFETY: objeto válido; os quatro ponteiros são nossos.
     let ok = unsafe {
@@ -147,7 +170,7 @@ pub(super) fn area_objeto(simbolos: &Simbolos, objeto: Ponteiro, altura_pagina: 
     if ok == 0 {
         return Retangulo::new(0.0, 0.0, 0.0, 0.0);
     }
-    area_do_pdf(esq, baixo, dir, topo, altura_pagina)
+    area_do_pdf(esq, baixo, dir, topo, caixa)
 }
 
 pub(super) fn texto_objeto(

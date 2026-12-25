@@ -82,6 +82,13 @@ pub(super) fn herdar_no_doc(
             if grupo.tamanho_fonte > 0.0 {
                 bloco.formato.tamanho = grupo.tamanho_fonte;
             }
+            // Espaçamento/escala do original: editar título
+            // com tracking ou condensado sem saltar de largura.
+            bloco.formato.espacamento_letras = grupo.espacamento_letras;
+            bloco.formato.espacamento_palavras = grupo.espacamento_palavras;
+            if grupo.escala_horizontal > 0.05 {
+                bloco.formato.escala_horizontal = grupo.escala_horizontal;
+            }
             if let Some(cor) = grupo.cor {
                 bloco.formato.cor = cor;
             }
@@ -143,8 +150,23 @@ pub(super) fn herdar_no_doc(
             };
             let inicio_byte = cursor + pos;
             cursor = inicio_byte + mostrado.len();
+            // Trecho próprio também por cor, tamanho ou
+            // elevação (palavra vermelha/maior, sobrescrito):
+            // só negrito/itálico achatava o resto ao editar.
+            let cor_trecho = grupo.cor.filter(|c| *c != bloco.formato.cor);
+            let tamanho_trecho = (grupo.tamanho_fonte > 0.0
+                && (grupo.tamanho_fonte - bloco.formato.tamanho).abs() > 0.5)
+                .then_some(grupo.tamanho_fonte);
+            let elevacao_trecho = if grupo.elevacao.abs() > 0.5 {
+                grupo.elevacao
+            } else {
+                0.0
+            };
             if original.negrito == bloco.formato.negrito
                 && original.italico == bloco.formato.italico
+                && cor_trecho.is_none()
+                && tamanho_trecho.is_none()
+                && elevacao_trecho == 0.0
             {
                 continue;
             }
@@ -155,6 +177,9 @@ pub(super) fn herdar_no_doc(
                 && ultimo.fim == inicio
                 && ultimo.negrito == original.negrito
                 && ultimo.italico == original.italico
+                && ultimo.cor == cor_trecho
+                && ultimo.tamanho == tamanho_trecho
+                && (ultimo.elevacao - elevacao_trecho).abs() < 0.5
             {
                 ultimo.fim = fim;
             } else {
@@ -163,6 +188,9 @@ pub(super) fn herdar_no_doc(
                     fim,
                     negrito: original.negrito,
                     italico: original.italico,
+                    cor: cor_trecho,
+                    tamanho: tamanho_trecho,
+                    elevacao: elevacao_trecho,
                 });
             }
         }

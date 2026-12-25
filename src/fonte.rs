@@ -84,6 +84,22 @@ pub struct FontePronta {
 
 impl FontePronta {
     pub fn largura(&self, texto: &str, formato: &Formatacao) -> f64 {
+        // Escala/espaçamento herdados entram igual ao reflow;
+        // o caminho de reserva já os inclui e não dobra.
+        if matches!(
+            self.codificador,
+            Codificador::Glifos(_) | Codificador::Mundial(_)
+        ) || self.larguras.is_some()
+        {
+            let natural = self.largura_natural(texto, formato);
+            return natural * formato.escala_horizontal.clamp(0.1, 4.0)
+                + formato.espacamento_letras * texto.chars().count() as f64
+                + formato.espacamento_palavras * texto.matches(' ').count() as f64;
+        }
+        crate::reflow::largura_texto(texto, formato)
+    }
+
+    fn largura_natural(&self, texto: &str, formato: &Formatacao) -> f64 {
         match (&self.codificador, &self.larguras) {
             (Codificador::Glifos(fonte), _) => {
                 texto.chars().map(|c| fonte.largura(c)).sum::<f64>() * formato.tamanho

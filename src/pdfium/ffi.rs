@@ -62,6 +62,12 @@ macro_rules! simbolos {
             /// só se detecta pelo alfa zero da cor.
             pub FPDFTextObj_GetTextRenderMode:
                 Option<unsafe extern "C" fn(Ponteiro) -> c_int>,
+            /// Opcional: caixa de exibição da página
+            /// (interseção MediaBox∩CropBox). Sem ela, página
+            /// com CropBox deslocado nasce com área fora da
+            /// folha e clicar não acerta o texto visível.
+            pub FPDF_GetPageBoundingBox:
+                Option<unsafe extern "C" fn(Ponteiro, *mut RetanguloPdf) -> Bool>,
         }
 
         impl Simbolos {
@@ -86,6 +92,16 @@ macro_rules! simbolos {
                         FPDFTextObj_GetTextRenderMode: {
                             let nome_c =
                                 CString::new("FPDFTextObj_GetTextRenderMode").unwrap();
+                            let endereco = dlsym(biblioteca, nome_c.as_ptr());
+                            if endereco.is_null() {
+                                None
+                            } else {
+                                Some(std::mem::transmute_copy(&endereco))
+                            }
+                        },
+                        FPDF_GetPageBoundingBox: {
+                            let nome_c =
+                                CString::new("FPDF_GetPageBoundingBox").unwrap();
                             let endereco = dlsym(biblioteca, nome_c.as_ptr());
                             if endereco.is_null() {
                                 None

@@ -115,6 +115,7 @@ pub(super) fn desenhar_overlay(
                     formato: &formato,
                     fonte: &fonte,
                     ultima: true,
+                    elevacao: 0.0,
                 })
             },
             tela,
@@ -150,6 +151,7 @@ pub(super) fn desenhar_overlay(
                     formato: &formato,
                     fonte: &fonte,
                     ultima: true,
+                    elevacao: 0.0,
                 })
             },
             tela,

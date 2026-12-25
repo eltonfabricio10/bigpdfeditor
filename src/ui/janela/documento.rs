@@ -614,13 +614,14 @@ pub(in super::super) fn pre_renderizar_vizinhas(app: &Compartilhado, widgets: &T
         // final e só a visível renderiza (arquivo grande leve).
         return;
     }
-    let (caminho, pagina, zoom, total, senha) = {
+    let (caminho, pagina, zoom, escala, total, senha) = {
         let a = app.borrow();
         match (&a.caminho, &a.documento) {
             (Some(c), Some(d)) => (
                 c.clone(),
                 a.pagina,
                 a.zoom,
+                a.escala_tela,
                 d.paginas,
                 a.senha.as_ref().map(|s| s.copia()),
             ),
@@ -630,7 +631,11 @@ pub(in super::super) fn pre_renderizar_vizinhas(app: &Compartilhado, widgets: &T
     let vizinhas: Vec<usize> = [pagina.wrapping_sub(1), pagina + 1]
         .into_iter()
         .filter(|&p| p < total)
-        .filter(|&p| !app.borrow().cache.contains_key(&(p, (zoom * 100.0) as i32)))
+        .filter(|&p| {
+            !app.borrow()
+                .cache
+                .contains_key(&(p, (zoom * escala * 100.0) as i32))
+        })
         .collect();
     if vizinhas.is_empty() {
         return;
@@ -644,7 +649,7 @@ pub(in super::super) fn pre_renderizar_vizinhas(app: &Compartilhado, widgets: &T
             .and_then(|bytes| std::str::from_utf8(bytes).ok().map(|s| s.to_string()));
         if let Ok(documento) = motor::Documento::abrir_com_senha(&caminho, senha_texto.as_deref()) {
             for p in vizinhas {
-                if let Some(superficie) = renderizar_pagina(&documento, p, zoom) {
+                if let Some(superficie) = renderizar_pagina(&documento, p, zoom, escala) {
                     // Superfície Cairo é segura pra transferir entre threads
                     // quando ninguém mais a usa (documentação do Cairo).
                     pub(in super::super) struct Enviavel(cairo::ImageSurface);
@@ -670,7 +675,7 @@ pub(in super::super) fn pre_renderizar_vizinhas(app: &Compartilhado, widgets: &T
                     // Só entra se ainda é o mesmo documento; a chave
                     // usa o zoom da renderização, não o atual.
                     if a.caminho.as_ref() == Some(&caminho_carimbo) {
-                        guardar_cache(&mut a, p, zoom, superficie.0);
+                        guardar_cache(&mut a, p, zoom * escala, superficie.0);
                     }
                 }
                 Err(std::sync::mpsc::TryRecvError::Empty) => break,

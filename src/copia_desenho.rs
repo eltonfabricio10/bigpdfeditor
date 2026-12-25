@@ -24,6 +24,8 @@ pub(crate) struct LinhaDesenho<'a> {
     pub(crate) formato: &'a Formatacao,
     pub(crate) fonte: &'a FontePronta,
     pub(crate) ultima: bool,
+    /// Elevação da base (sobrescrito do trecho), em pontos.
+    pub(crate) elevacao: f64,
 }
 
 pub(crate) struct Tela {

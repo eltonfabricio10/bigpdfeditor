@@ -61,6 +61,73 @@ fn entrada_real() -> bool {
     }
 }
 
+/// Caixa de itens do popover, se for a nossa.
+fn caixa_itens(popover: &gtk4::Popover) -> Option<gtk4::Box> {
+    popover.child().and_downcast::<gtk4::Box>()
+}
+
+/// Vigia a caixa: o primeiro movimento real do ponteiro
+/// dentro dela devolve o destaque de hover. Ligar uma vez
+/// por caixa, na montagem.
+pub(super) fn vigiar_hover(caixa: &gtk4::Box) {
+    let caixa2 = caixa.clone();
+    let movimento = gtk4::EventControllerMotion::new();
+    movimento.connect_motion(move |_, _, _| {
+        caixa2.remove_css_class("sem-hover");
+    });
+    caixa.add_controller(movimento);
+}
+
+/// Menu que abriu pelo hover/clique no grupo nasce sem
+/// item selecionado: o popover abrindo embaixo/perto do
+/// ponteiro parado pode acender um item que o ponteiro
+/// nem tocou (foto do Elton: hover no Arquivo, Sair já
+/// azul). A classe segura o destaque até o ponteiro se
+/// mexer dentro do menu; o foco volta pro botão do grupo,
+/// pra nenhum item ficar focado também. Teclado não passa
+/// por aqui: quem foca item tira a classe antes.
+pub(super) fn abrir_sem_selecao(popover: &gtk4::Popover, botao: &gtk4::Button) {
+    let Some(caixa) = caixa_itens(popover) else {
+        return;
+    };
+    caixa.add_css_class("sem-hover");
+    for item in super::botoes_menu(&caixa) {
+        item.unset_state_flags(gtk4::StateFlags::PRELIGHT);
+    }
+    botao.grab_focus();
+    // O `enter` sintético do popover nascendo pode chegar
+    // depois do popup e reacender/focar item: confere no
+    // idle, mas só enquanto ninguém mexeu o ponteiro lá
+    // dentro nem focou pelo teclado (os dois tiram a
+    // classe, e aí este idle não rouba nada).
+    let popover2 = popover.clone();
+    let botao2 = botao.clone();
+    gtk4::glib::idle_add_local_once(move || {
+        if !popover2.is_visible() {
+            return;
+        }
+        let Some(caixa) = caixa_itens(&popover2) else {
+            return;
+        };
+        if !caixa.has_css_class("sem-hover") {
+            return;
+        }
+        for item in super::botoes_menu(&caixa) {
+            item.unset_state_flags(gtk4::StateFlags::PRELIGHT);
+        }
+        if super::botoes_menu(&caixa).iter().any(|b| b.has_focus()) {
+            botao2.grab_focus();
+        }
+    });
+}
+
+/// Teclado entrou no menu: destaque liberado de novo.
+pub(super) fn liberar_hover(popover: &gtk4::Popover) {
+    if let Some(caixa) = caixa_itens(popover) {
+        caixa.remove_css_class("sem-hover");
+    }
+}
+
 pub(super) fn cancelar_hover_pendente() {
     HOVER_PENDENTE.with(|pendente| {
         if let Some(id) = pendente.take() {
@@ -199,6 +266,15 @@ pub(super) fn abrir_topo(widgets: &Tela, popover: &gtk4::Popover) {
     if !popover.is_visible() && popover.parent().is_some_and(|p| p.native().is_some()) {
         registrar_popup_menu();
         popover.popup();
+    }
+    // Hover no vizinho (ou clique no grupo) só abre: item
+    // nenhum selecionado até o ponteiro mexer lá dentro.
+    // Quem abre pelo teclado foca o primeiro item logo
+    // depois, e isso libera o destaque de novo.
+    if popover.is_visible()
+        && let Some(botao) = popover.parent().and_downcast::<gtk4::Button>()
+    {
+        abrir_sem_selecao(popover, &botao);
     }
 }
 

@@ -136,6 +136,11 @@ pub(super) struct App {
     /// zoom anterior escalada (prévia) e o render exato só
     /// entra quando a roda para — sem pisca-pisca.
     pub(super) zoom_previa: bool,
+    /// Escala do dispositivo (Wayland 125%/200%): a folha
+    /// renderiza nessa resolução e o editor já é nítido —
+    /// sem isso a página borrava ampliada e parecia de outro
+    /// tamanho que o texto editando.
+    pub(super) escala_tela: f64,
     pub(super) selecao: Selecao,
     /// Bloco em edição de texto (2 cliques). 1 clique só
     /// seleciona pra mover/esticar, sem abrir o editor.

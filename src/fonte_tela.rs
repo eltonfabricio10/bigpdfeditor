@@ -489,6 +489,12 @@ pub struct EmbutidaTela {
     pub extensao: &'static str,
     /// Caracteres que o cmap da fonte cobre (subset: só os dela).
     pub cobertura: std::collections::HashSet<char>,
+    /// A face já é negrito/itálico nos glifos (metadado dela).
+    /// Pedir o estilo de novo por cima vira negrito sintético
+    /// do fontconfig e a letra estreita (I) vira borrão
+    /// sobreposto no editor (foto do Elton).
+    pub negrito_face: bool,
+    pub italico_face: bool,
 }
 
 /// Extrai o programa da fonte embutida do recurso `recurso` da
@@ -524,6 +530,15 @@ pub fn extrair_embutida_doc(
         .unwrap_or_default();
     let objeto = fontes.get(recurso.as_bytes()).ok()?;
     let dict = crate::conteudo::dicionario(doc, objeto);
+    // BaseFont cru (`ABCDEF+Arial-BoldMT`): o estilo da face
+    // mora aqui mesmo quando o subset apaga o peso do OS/2
+    // e o nome humanizado da lateral perde o Bold.
+    let base_font = dict
+        .get(b"BaseFont")
+        .and_then(|o| o.as_name())
+        .map(|n| String::from_utf8_lossy(n).into_owned())
+        .unwrap_or_default();
+
     // Type0: o descritor mora no descendente CIDFont.
     let alvo = if dict
         .get(b"Subtype")
@@ -539,6 +554,13 @@ pub fn extrair_embutida_doc(
     } else {
         dict
     };
+    let base_font = format!(
+        "{base_font} {}",
+        alvo.get(b"BaseFont")
+            .and_then(|o| o.as_name())
+            .map(|n| String::from_utf8_lossy(n).into_owned())
+            .unwrap_or_default()
+    );
     let descritor = alvo
         .get(b"FontDescriptor")
         .map(|d| crate::conteudo::dicionario(doc, d))
@@ -562,6 +584,12 @@ pub fn extrair_embutida_doc(
     if fonte.restrita() {
         return None;
     }
+    // Avanço apagado no subset: letra sobrepõe/some no
+    // editor. Não aproveita — cai pra família exata do
+    // sistema ou equivalente, com espaçamento são.
+    if fonte.avanco_quebrado() {
+        return None;
+    }
     let cobertura: std::collections::HashSet<char> = texto
         .chars()
         .filter(|c| !c.is_whitespace())
@@ -578,6 +606,8 @@ pub fn extrair_embutida_doc(
         bytes,
         extensao,
         cobertura,
+        negrito_face: fonte.negrito() || crate::fonte::inferir_estilo(&base_font).1,
+        italico_face: fonte.italico() || crate::fonte::inferir_estilo(&base_font).2,
     })
 }
 
@@ -588,7 +618,13 @@ pub enum FonteTela {
     SistemaExata(String),
     /// Fonte embutida carregada temporariamente (nome da família
     /// como o Pango a conhece depois de carregar o arquivo).
-    Embutida(String),
+    /// `negrito_face`/`italico_face`: a face já traz o estilo
+    /// nos glifos — pedir de novo vira sintético por cima.
+    Embutida {
+        nome: String,
+        negrito_face: bool,
+        italico_face: bool,
+    },
     /// Equivalente da classe (nome real mostrado na lateral).
     Equivalente,
 }
@@ -598,7 +634,7 @@ impl FonteTela {
     /// equivalente de reserva pro caractere sem glifo.
     pub fn familias_css(&self, familia: Familia) -> String {
         match self {
-            FonteTela::SistemaExata(nome) | FonteTela::Embutida(nome) => {
+            FonteTela::SistemaExata(nome) | FonteTela::Embutida { nome, .. } => {
                 format!("\"{}\", \"{}\"", nome.replace('"', ""), familia.nome_tela())
             }
             FonteTela::Equivalente => format!("\"{}\"", familia.nome_tela()),
@@ -606,18 +642,46 @@ impl FonteTela {
     }
     pub fn familia_principal(&self, familia: Familia) -> String {
         match self {
-            FonteTela::SistemaExata(nome) | FonteTela::Embutida(nome) => nome.clone(),
+            FonteTela::SistemaExata(nome) | FonteTela::Embutida { nome, .. } => nome.clone(),
             FonteTela::Equivalente => familia.nome_tela().to_string(),
         }
+    }
+    /// Estilo que a face embutida já traz nos glifos.
+    pub fn estilo_face(&self) -> (bool, bool) {
+        match self {
+            FonteTela::Embutida {
+                negrito_face,
+                italico_face,
+                ..
+            } => (*negrito_face, *italico_face),
+            _ => (false, false),
+        }
+    }
+    /// Pedir negrito na tela? Só se o formato pede e a face
+    /// embutida ainda não é negrito — senão o fontconfig
+    /// engrossa por cima (sintético) e a letra estreita
+    /// sobrepõe a vizinha. Face regular + pedido continua
+    /// pedindo: é o único jeito de negritar digitando.
+    pub fn negrito_tela(&self, pedido: bool) -> bool {
+        pedido && !self.estilo_face().0
+    }
+    /// Idem pro itálico (oblíquo sintético por cima do
+    /// itálico de verdade deita a letra duas vezes).
+    pub fn italico_tela(&self, pedido: bool) -> bool {
+        pedido && !self.estilo_face().1
     }
 }
 
 /// Escolha pura (testável sem sistema): prioridade é do PDF —
 /// embutida aproveitável vence, depois família exata do
 /// sistema, senão equivalente.
-pub fn escolher(sistema: Option<String>, embutida: Option<String>) -> FonteTela {
-    if let Some(nome) = embutida {
-        FonteTela::Embutida(nome)
+pub fn escolher(sistema: Option<String>, embutida: Option<(String, bool, bool)>) -> FonteTela {
+    if let Some((nome, negrito_face, italico_face)) = embutida {
+        FonteTela::Embutida {
+            nome,
+            negrito_face,
+            italico_face,
+        }
     } else if let Some(nome) = sistema {
         FonteTela::SistemaExata(nome)
     } else {

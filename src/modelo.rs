@@ -156,6 +156,17 @@ pub struct Formatacao {
     pub espacamento_linhas: f64,
     /// Recuo da primeira linha do parágrafo, em pontos.
     pub recuo_primeira_linha: f64,
+    /// Espaçamento entre letras herdado do PDF (`Tc`), em
+    /// pontos na página. Título com tracking abria espremido
+    /// ao editar e a cópia perdia o espaçamento.
+    pub espacamento_letras: f64,
+    /// Espaçamento entre palavras herdado do PDF (`Tw`), em
+    /// pontos na página.
+    pub espacamento_palavras: f64,
+    /// Escala horizontal herdada (`Tz`/matriz): 1,0 normal,
+    /// 0,65 condensado, 1,4 esticado. Sem ela, editar título
+    /// condensado/esticado saltava de largura.
+    pub escala_horizontal: f64,
 }
 
 impl Default for Formatacao {
@@ -173,6 +184,9 @@ impl Default for Formatacao {
             alinhamento: Alinhamento::Esquerda,
             espacamento_linhas: 1.0,
             recuo_primeira_linha: 0.0,
+            espacamento_letras: 0.0,
+            espacamento_palavras: 0.0,
+            escala_horizontal: 1.0,
         }
     }
 }
@@ -333,6 +347,15 @@ pub struct TrechoEstilo {
     pub fim: usize,
     pub negrito: bool,
     pub italico: bool,
+    /// Cor própria do trecho (palavra vermelha no meio da
+    /// frase); `None` = cor do bloco.
+    pub cor: Option<Cor>,
+    /// Tamanho próprio em pontos (palavra maior, sobrescrito
+    /// menor); `None` = tamanho do bloco.
+    pub tamanho: Option<f64>,
+    /// Elevação da base em pontos (`Ts`, sobrescrito);
+    /// positivo sobe. Zero = base da linha.
+    pub elevacao: f64,
 }
 
 /// Bloco de texto do documento (parágrafo) no modo Editar.

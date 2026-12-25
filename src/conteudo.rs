@@ -45,6 +45,13 @@ pub struct Grupo {
     /// Nome do recurso de fonte (texto) ou do XObject (imagem/form).
     pub recurso: Option<String>,
     pub tamanho_fonte: f64,
+    /// `Tc`/`Tw`/`Tz`/`Ts` do trecho, já em pontos na página
+    /// (escala da matriz aplicada): herdar pro editor/cópia
+    /// sem achatar espaçamento, condensação e sobrescrito.
+    pub espacamento_letras: f64,
+    pub espacamento_palavras: f64,
+    pub escala_horizontal: f64,
+    pub elevacao: f64,
     /// Cor de preenchimento do texto (rg/g/k/sc), pra herdar
     /// fiel ao clicar pra editar. `None` = padrão do PDF (preto).
     pub cor: Option<Cor>,
@@ -550,6 +557,19 @@ fn grupos_de_texto(
     let mut entrelinha = 0.0f64;
     let mut escala_horizontal = 100.0f64;
     let mut espacamento_char = 0.0f64;
+    let mut espacamento_palavra = 0.0f64;
+    let mut elevacao = 0.0f64;
+    // Estado posto antes do BT também vale nos valores, não
+    // só nas ops guardadas.
+    for op in estado.iter() {
+        match op.operator.as_str() {
+            "Tz" => escala_horizontal = operando(op, 0),
+            "Tc" => espacamento_char = operando(op, 0),
+            "Tw" => espacamento_palavra = operando(op, 0),
+            "Ts" => elevacao = operando(op, 0),
+            _ => {}
+        }
+    }
     let mut consumidos = 0usize;
 
     for op in operacoes {
@@ -604,9 +624,17 @@ fn grupos_de_texto(
                 estado.retain(|o| o.operator != "Tr");
                 estado.push(op.clone());
             }
-            _ if CORES.contains(&op.operator.as_str())
-                || ["Tw", "Ts"].contains(&op.operator.as_str()) =>
-            {
+            "Tw" => {
+                espacamento_palavra = operando(op, 0);
+                estado.retain(|o| o.operator != "Tw");
+                estado.push(op.clone());
+            }
+            "Ts" => {
+                elevacao = operando(op, 0);
+                estado.retain(|o| o.operator != "Ts");
+                estado.push(op.clone());
+            }
+            _ if CORES.contains(&op.operator.as_str()) => {
                 estado.retain(|o| o.operator != op.operator);
                 estado.push(op.clone());
             }
@@ -617,14 +645,26 @@ fn grupos_de_texto(
                     matriz_texto = matriz_linha;
                 }
                 let (largura, caracteres) = largura_mostrada(op, tamanho);
-                let largura =
-                    largura * escala_horizontal / 100.0 + espacamento_char * caracteres as f64;
+                // Deslocamento horizontal do PDF: (glifos + Tc
+                // por caractere + Tw por espaço) × Tz/100, em
+                // espaço de texto; a matriz (Tm/CTM) escala
+                // pra página. Sem Tw/Tm na conta, a caixa do
+                // grupo nascia curta e herança/clique erravam.
+                let espacos = espacos_mostrados(op);
+                let largura_texto = (largura
+                    + espacamento_char * caracteres as f64
+                    + espacamento_palavra * espacos as f64)
+                    * escala_horizontal
+                    / 100.0;
                 // Posição na página: CTM ∘ matriz de texto.
                 let total = compor(ctm, &matriz_texto);
                 let (x, y_pdf) = aplicar(&total, 0.0, 0.0);
-                let escala_y = (total[1].powi(2) + total[3].powi(2)).sqrt().max(0.01);
+                let escala_x = (total[0].powi(2) + total[1].powi(2)).sqrt().max(0.01);
+                let escala_y = (total[2].powi(2) + total[3].powi(2)).sqrt().max(0.01);
+                let largura = largura_texto * escala_x;
                 let tamanho_pagina = tamanho * escala_y;
-                let y_topo = altura - y_pdf - tamanho_pagina * 0.85;
+                // Sobrescrito (Ts) sobe a base: topo acompanha.
+                let y_topo = altura - y_pdf - elevacao * escala_y - tamanho_pagina * 0.85;
                 let area = Retangulo::new(x, y_topo, largura.max(1.0), tamanho_pagina * 1.15);
 
                 let passo_grupo = if prefixo.is_empty() {
@@ -654,6 +694,13 @@ fn grupos_de_texto(
                     tipo: Tipo::Texto,
                     recurso: fonte.clone(),
                     tamanho_fonte: tamanho_pagina,
+                    // Efetivo na página: Tc/Tw também passam
+                    // pelo Tz no deslocamento do PDF.
+                    espacamento_letras: espacamento_char * escala_x * escala_horizontal / 100.0,
+                    espacamento_palavras: espacamento_palavra * escala_x * escala_horizontal
+                        / 100.0,
+                    escala_horizontal: (escala_horizontal / 100.0) * (escala_x / escala_y),
+                    elevacao: elevacao * escala_y,
                     cor: cor_do_estado(&estado),
                     segmentos: Vec::new(),
                     passo_usuario: passo_grupo,
@@ -662,8 +709,11 @@ fn grupos_de_texto(
                     inline: None,
                     invisivel: matches!(modo_renderizacao, 3 | 7),
                 });
-                // Avança a matriz de texto pela largura mostrada.
-                let avanco = [1.0, 0.0, 0.0, 1.0, largura, 0.0];
+                // Avança a matriz de texto pela largura em
+                // espaço de texto (a da página já tem a escala
+                // da matriz; somar ela aqui deslocava o trecho
+                // seguinte sob Tm/CTM escalado).
+                let avanco = [1.0, 0.0, 0.0, 1.0, largura_texto, 0.0];
                 matriz_texto = compor(&matriz_texto, &avanco);
             }
             _ => {}
@@ -675,6 +725,21 @@ fn grupos_de_texto(
         fonte.map(|nome| (nome, tamanho)),
         estado,
     )
+}
+
+/// Espaços (byte 32) do trecho mostrado, pro `Tw`.
+fn espacos_mostrados(op: &Operation) -> usize {
+    let contar = |o: &Object| match o {
+        Object::String(bytes, _) => bytes.iter().filter(|b| **b == b' ').count(),
+        _ => 0,
+    };
+    match op.operator.as_str() {
+        "TJ" => match op.operands.first() {
+            Some(Object::Array(itens)) => itens.iter().map(contar).sum(),
+            _ => 0,
+        },
+        _ => op.operands.last().map(contar).unwrap_or(0),
+    }
 }
 
 /// Largura aproximada do trecho mostrado (só pra bbox).

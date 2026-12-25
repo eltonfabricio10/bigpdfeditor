@@ -28,6 +28,9 @@ pub(in super::super::super) fn posicionar_editores(app: &Compartilhado, widgets:
             abaixo_px: i32,
             justificacao: gtk4::Justification,
             trechos: Vec<TrechoEstilo>,
+            estilo_face: (bool, bool),
+            zoom: f64,
+            tamanho_base: f64,
         },
         Nenhum,
     }
@@ -78,10 +81,34 @@ pub(in super::super::super) fn posicionar_editores(app: &Compartilhado, widgets:
                     // margem interna igual: a base fica onde
                     // estava, a letra aparece inteira.
                     let linhas = bloco.texto.matches('\n').count() + 1;
+                    // Editor não condensa nem espaça palavra
+                    // como o PDF (Pango sem stretch sintético):
+                    // caixa cresce pra largura natural do texto
+                    // pra não esconder metade do título
+                    // condensado atrás da quebra. Prévia e cópia
+                    // continuam fiéis ao original.
+                    let mut formato_editor = bloco.formato.clone();
+                    formato_editor.escala_horizontal = 1.0;
+                    formato_editor.espacamento_palavras = 0.0;
+                    let largura_natural = bloco
+                        .texto
+                        .lines()
+                        .map(|l| reflow::largura_texto(l, &formato_editor))
+                        .fold(0.0f64, f64::max);
+                    let largura_pagina = a.tamanhos.get(bloco.pagina).map(|t| t.0).unwrap_or(595.0);
+                    let largura_editor = reflow::largura_bloco(bloco)
+                        .max((largura_natural + bloco.formato.tamanho).min(
+                            (largura_pagina - bloco.area.x).max(reflow::largura_bloco(bloco)),
+                        ));
+                    let linhas_editor =
+                        reflow::quebrar_paragrafo(&bloco.texto, largura_editor, &formato_editor)
+                            .len()
+                            .max(linhas);
                     // +6px de respiro: célula pequena do
                     // Gabarito ainda cortava topo/base com a
                     // caixa só na altura da linha.
-                    let altura_minima = linhas as f64 * bloco.formato.altura_linha() + 6.0 / a.zoom;
+                    let altura_minima =
+                        linhas_editor as f64 * bloco.formato.altura_linha() + 6.0 / a.zoom;
                     let extra = (altura_minima - altura_editor).max(0.0);
                     let margem_topo_px = (extra * 0.75 * a.zoom).round() as i32;
                     // Linha única (célula de tabela): a caixa do
@@ -101,7 +128,7 @@ pub(in super::super::super) fn posicionar_editores(app: &Compartilhado, widgets:
                         bloco.area.y - 2.0 / a.zoom - margem_topo_px as f64 / a.zoom
                             + bloco.deslocamento.1
                             + deslocamento_em(&a, bloco.pagina, bloco.area.y),
-                        reflow::largura_bloco(bloco) + 2.0 / a.zoom + folga,
+                        largura_editor + 2.0 / a.zoom + folga,
                         altura_editor + extra,
                     );
                     Foto::Bloco {
@@ -172,6 +199,18 @@ pub(in super::super::super) fn posicionar_editores(app: &Compartilhado, widgets:
                             })
                         .max(1.0),
                         trechos: bloco.trechos.clone(),
+                        zoom: a.zoom,
+                        tamanho_base: bloco.formato.tamanho,
+                        estilo_face: if bloco.formato.nome_fonte.is_some() {
+                            (false, false)
+                        } else {
+                            bloco
+                                .fonte_original
+                                .as_ref()
+                                .and_then(|nome| a.fontes_tela.get(nome))
+                                .map(|f| f.estilo_face())
+                                .unwrap_or((false, false))
+                        },
                     }
                 }
                 None => Foto::Nenhum,
@@ -248,6 +287,9 @@ pub(in super::super::super) fn posicionar_editores(app: &Compartilhado, widgets:
             abaixo_px,
             justificacao,
             trechos,
+            estilo_face,
+            zoom,
+            tamanho_base,
         } => {
             posicionar_na_camada(widgets, &widgets.texto, pos);
             widgets.texto.set_right_margin(0);
@@ -266,7 +308,14 @@ pub(in super::super::super) fn posicionar_editores(app: &Compartilhado, widgets:
             }
             // Sempre: reabrir o mesmo texto não pode herdar
             // tags do bloco anterior nem perder os trechos.
-            aplicar_trechos_editor(&buffer, &trechos);
+            aplicar_trechos_editor(
+                &buffer,
+                &trechos,
+                estilo_face,
+                tamanho_px,
+                zoom,
+                tamanho_base,
+            );
             aplicar_tamanho_absoluto(&buffer, tamanho_px);
             widgets.provedor_editor.load_from_data(&css);
             widgets.entrada.set_visible(false);

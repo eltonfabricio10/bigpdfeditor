@@ -209,7 +209,7 @@ impl Documento {
         let _trava = ffi::travar();
         let simbolos = ffi::simbolos()?;
         let aberta = Pagina::abrir(simbolos, self.documento, pagina)?;
-        let altura_pagina = aberta.dimensoes_sem_giro().1;
+        let caixa = aberta.caixa_exibicao();
         // SAFETY: página válida.
         let pagina_texto = unsafe { (simbolos.FPDFText_LoadPage)(aberta.pagina) };
         if pagina_texto.is_null() {
@@ -288,7 +288,7 @@ impl Documento {
                     },
                     tamanho: tamanho as f64,
                     cor,
-                    area: aberta.area_exibida(area_objeto(simbolos, objeto, altura_pagina)),
+                    area: aberta.area_exibida(area_objeto(simbolos, objeto, caixa)),
                     invisivel: matches!(modo, 3 | 7) || cor.a == 0,
                 });
             }
@@ -302,7 +302,7 @@ impl Documento {
         let _trava = ffi::travar();
         let simbolos = ffi::simbolos()?;
         let aberta = Pagina::abrir(simbolos, self.documento, pagina)?;
-        let altura_pagina = aberta.dimensoes_sem_giro().1;
+        let caixa = aberta.caixa_exibicao();
         let mut imagens = Vec::new();
         // SAFETY: página válida durante o laço.
         unsafe {
@@ -315,7 +315,7 @@ impl Documento {
                 imagens.push(AreaImagem {
                     pagina,
                     indice_objeto: indice as usize,
-                    area: aberta.area_exibida(area_objeto(simbolos, objeto, altura_pagina)),
+                    area: aberta.area_exibida(area_objeto(simbolos, objeto, caixa)),
                 });
             }
         }
@@ -336,7 +336,7 @@ impl Documento {
         let _trava = ffi::travar();
         let simbolos = ffi::simbolos()?;
         let aberta = Pagina::abrir(simbolos, self.documento, pagina)?;
-        let altura_pagina = aberta.dimensoes_sem_giro().1;
+        let caixa = aberta.caixa_exibicao();
         // SAFETY: página válida durante o laço; bitmap do objeto
         // é nosso e destruído uma vez depois de copiado.
         unsafe {
@@ -346,7 +346,7 @@ impl Documento {
                 if objeto.is_null() || (simbolos.FPDFPageObj_GetType)(objeto) != 3 {
                     continue; // 3 = imagem
                 }
-                let area_objeto = aberta.area_exibida(area_objeto(simbolos, objeto, altura_pagina));
+                let area_objeto = aberta.area_exibida(area_objeto(simbolos, objeto, caixa));
                 let casa = (area_objeto.x - area.x).abs() < 2.0
                     && (area_objeto.y - area.y).abs() < 2.0
                     && (area_objeto.largura - area.largura).abs() < 2.0
@@ -413,7 +413,7 @@ impl Documento {
         let _trava = ffi::travar();
         let simbolos = ffi::simbolos()?;
         let aberta = Pagina::abrir(simbolos, self.documento, pagina)?;
-        let altura_pagina = aberta.dimensoes_sem_giro().1;
+        let caixa = aberta.caixa_exibicao();
 
         // Ambiente de formulário com callbacks vazios: só lemos os
         // campos, não executamos ação nem JavaScript do documento.
@@ -471,7 +471,7 @@ impl Documento {
                             retangulo.baixo,
                             retangulo.direita,
                             retangulo.topo,
-                            altura_pagina,
+                            caixa,
                         ))
                     } else {
                         Retangulo::new(0.0, 0.0, 0.0, 0.0)
