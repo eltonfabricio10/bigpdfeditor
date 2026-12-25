@@ -77,8 +77,14 @@ pub(super) fn ligar_editores_botoes(app: &Compartilhado, widgets: &Tela, botoes:
             if widgets2.sincronizando.get() {
                 return;
             }
-            if let Some(id) = pendente.borrow_mut().take() {
-                id.remove();
+            // Throttle, não debounce que reinicia: segurando
+            // a tecla (muitos 9), reiniciar a cada tecla
+            // adiava pra sempre e a caixa do editor nunca
+            // expandia/quebrava — texto espremido na caixa
+            // estreita até soltar. Com um disparo pendente,
+            // ele lê o texto mais novo quando cair.
+            if pendente.borrow().is_some() {
+                return;
             }
             let app = app.clone();
             let widgets2 = widgets2.clone();

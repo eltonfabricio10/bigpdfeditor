@@ -348,6 +348,29 @@ pub(super) fn sobre_alca(area: Retangulo, alcance: f64, x: f64, y: f64) -> bool 
     expandida.contem(x, y) && (dir_x || dir_y)
 }
 
+/// Alça de largura do bloco selecionado sob o ponto:
+/// perto da lateral E fora do terço central. Alcance largo
+/// (12px) em bloco estreito (uma letra só) comia o bloco
+/// inteiro: dois cliques no centro caíam na alça e a
+/// edição nunca abria. Centro é do texto (editar/mover);
+/// borda é da alça. Devolve -1 esquerda, 1 direita, 0 nada.
+pub(super) fn alca_largura_bloco(area: Retangulo, x: f64, y: f64, alcance: f64) -> i8 {
+    let meio_y = area.y + area.altura / 2.0;
+    if (y - meio_y).abs() >= alcance + 6.0 {
+        return 0;
+    }
+    let esquerda = area.x - 2.0;
+    let direita = area.direita() + 2.0;
+    let terco = (direita - esquerda) / 3.0;
+    if (x - esquerda).abs() < alcance && x < esquerda + terco {
+        -1
+    } else if (x - direita).abs() < alcance && x > direita - terco {
+        1
+    } else {
+        0
+    }
+}
+
 /// Clique na alça da imagem selecionada: a alça fica metade
 /// fora da área, então sem isto o clique caía no branco e
 /// cancelava a seleção (e o arrasto nem começava).
@@ -603,7 +626,7 @@ pub(in super::super) fn selecionar_alvo(
 
 #[cfg(test)]
 mod tests {
-    use super::{AlvosPonto, imagem_eh_fundo};
+    use super::{AlvosPonto, alca_largura_bloco, imagem_eh_fundo};
     use bigpdfeditor::modelo::Retangulo;
 
     #[test]
@@ -623,6 +646,19 @@ mod tests {
             Retangulo::new(100.0, 100.0, 300.0, 400.0),
             (595.0, 842.0)
         ));
+    }
+
+    #[test]
+    fn centro_de_bloco_estreito_nao_e_alca() {
+        // Bloco de uma letra (18px) com alcance de 12px:
+        // centro é do texto (dois cliques editam), borda é
+        // da alça.
+        let area = Retangulo::new(100.0, 100.0, 18.0, 16.0);
+        assert_eq!(alca_largura_bloco(area, 109.0, 108.0, 12.0), 0);
+        assert_eq!(alca_largura_bloco(area, 99.0, 108.0, 12.0), -1);
+        assert_eq!(alca_largura_bloco(area, 119.0, 108.0, 12.0), 1);
+        // Longe na vertical não é alça.
+        assert_eq!(alca_largura_bloco(area, 99.0, 140.0, 12.0), 0);
     }
 
     #[test]

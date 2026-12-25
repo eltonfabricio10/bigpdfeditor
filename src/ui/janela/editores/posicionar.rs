@@ -112,29 +112,67 @@ pub(in super::super::super) fn posicionar_editores(app: &Compartilhado, widgets:
                     // foto do Elton). Crescer pra natural só
                     // em linha única de verdade (título
                     // condensado escondia metade do texto).
-                    let multilinha = linhas > 1
-                        || bloco.area.altura > bloco.formato.altura_linha_simples() * 1.6;
-                    let largura_editor =
-                        if multilinha {
-                            bloco.largura_atual()
+                    // Multilinha pela conta única de linhas
+                    // originais (passo real): limiar fixo
+                    // contava 2 linhas de entrelinha apertada
+                    // como linha única e o editor alargava
+                    // pra natural desenrolada — 2 linhas
+                    // viravam 1 ao editar (Montagem).
+                    let multilinha = linhas > 1 || reflow::linhas_originais_bloco(bloco) > 1.0;
+                    let largura_editor = if multilinha {
+                        // Mesma largura de quebra da prévia:
+                        // caixa só na área detectada quebrava
+                        // em 3 o bloco caligráfico de 2 linhas
+                        // dos Poemas (fonte de tela mais larga
+                        // que a tinta), e a prévia em 2.
+                        // Centrado ganha respiro extra: o Pango
+                        // desenha a caligrafia mais larga que a
+                        // medida do reflow e o "casa!" caía pra
+                        // 3ª linha cortada. Justificado/esquerda
+                        // não alarga: a largura é a margem e
+                        // alargar desenrolava o parágrafo.
+                        let base = reflow::largura_bloco(bloco).max(bloco.largura_atual());
+                        if bloco.formato.alinhamento == Alinhamento::Centro {
+                            let margem = 24.0;
+                            let centro =
+                                bloco.area.x + bloco.deslocamento.0 + bloco.largura_atual() / 2.0;
+                            let disponivel =
+                                2.0 * (centro - margem).min(largura_pagina - margem - centro);
+                            (base * 1.18).min(disponivel.max(base))
                         } else {
-                            // Só passa da área se o texto natural
-                            // (condensado no PDF) não couber nela;
-                            // a moldura continua a da área, o
-                            // widget transparente é que respira.
-                            reflow::largura_bloco(bloco).max((largura_natural + 2.0).min(
-                                (largura_pagina - bloco.area.x).max(reflow::largura_bloco(bloco)),
-                            ))
+                            base
+                        }
+                    } else {
+                        // Só passa da área se o texto natural
+                        // (condensado no PDF) não couber nela;
+                        // a moldura continua a da área, o
+                        // widget transparente é que respira.
+                        // Mesmo disponível da largura_bloco
+                        // (margem de 24 da folha): editor
+                        // mais largo que a prévia quebrava
+                        // a linha num ponto e a prévia em
+                        // outro (Aula 29 + muitos 9).
+                        let disponivel = {
+                            let margem = 24.0;
+                            let x = bloco.area.x + bloco.deslocamento.0;
+                            let atual = bloco.largura_atual();
+                            match bloco.formato.alinhamento {
+                                Alinhamento::Centro => {
+                                    let centro = x + atual / 2.0;
+                                    2.0 * (centro - margem).min(largura_pagina - margem - centro)
+                                }
+                                Alinhamento::Direita => x + atual - margem,
+                                _ => largura_pagina - margem - x,
+                            }
+                            .max(reflow::largura_bloco(bloco))
                         };
+                        reflow::largura_bloco(bloco).max((largura_natural + 2.0).min(disponivel))
+                    };
                     // Linhas do bloco original também contam:
                     // caixa cortava a última linha quando a
                     // medida estimava menos linhas que a folha.
-                    let linhas_originais = (((bloco.area.altura - bloco.formato.tamanho * 0.9)
-                        / bloco.formato.altura_linha().max(1.0))
-                    .round()
-                    .max(0.0) as usize
-                        + 1)
-                    .max(linhas);
+                    let linhas_originais =
+                        (reflow::linhas_originais_bloco(bloco) as usize).max(linhas);
                     // Small caps medido no tamanho base
                     // estimava 2 linhas no título de 1: caixa
                     // crescia, margem do topo empurrava o
@@ -153,7 +191,17 @@ pub(in super::super::super) fn posicionar_editores(app: &Compartilhado, widgets:
                     let altura_minima =
                         linhas_editor as f64 * bloco.formato.altura_linha() + 6.0 / a.zoom;
                     let extra = (altura_minima - altura_editor).max(0.0);
-                    let margem_topo_px = (extra * 0.75 * a.zoom).round() as i32;
+                    // Respiro pra cima só no título de 1
+                    // linha: bloco que cresceu pra várias
+                    // linhas digitando subia a caixa e a
+                    // primeira linha cortava/espremia no
+                    // topo (Aula 29 + muitos 9). Cresceu,
+                    // a caixa desce a partir do topo original.
+                    let margem_topo_px = if linhas_editor <= 1 {
+                        (extra * 0.75 * a.zoom).round() as i32
+                    } else {
+                        0
+                    };
                     // Sem folga extra: largura_bloco já traz a
                     // folga do conteúdo; somar outra alargava
                     // o editor além da área do hover (Aula 29).
@@ -162,9 +210,11 @@ pub(in super::super::super) fn posicionar_editores(app: &Compartilhado, widgets:
                     // alinhamento, igual à prévia — manter o x
                     // original fazia o texto vazar pra direita
                     // editando e pular ao sair (Aula 29).
-                    let x_editor = if multilinha {
-                        bloco.area.x + bloco.deslocamento.0
-                    } else {
+                    // Caixa mais larga que a área ancora pelo
+                    // alinhamento também no multilinha: centro
+                    // expande pros dois lados, senão o texto
+                    // centrado pula pra direita ao editar.
+                    let x_editor = {
                         match bloco.formato.alinhamento {
                             Alinhamento::Centro => {
                                 bloco.area.x + bloco.deslocamento.0 + bloco.largura_atual() / 2.0

@@ -38,7 +38,15 @@ pub fn linhas_originais_bloco(bloco: &Bloco) -> f64 {
         .floor()
         .max(0.0)
         + 1.0;
-    estimadas.max(1.0)
+    // Piso pela altura da tinta: linha única não passa de
+    // ~1,3× o tamanho; 1,55× ou mais é multilinha mesmo se
+    // a entrelinha herdada veio larga demais pra conta.
+    let piso = if bloco.area.altura >= bloco.formato_original.tamanho * 1.55 {
+        2.0
+    } else {
+        1.0
+    };
+    estimadas.max(piso)
 }
 
 /// Quanto o bloco editado empurra o conteúdo abaixo dele:
@@ -154,10 +162,18 @@ pub fn geometria_bloco_com(bloco: &Bloco, medir: &dyn Fn(&str, &Formatacao) -> f
     let x = bloco.area.x + bloco.deslocamento.0;
     let atual = bloco.largura_atual();
     let linha_unica = !bloco.texto.contains('\n')
-        && bloco.area.altura <= bloco.formato.tamanho * 1.8
+        && linhas_originais_bloco(bloco) <= 1.0
         && bloco.largura_extra == 0.0
         && !bloco.eh_inserido();
     if !linha_unica {
+        // Parágrafo centrado com largura de quebra maior
+        // que a área (caligrafia dos Poemas): ancora no
+        // centro, igual ao editor — manter o x deslocava
+        // o texto pra direita na prévia/cópia.
+        if bloco.formato.alinhamento == Alinhamento::Centro {
+            let largura = largura_bloco_com(bloco, medir).max(atual);
+            return (x + atual / 2.0 - largura / 2.0, largura);
+        }
         return (x, atual);
     }
     let largura = largura_bloco_com(bloco, medir).max(atual);
@@ -205,7 +221,7 @@ pub fn area_bloco(bloco: &Bloco) -> Retangulo {
     // indevido, e conta do texto original — digitar a mais
     // não estica a caixa (Aula 29: o x encosta na borda).
     let largura = if !bloco.texto_original.contains('\n')
-        && bloco.area.altura <= bloco.formato.tamanho * 1.8
+        && linhas_originais_bloco(bloco) <= 1.0
         && bloco.largura_extra == 0.0
         && !bloco.eh_inserido()
     {

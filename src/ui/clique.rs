@@ -4,7 +4,7 @@
 
 use super::janela::{
     App, Compartilhado, Mesa, Selecao, Tela, atualizar, cursor_no_clique, flush_editor,
-    focar_selecao, focar_selecao_rolando, status,
+    focar_selecao, focar_selecao_rolando, origem_visual, status,
 };
 
 use super::tela::{deslocamento_em, deslocamentos_blocos};
@@ -52,7 +52,7 @@ pub(super) fn editando_no_ponto(app: &Compartilhado, widgets: &Tela, x: f64, y: 
     if !editor.is_visible() {
         return false;
     }
-    let Some((ex, ey)) = editor.translate_coordinates(&widgets.area, 0.0, 0.0) else {
+    let Some((ex, ey)) = origem_editor_area(app, widgets, editor) else {
         return false;
     };
     let alocacao = editor.allocation();
@@ -76,22 +76,33 @@ pub(super) fn posicao_do_clique(texto: &str, indice: i32, trailing: i32) -> i32 
 /// no editor aberto. A camada dos editores não recebe
 /// ponteiro (senão cobre a folha), então quem traduz
 /// clique/arrasto em cursor/seleção é a folha.
+/// Origem do editor em coordenadas da área da folha.
+/// `translate_coordinates` conta o centro da folha duas
+/// vezes (a posição na camada já nasce com ele): a seleção
+/// caía ~centro px à esquerda do clique e selecionar texto
+/// editando era difícil/errado. Desconta a origem visual.
+fn origem_editor_area(
+    app: &Compartilhado,
+    widgets: &Tela,
+    editor: &gtk4::Widget,
+) -> Option<(f64, f64)> {
+    let (ex, ey) = editor.translate_coordinates(&widgets.area, 0.0, 0.0)?;
+    let (ox, oy) = origem_visual(app, widgets);
+    Some((ex - ox, ey - oy))
+}
+
 fn posicao_no_editor(app: &Compartilhado, widgets: &Tela, x: f64, y: f64) -> Option<i32> {
     let a = app.borrow();
     if a.editando_bloco && matches!(a.selecao, Selecao::Bloco(_)) {
         drop(a);
-        let (ex, ey) = widgets
-            .texto
-            .translate_coordinates(&widgets.area, 0.0, 0.0)?;
+        let (ex, ey) = origem_editor_area(app, widgets, widgets.texto.upcast_ref())?;
         let iter = widgets
             .texto
             .iter_at_location((x - ex).max(0.0) as i32, (y - ey).max(0.0) as i32)?;
         Some(iter.offset())
     } else if a.editando_campo && matches!(a.selecao, Selecao::Campo(_)) {
         drop(a);
-        let (ex, _) = widgets
-            .entrada
-            .translate_coordinates(&widgets.area, 0.0, 0.0)?;
+        let (ex, _) = origem_editor_area(app, widgets, widgets.entrada.upcast_ref())?;
         let texto = widgets.entrada.text().to_string();
         let layout = widgets.entrada.create_pango_layout(Some(&texto));
         if let Some(attrs) = widgets.entrada.attributes() {

@@ -99,8 +99,20 @@ pub(super) fn herdar_no_doc(
             }
             // Espaçamento/escala do original: editar título
             // com tracking ou condensado sem saltar de largura.
-            bloco.formato.espacamento_letras = grupo.espacamento_letras;
-            bloco.formato.espacamento_palavras = grupo.espacamento_palavras;
+            // Tw/Tc em bloco justificado são o esticão da
+            // justificação (a cópia grava assim), não
+            // espaçamento escolhido: herdar e ainda
+            // justificar no editor contava duas vezes e a
+            // linha requebrava ao reabrir a cópia (Socorro -
+            // virava Socorro / - SPX). Quem distribui é a
+            // justificação (posicao_linha).
+            if bloco.formato.alinhamento == crate::modelo::Alinhamento::Justificado {
+                bloco.formato.espacamento_letras = 0.0;
+                bloco.formato.espacamento_palavras = 0.0;
+            } else {
+                bloco.formato.espacamento_letras = grupo.espacamento_letras;
+                bloco.formato.espacamento_palavras = grupo.espacamento_palavras;
+            }
             if grupo.escala_horizontal > 0.05 {
                 bloco.formato.escala_horizontal = grupo.escala_horizontal;
             }

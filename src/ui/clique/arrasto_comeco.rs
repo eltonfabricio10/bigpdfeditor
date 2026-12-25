@@ -519,17 +519,9 @@ pub(in super::super) fn comecar_arrasto(
         let desloc = deslocamentos.get(&i).copied().unwrap_or(0.0);
         // Mesma área da moldura nos três estados.
         let area = reflow::area_bloco(bloco).deslocado(0.0, desloc);
-        let altura = area.altura;
         let alcance = 12.0 / a.zoom.max(0.1);
-        let dir = if (x - (area.x - 2.0)).abs() < alcance {
-            -1
-        } else if (x - (area.direita() + 2.0)).abs() < alcance {
-            1
-        } else {
-            0
-        };
-        let meio_y = area.y + altura / 2.0;
-        if dir != 0 && (y - meio_y).abs() < alcance + 6.0 {
+        let dir = super::alca_largura_bloco(area, x, y, alcance);
+        if dir != 0 {
             let mut arrasto = arrasto_base(
                 super::super::janela::TipoArrasto::Bloco(i),
                 area,

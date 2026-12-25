@@ -183,7 +183,12 @@ fn alinhamento_do_bloco(
     item_marcador: bool,
 ) -> crate::modelo::Alinhamento {
     use crate::modelo::Alinhamento;
-    if item_marcador || margens.is_empty() {
+    // Item de marcador de uma linha só é esquerda (o recuo
+    // dele é a posição); com várias linhas encostando nas
+    // duas margens ele é justificado como qualquer
+    // parágrafo — forçar esquerda fazia o item justificado
+    // do currículo abrir/aplicar como esquerda.
+    if margens.is_empty() || (item_marcador && margens.len() == 1) {
         return Alinhamento::Esquerda;
     }
     let largura_conteudo = (conteudo_dir - conteudo_esq).max(1.0);
@@ -233,8 +238,22 @@ fn alinhamento_do_bloco(
             let menor_esq = margens.iter().map(|l| l.0).fold(f64::MAX, f64::min);
             conteudo_dir - corpo[0].1 <= 3.0 && menor_esq - conteudo_esq <= 6.0
         } else {
-            espalha(&mut corpo.iter().map(|l| l.1)) <= 3.0
-                && espalha(&mut corpo.iter().skip(1).map(|l| l.0)) <= 3.0
+            // Maioria encostando basta: uma linha editada
+            // (cópia reaberta, X acrescentado) fica mais
+            // curta que as outras e derrubava o justificado
+            // do parágrafo inteiro pra esquerda. Parágrafo
+            // à esquerda não tem 2/3 das linhas terminando
+            // no mesmo ponto por acaso.
+            let direita_moda = corpo.iter().map(|l| l.1).fold(f64::MIN, f64::max);
+            let encostam_dir = corpo.iter().filter(|l| direita_moda - l.1 <= 3.0).count();
+            let esquerda_moda = corpo.iter().skip(1).map(|l| l.0).fold(f64::MAX, f64::min);
+            let encostam_esq = corpo
+                .iter()
+                .skip(1)
+                .filter(|l| l.0 - esquerda_moda <= 3.0)
+                .count();
+            encostam_dir * 3 >= corpo.len() * 2
+                && encostam_esq * 3 >= corpo.len().saturating_sub(1) * 2
         };
     if justificado {
         return Alinhamento::Justificado;
@@ -510,7 +529,10 @@ pub fn blocos_com_padroes_largura(
         if meta.3 > 1 && bloco.formato.tamanho > 0.0 {
             let passo = (bloco.area.altura - bloco.formato.tamanho * 0.9) / (meta.3 - 1) as f64;
             let espacamento = passo / (bloco.formato.tamanho * 1.25);
-            if espacamento.is_finite() && (espacamento - 1.0).abs() > 0.08 {
+            // 3%: com 8% a caligrafia dos Poemas (passo real
+            // 0,92) ficava com entrelinha 1 e o bloco de 2
+            // linhas era tratado como linha única ao editar.
+            if espacamento.is_finite() && (espacamento - 1.0).abs() > 0.03 {
                 bloco.formato.espacamento_linhas = espacamento.clamp(0.35, 1.8);
             }
         }

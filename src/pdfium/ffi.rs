@@ -76,6 +76,17 @@ macro_rules! simbolos {
                 Option<unsafe extern "C" fn(Ponteiro) -> c_int>,
             pub FPDFFormObj_GetObject:
                 Option<unsafe extern "C" fn(Ponteiro, c_int) -> Ponteiro>,
+            /// Opcional: flags declaradas da fonte
+            /// (FPDFFont_GetFlags). Sem ela, itálico e classe
+            /// serif/mono caem no chute pelo nome; com ela,
+            /// vem do próprio PDF. (GetItalicAngle desta lib
+            /// derruba o processo — provado 2026-12-25, fora.)
+            pub FPDFFont_GetFlags: Option<unsafe extern "C" fn(Ponteiro) -> c_int>,
+            /// Opcional: modo de desenho do caminho (preenche?
+            /// traça?). Sem ela, caminho só-traço contaria como
+            /// cobertura opaca e apagaria texto visível.
+            pub FPDFPath_GetDrawMode:
+                Option<unsafe extern "C" fn(Ponteiro, *mut c_int, *mut Bool) -> Bool>,
         }
 
         impl Simbolos {
@@ -130,6 +141,26 @@ macro_rules! simbolos {
                         FPDFFormObj_GetObject: {
                             let nome_c =
                                 CString::new("FPDFFormObj_GetObject").unwrap();
+                            let endereco = dlsym(biblioteca, nome_c.as_ptr());
+                            if endereco.is_null() {
+                                None
+                            } else {
+                                Some(std::mem::transmute_copy(&endereco))
+                            }
+                        },
+                        FPDFFont_GetFlags: {
+                            let nome_c =
+                                CString::new("FPDFFont_GetFlags").unwrap();
+                            let endereco = dlsym(biblioteca, nome_c.as_ptr());
+                            if endereco.is_null() {
+                                None
+                            } else {
+                                Some(std::mem::transmute_copy(&endereco))
+                            }
+                        },
+                        FPDFPath_GetDrawMode: {
+                            let nome_c =
+                                CString::new("FPDFPath_GetDrawMode").unwrap();
                             let endereco = dlsym(biblioteca, nome_c.as_ptr());
                             if endereco.is_null() {
                                 None

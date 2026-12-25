@@ -351,8 +351,13 @@ pub fn largura_bloco_com(bloco: &Bloco, medir: &dyn Fn(&str, &Formatacao) -> f64
     // folga tem que vencer esses 2%, senão frase longa
     // joga a última palavra pra baixo ao clicar/mover.
     let folga = |conteudo: f64| conteudo / 0.98 + 2.0;
+    // Linha única pela conta única de linhas originais
+    // (passo real herdado): limiar fixo de altura contava
+    // parágrafo de 2 linhas com entrelinha apertada como
+    // linha única e o editor desenrolava ele numa só
+    // (Montagem, currículo).
     if !bloco.texto.contains('\n')
-        && bloco.area.altura <= bloco.formato.tamanho * 1.8
+        && linhas_originais_bloco(bloco) <= 1.0
         && bloco.largura_extra == 0.0
         && !linha_unica_inalterada(bloco)
     {
@@ -439,12 +444,8 @@ pub fn largura_bloco_com(bloco: &Bloco, medir: &dyn Fn(&str, &Formatacao) -> f64
         // 2 linhas num parágrafo de 3 com entrelinha
         // apertada e alargava a caixa pra caber em 2 —
         // 3 linhas viravam 2 largas na prévia/editor.
-        let estimadas = ((bloco.area.altura - bloco.formato.tamanho * 0.9)
-            / bloco.formato.altura_linha().max(1.0))
-        .round()
-        .max(0.0) as usize
-            + 1;
-        let linhas_originais = estimadas.max(bloco.texto.matches('\n').count() + 1);
+        let linhas_originais =
+            (linhas_originais_bloco(bloco) as usize).max(bloco.texto.matches('\n').count() + 1);
         if quebrar_paragrafo_medido(&bloco.texto, atual, &bloco.formato, &|t| {
             medir(t, &bloco.formato)
         })
@@ -454,10 +455,28 @@ pub fn largura_bloco_com(bloco: &Bloco, medir: &dyn Fn(&str, &Formatacao) -> f64
             return atual;
         }
         // Teto curto: alargar 1,6× fazia a caixa estourar a
-        // folha (caligrafia medida na genérica). Largura
-        // original manda; fonte de tela um fio mais larga
-        // ganha só esse fio.
-        let (mut baixa, mut alta) = (atual, atual * 1.15 + 6.0);
+        // folha (caligrafia medida na genérica). Mas 1,15×
+        // não bastava pra caligrafia dos Poemas: bloco de
+        // 2 linhas ("Esperamos que...") quebrava em 3 no
+        // editor/prévia. Com a largura da folha conhecida,
+        // alarga até 1,4× sem passar da folha (ancorado
+        // pelo alinhamento); sem folha conhecida, 1,15×.
+        let teto = if bloco.largura_pagina > 0.0 {
+            let margem = 24.0;
+            let x = bloco.area.x + bloco.deslocamento.0;
+            let disponivel = match bloco.formato.alinhamento {
+                crate::modelo::Alinhamento::Centro => {
+                    let centro = x + atual / 2.0;
+                    2.0 * (centro - margem).min(bloco.largura_pagina - margem - centro)
+                }
+                crate::modelo::Alinhamento::Direita => x + atual - margem,
+                _ => bloco.largura_pagina - margem - x,
+            };
+            (atual * 1.4 + 6.0).min(disponivel.max(atual))
+        } else {
+            atual * 1.15 + 6.0
+        };
+        let (mut baixa, mut alta) = (atual, teto);
         for _ in 0..40 {
             let meio = (baixa + alta) / 2.0;
             if quebrar_paragrafo_medido(&bloco.texto, meio, &bloco.formato, &|t| {
@@ -478,7 +497,24 @@ pub fn largura_bloco_com(bloco: &Bloco, medir: &dyn Fn(&str, &Formatacao) -> f64
     // parágrafo centrado dos Poemas (linha original de
     // 798pt medida em 787 > 98% de 798) em 6 linhas na
     // prévia, contra 5 no editor/original.
-    atual / 0.98 + 2.0
+    let base = atual / 0.98 + 2.0;
+    // Centrado editado ganha o mesmo respiro do editor:
+    // sem ele, digitar um X no bloco caligráfico de
+    // 2 linhas jogava "casa!X" pra 3ª linha na prévia e
+    // na cópia, embora o editor mostrasse 2. A geometria
+    // ancora no centro, vizinho não mexe.
+    if bloco.formato.alinhamento == crate::modelo::Alinhamento::Centro
+        && bloco.largura_pagina > 0.0
+        && linhas_originais_bloco(bloco) > 1.0
+    {
+        let margem = 24.0;
+        let x = bloco.area.x + bloco.deslocamento.0;
+        let centro = x + atual / 2.0;
+        let disponivel = 2.0 * (centro - margem).min(bloco.largura_pagina - margem - centro);
+        (base * 1.18).min(disponivel.max(base))
+    } else {
+        base
+    }
 }
 
 /// Largura mínima da seleção de mover/esticar: nunca menor
@@ -490,7 +526,7 @@ pub fn largura_bloco_com(bloco: &Bloco, medir: &dyn Fn(&str, &Formatacao) -> f64
 /// Editou, é parágrafo: quebra na área e empurra o resto.
 fn linha_unica_inalterada(bloco: &Bloco) -> bool {
     !bloco.texto.contains('\n')
-        && bloco.area.altura <= bloco.formato.tamanho * 1.8
+        && linhas_originais_bloco(bloco) <= 1.0
         && bloco.texto == bloco.texto_original
         && bloco.formato == bloco.formato_original
         && bloco.largura_extra == 0.0
@@ -584,7 +620,16 @@ fn quebrar_interno(
         .clamp(0.0, (largura * 0.8).max(0.0));
     let limite_de = |primeira: bool| {
         let util = if primeira { largura - recuo } else { largura };
-        (util * 0.98).max(formato.tamanho)
+        // Justificado enche a largura inteira por desenho:
+        // margem de segurança aqui requebrava a linha cheia
+        // original ao reabrir a cópia (Socorro - virava
+        // Socorro / - SPX). Natural cabendo, o esticão só
+        // distribui o resto.
+        if formato.alinhamento == crate::modelo::Alinhamento::Justificado {
+            util.max(formato.tamanho)
+        } else {
+            (util * 0.98).max(formato.tamanho)
+        }
     };
     let largura_espaco = medir(" ");
     let mut linhas = Vec::new();

@@ -51,6 +51,10 @@ pub struct FonteTrecho {
     pub embutida: bool,
     /// Peso tipográfico (400 normal, 700 negrito); -1 se desconhecido.
     pub peso: i32,
+    /// Flags declaradas da fonte (bit 1 largura fixa, 2
+    /// serifada, 7 itálica, 19 negrito forçado); 0 se a
+    /// biblioteca não expõe.
+    pub flags: i32,
 }
 
 /// Um objeto de texto da página: célula, linha ou título, do jeito
@@ -158,7 +162,21 @@ impl Trecho {
     /// genérica (`familia`) é só reserva pra quando o nome real
     /// não resolve na tela — não substitui a fonte de verdade.
     pub fn formato(&self) -> Formatacao {
-        let (familia, negrito_nome, italico) = inferir_estilo(&self.fonte.nome);
+        let (familia_nome, negrito_nome, italico_nome) = inferir_estilo(&self.fonte.nome);
+        // Direto do PDF quando declarado: flag itálica é
+        // itálico mesmo com nome que não diz
+        // (fonte `MinhaFonte` itálica abria reta). Classe só
+        // corrige o padrão sem-serifa do chute pelo nome:
+        // serifada/mono declarada manda na reserva.
+        let flags = self.fonte.flags;
+        let italico = italico_nome || flags & (1 << 6) != 0;
+        let familia = if familia_nome == crate::modelo::Familia::SemSerifa && flags & 1 != 0 {
+            crate::modelo::Familia::Mono
+        } else if familia_nome == crate::modelo::Familia::SemSerifa && flags & (1 << 1) != 0 {
+            crate::modelo::Familia::ComSerifa
+        } else {
+            familia_nome
+        };
         Formatacao {
             familia,
             nome_fonte: if self.fonte.familia.is_empty() {
@@ -176,7 +194,7 @@ impl Trecho {
                 g: self.cor.g as f64 / 255.0,
                 b: self.cor.b as f64 / 255.0,
             },
-            negrito: self.fonte.peso >= 600 || negrito_nome,
+            negrito: self.fonte.peso >= 600 || negrito_nome || flags & (1 << 18) != 0,
             italico,
             ..Formatacao::default()
         }

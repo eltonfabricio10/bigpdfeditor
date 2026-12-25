@@ -351,3 +351,48 @@ fn subsets_mesma_familia_nao_se_sobrescrevem() {
     assert_eq!(nome_a, nome_a2, "mesmo conteúdo, arquivo diferente");
     assert!(nome_a.starts_with("bigpdfeditor-fonte-999-MamaeQueNosFaz-"));
 }
+
+#[test]
+fn caligrafia_duas_linhas_alarga_ate_caber_na_folha() {
+    // "Esperamos que..." dos Poemas: 2 linhas no original,
+    // fonte de tela mais larga quebrava em 3 com o teto de
+    // 1,15×. Com a folha conhecida, alarga dentro dela.
+    let formato = Formatacao {
+        tamanho: 42.1,
+        alinhamento: Alinhamento::Centro,
+        ..Formatacao::default()
+    };
+    let texto = "Esperamos que \"Poemas com Caligrafia\" traga alegria e inspiração para sua casa!";
+    let mut paragrafo = bloco(texto, 641.0, 86.0, formato.clone());
+    paragrafo.area.x = 204.0;
+    paragrafo.largura_pagina = 1056.0;
+    // Medida falsa determinística: 18pt por caractere.
+    let medir = |t: &str, _f: &Formatacao| t.chars().count() as f64 * 18.0;
+    let largura = reflow::largura_bloco_com(&paragrafo, &medir);
+    assert!(largura > 641.0 * 1.15, "teto antigo segurou: {largura}");
+    assert!(largura <= 1056.0 - 48.0, "passou da folha: {largura}");
+    let linhas =
+        reflow::quebrar_paragrafo_medido(texto, largura, &formato, &|t| medir(t, &formato));
+    assert_eq!(
+        linhas.len(),
+        2,
+        "2 linhas viraram {}: {linhas:?}",
+        linhas.len()
+    );
+    // Editado (um X no fim) continua em 2 na prévia/cópia.
+    let mut editado = paragrafo.clone();
+    editado.texto = format!("{texto}X");
+    let largura_editado = reflow::largura_bloco_com(&editado, &medir);
+    let linhas =
+        reflow::quebrar_paragrafo_medido(&editado.texto, largura_editado, &formato, &|t| {
+            medir(t, &formato)
+        });
+    assert_eq!(
+        linhas.len(),
+        2,
+        "editado virou {}: {linhas:?}",
+        linhas.len()
+    );
+    let (geo_x, geo_largura) = reflow::geometria_bloco_com(&editado, &medir);
+    assert!((geo_x + geo_largura / 2.0 - (204.0 + 641.0 / 2.0)).abs() < 0.01);
+}

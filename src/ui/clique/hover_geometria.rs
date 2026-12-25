@@ -291,10 +291,7 @@ pub(in super::super) fn atualizar_hover(
         let desloc = deslocamentos_blocos(&a).get(&i).copied().unwrap_or(0.0);
         // Mesma área da moldura nos três estados.
         let area = reflow::area_bloco(bloco).deslocado(0.0, desloc);
-        let altura = area.altura;
-        let na_lateral =
-            (x - (area.x - 2.0)).abs() < alcance || (x - (area.direita() + 2.0)).abs() < alcance;
-        if na_lateral && (y - (area.y + altura / 2.0)).abs() < alcance + 6.0 {
+        if super::alca_largura_bloco(area, x, y, alcance) != 0 {
             drop(a);
             widgets.area.set_cursor_from_name(Some("ew-resize"));
             return;

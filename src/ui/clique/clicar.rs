@@ -67,13 +67,9 @@ pub(in super::super) fn clicar_folha(
         let deslocamentos = deslocamentos_blocos(&a);
         let desloc = deslocamentos.get(&i).copied().unwrap_or(0.0);
         // Mesma área da moldura nos três estados.
-        let area_bloco = reflow::area_bloco(bloco);
-        let altura = area_bloco.altura;
+        let area_bloco = reflow::area_bloco(bloco).deslocado(0.0, desloc);
         let alcance = 12.0 / a.zoom.max(0.1);
-        let meio_y = bloco.area.y + bloco.deslocamento.1 + desloc + altura / 2.0;
-        let perto = ((x - (bloco.area.x + bloco.deslocamento.0 - 2.0)).abs() < alcance
-            || (x - (area_bloco.x + area_bloco.largura + 2.0)).abs() < alcance)
-            && (y - meio_y).abs() < alcance + 6.0;
+        let perto = super::alca_largura_bloco(area_bloco, x, y, alcance) != 0;
         if perto {
             drop(a);
             atualizar(app, widgets);

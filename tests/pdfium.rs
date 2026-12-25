@@ -331,6 +331,7 @@ fn frase_palavra_a_palavra_volta_inteira() {
             familia: "Helvetica".into(),
             embutida: false,
             peso: 400,
+            flags: 0,
         },
         tamanho: 12.0,
         cor: CorRgba {
@@ -458,6 +459,7 @@ fn frase_letra_a_letra_volta_inteira() {
                 familia: "Helvetica".into(),
                 embutida: false,
                 peso: 400,
+                flags: 0,
             },
             tamanho: 12.0,
             cor: CorRgba {
@@ -553,6 +555,7 @@ fn lista_numerada_negrito_preserva_espacos() {
             familia: "Helvetica".into(),
             embutida: false,
             peso: 400,
+            flags: 0,
         },
         tamanho: 14.0,
         cor: CorRgba {
@@ -608,6 +611,7 @@ fn trecho_coberto_por_posterior_nao_duplica_na_deteccao() {
             familia: "Helvetica".into(),
             embutida: false,
             peso: 400,
+            flags: 0,
         },
         tamanho: 12.0,
         cor: CorRgba {
@@ -654,6 +658,7 @@ fn glifo_por_objeto_espaco_grudado_e_parenteses_vazios() {
             familia: "Montserrat".into(),
             embutida: true,
             peso: 800,
+            flags: 0,
         },
         tamanho: 16.0,
         cor: CorRgba {
@@ -707,6 +712,7 @@ fn texto_invisivel_ocr_nao_vira_linha() {
             familia: "Helvetica".into(),
             embutida: false,
             peso: 400,
+            flags: 0,
         },
         tamanho: 12.0,
         cor: CorRgba {

@@ -53,6 +53,8 @@ struct ChaveEstilo {
 
 struct GlifoCasado {
     inicio: usize,
+    /// Fim (exclusivo) do texto deste glifo no bloco.
+    fim: usize,
     area: Retangulo,
     chave: ChaveEstilo,
     formato: Formatacao,
@@ -168,6 +170,7 @@ fn aplicar_e_segmentar(bloco: &mut Bloco, trechos: &[Trecho], saida: &mut Vec<Bl
         let inicio = bloco.texto[..inicio_byte].chars().count();
         glifos.push(GlifoCasado {
             inicio,
+            fim: inicio + mostrado.chars().count(),
             area: t.area,
             chave: ChaveEstilo {
                 fonte: t.fonte.nome.clone(),
@@ -232,7 +235,7 @@ fn aplicar_e_segmentar(bloco: &mut Bloco, trechos: &[Trecho], saida: &mut Vec<Bl
     }
     // Pica: pedaço novo quando o estilo muda ou a linha
     // muda (caixa de uma linha só, tinta exata do pedaço).
-    let total_chars = bloco.texto.chars().count();
+    let chars: Vec<char> = bloco.texto.chars().collect();
     let mut partes: Vec<Vec<&GlifoCasado>> = Vec::new();
     for glifo in &glifos {
         let continua = partes
@@ -251,22 +254,22 @@ fn aplicar_e_segmentar(bloco: &mut Bloco, trechos: &[Trecho], saida: &mut Vec<Bl
             partes.push(vec![glifo]);
         }
     }
-    let n_partes = partes.len();
-    let inicios: Vec<usize> = partes.iter().map(|p| p.first().unwrap().inicio).collect();
     let antes = saida.len();
-    for (indice, parte) in partes.into_iter().enumerate() {
+    for parte in partes {
         let primeiro = parte.first().unwrap();
         let ultimo = parte.last().unwrap();
-        // Texto do pedaço: do primeiro glifo até o começo do
-        // próximo pedaço (espaço entre estilos fica com quem
-        // veio antes; aparado na hora de guardar).
-        let inicio = if indice == 0 { 0 } else { primeiro.inicio };
-        let fim = if indice + 1 == n_partes {
-            total_chars
-        } else {
-            inicios[indice + 1]
-        };
-        let _ = ultimo;
+        // Texto do pedaço: só os glifos dele (mais espaços
+        // colados). Ir até o próximo pedaço engolia texto
+        // estranho sobreposto entre os dois — cópia extrema
+        // da Aula 29: "ENHORA" virava "ENHORA 999..." porque
+        // a linha de 9 sobreposta entrou no texto do bloco
+        // entre ENHORA e o A de Aparecida, sem glifo casado
+        // neste pedaço. Editar o pedaço reescreveria os 9.
+        let inicio = primeiro.inicio;
+        let mut fim = ultimo.fim;
+        while fim < chars.len() && chars[fim] == ' ' {
+            fim += 1;
+        }
         let texto: String = bloco
             .texto
             .chars()
@@ -298,8 +301,27 @@ fn aplicar_e_segmentar(bloco: &mut Bloco, trechos: &[Trecho], saida: &mut Vec<Bl
         novo.formato.nome_fonte = None;
         // Pedaço de linha: âncora é a posição dele na folha.
         // Centro/direita do parágrafo inteiro deslocariam o
-        // pedaço ao crescer; justificado idem.
-        novo.formato.alinhamento = crate::modelo::Alinhamento::Esquerda;
+        // pedaço ao crescer. Justificado só fica no pedaço
+        // que é a linha cheia do parágrafo (nasce na margem
+        // esquerda/recuo e encosta na direita): ele distribui
+        // os espaços na largura dele sem sair do lugar.
+        // Pedaço curto (última linha, negrito no meio) é
+        // esquerda, como a última linha do justificado.
+        // Largura >= 85% da do parágrafo também conta:
+        // linha editada na cópia (letra acrescentada em
+        // fonte equivalente pica em pedaço próprio) fica
+        // um pouco mais curta que a margem, mas continua
+        // sendo a linha cheia justificada.
+        let linha_cheia_justificada = bloco.formato.alinhamento
+            == crate::modelo::Alinhamento::Justificado
+            && area.x <= bloco.area.x + bloco.formato.recuo_primeira_linha.max(3.0) + 3.0
+            && (area.direita() >= bloco.area.direita() - 3.0
+                || area.largura >= bloco.area.largura * 0.85);
+        novo.formato.alinhamento = if linha_cheia_justificada {
+            crate::modelo::Alinhamento::Justificado
+        } else {
+            crate::modelo::Alinhamento::Esquerda
+        };
         novo.formato.recuo_primeira_linha = 0.0;
         novo.formato_original = novo.formato.clone();
         novo.fonte_original = Some(nome_exibicao(&primeiro.fonte_nome));

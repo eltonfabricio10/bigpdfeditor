@@ -165,6 +165,7 @@ fn bloco_de_dois_arquivos_mesma_fonte_mostra_o_mesmo_nome() {
                 familia: String::new(),
                 embutida: true,
                 peso: 700,
+                flags: 0,
             },
             tamanho: 12.0,
             cor: bigpdfeditor::pdfium::CorRgba {
