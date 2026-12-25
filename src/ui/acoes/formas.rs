@@ -192,6 +192,31 @@ pub(in super::super) fn apagar_bloco(app: &Compartilhado, widgets: &Tela) {
     atualizar(app, widgets);
 }
 
+/// Excluir o campo de preencher inteiro (não só o
+/// preenchimento): some da tela com a área, a cópia cobre
+/// valor/linha original e tira o widget AcroForm, sem
+/// fantasma; desfazer traz de volta. Faltava no Preencher
+/// (o Editar já tinha excluir bloco) — pedido do Elton.
+pub(in super::super) fn apagar_campo(app: &Compartilhado, widgets: &Tela) {
+    flush_editor(app, widgets);
+    let mut a = app.borrow_mut();
+    if !a.pode_modificar() {
+        status(widgets, a.textos().pdf_nao_permite_alteracao);
+        return;
+    }
+    if let Selecao::Campo(i) = a.selecao
+        && a.estado.campos.get(i).is_some_and(|c| !c.apagado)
+    {
+        a.registrar();
+        a.estado.campos[i].excluir_campo();
+        a.selecao = Selecao::Nenhuma;
+        a.editando_campo = false;
+        a.hover = None;
+    }
+    drop(a);
+    atualizar(app, widgets);
+}
+
 pub(in super::super) fn apagar_forma(app: &Compartilhado, widgets: &Tela) {
     flush_editor(app, widgets);
     let mut a = app.borrow_mut();

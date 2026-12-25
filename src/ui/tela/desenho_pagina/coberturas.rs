@@ -114,7 +114,9 @@ pub(super) fn desenhar_coberturas(
             .iter()
             .filter(|c| c.pagina_original == pagina)
         {
-            if campo.texto == campo.texto_original {
+            // Campo excluído inteiro cobre mesmo sem valor
+            // original: linha/retângulo não viram fantasma.
+            if campo.texto == campo.texto_original && !campo.apagado {
                 continue;
             }
             let desloc = desloc_em(campo.area.y);

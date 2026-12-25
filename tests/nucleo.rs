@@ -61,6 +61,7 @@ fn historico_desfaz_e_refaz() {
         texto_original: String::new(),
         formato: formato(),
         deslocamento: (0.0, 0.0),
+        apagado: false,
     });
     let anterior = historico.desfazer(&estado).unwrap();
     assert!(anterior.campos.is_empty());
@@ -185,6 +186,7 @@ fn copia_preenchida_sem_tocar_original() {
         texto_original: String::new(),
         formato: formato(),
         deslocamento: (0.0, 0.0),
+        apagado: false,
     });
     estado.caixinhas.push(Caixinha {
         pagina: 0,
@@ -437,11 +439,77 @@ fn x_caixinha_grande_e_proporcional() {
 }
 #[test]
 fn base_campo_assentada_na_linha_impressa() {
-    // Campo vetorial: área de 18pt terminando na linha
-    // impressa; base 2pt acima dela, não flutuando 8pt acima.
+    // Base sempre 2pt acima do pé do campo, independente do
+    // tamanho: aumentar a letra cresce pra cima, a base não
+    // sobe nem desce (foto do Elton: texto subindo no campo).
     let area = Retangulo::new(100.0, 200.0, 300.0, 18.0);
-    assert_eq!(base_campo(area, 11.0), 216.0);
-    // Área baixa demais pra fonte: assentamento natural.
+    for tamanho in [9.0, 11.0, 14.0, 20.0] {
+        assert_eq!(base_campo(area, tamanho), 216.0);
+    }
+    // Campo baixo idem: base no pé, sem deslocar pra caber.
     let baixa = Retangulo::new(100.0, 200.0, 300.0, 10.0);
-    assert!((base_campo(baixa, 11.0) - 209.9).abs() < 0.01);
+    for tamanho in [9.0, 14.0] {
+        assert_eq!(base_campo(baixa, tamanho), 208.0);
+    }
+}
+
+#[test]
+fn tamanho_automatico_cabe_no_campo_baixo() {
+    // Rótulo grande (14) com campo de 16pt: entra 12, sem o
+    // usuário ter que baixar pra 9 na mão pra letra aparecer.
+    assert_eq!(tamanho_que_cabe_campo(16.0, 14.0), 12.0);
+    assert_eq!(tamanho_que_cabe_campo(14.0, 14.0), 10.0);
+    // Campo alto mantém o herdado; menor não aumenta.
+    assert_eq!(tamanho_que_cabe_campo(30.0, 14.0), 14.0);
+    assert_eq!(tamanho_que_cabe_campo(16.0, 9.0), 9.0);
+    // Piso igual ao ajuste manual.
+    assert_eq!(tamanho_que_cabe_campo(8.0, 14.0), 6.0);
+}
+
+#[test]
+fn deteccao_campo_baixo_ja_entra_com_tamanho_que_cabe() {
+    // Rótulo 14pt: campo detectado baixo não herda 14
+    // cortando a letra — entra já no tamanho que cabe.
+    let linhas = vec![LinhaTexto {
+        texto: "EXPERIENCIA PROFISSIONAL:".into(),
+        area: Retangulo::new(56.0, 130.0, 210.0, 14.0),
+        tamanho: 14.0,
+    }];
+    let formato = Formatacao {
+        tamanho: 14.0,
+        ..Formatacao::default()
+    };
+    let (campos, _) = deteccao::campos_e_caixinhas(0, &linhas, 595.0, formato);
+    assert_eq!(campos.len(), 1);
+    assert!(
+        campos[0].formato.tamanho <= tamanho_que_cabe_campo(campos[0].area.altura, 14.0),
+        "tamanho {} nao cabe em {}",
+        campos[0].formato.tamanho,
+        campos[0].area.altura
+    );
+    assert!(campos[0].formato.tamanho < 14.0);
+}
+
+#[test]
+fn excluir_preenchimento_mantem_campo_excluir_campo_apaga() {
+    let mut campo = Campo {
+        pagina: 1,
+        pagina_original: 0,
+        rotulo: "Nome".into(),
+        area: Retangulo::new(0.0, 0.0, 100.0, 14.0),
+        texto: "Fulano".into(),
+        texto_original: String::new(),
+        formato: formato(),
+        deslocamento: (5.0, 5.0),
+        apagado: false,
+    };
+    campo.excluir_preenchimento();
+    assert!(campo.texto.is_empty());
+    assert_eq!(campo.deslocamento, (0.0, 0.0));
+    assert_eq!(campo.pagina, 0);
+    assert!(!campo.apagado);
+    campo.texto = "Fulano".into();
+    campo.excluir_campo();
+    assert!(campo.texto.is_empty());
+    assert!(campo.apagado);
 }

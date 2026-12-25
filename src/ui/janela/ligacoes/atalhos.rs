@@ -143,6 +143,16 @@ pub(super) fn ligar_atalhos(app: &Compartilhado, widgets: &Tela) {
                     widgets2.area.grab_focus();
                     gtk4::glib::Propagation::Stop
                 }
+                // Shift+Delete no campo exclui o campo inteiro;
+                // Delete sozinho exclui só o preenchimento.
+                gtk4::gdk::Key::Delete if !digitando && shift => {
+                    if matches!(app.borrow().selecao, Selecao::Campo(_)) {
+                        apagar_campo(&app, &widgets2);
+                    } else {
+                        apagar_atual(&app, &widgets2);
+                    }
+                    gtk4::glib::Propagation::Stop
+                }
                 gtk4::gdk::Key::Delete if !digitando => {
                     if app
                         .borrow()

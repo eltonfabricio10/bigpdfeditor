@@ -111,6 +111,7 @@ fn muitas_paginas_salva_campo_na_ultima() {
         texto_original: String::new(),
         formato: Formatacao::default(),
         deslocamento: (0.0, 0.0),
+        apagado: false,
     });
     let copia = pasta.join("muitas-copia.pdf");
     let relatorio = pdf_copia::salvar_copia(&original, &copia, &estado).unwrap();
@@ -158,6 +159,7 @@ fn historico_longo_desfaz_e_refaz() {
             texto_original: String::new(),
             formato: Formatacao::default(),
             deslocamento: (0.0, 0.0),
+            apagado: false,
         });
     }
     let mut desfazeres = 0;
@@ -236,6 +238,7 @@ fn pagina_rotacionada_salva_campo_no_lugar() {
         texto_original: String::new(),
         formato: Formatacao::default(),
         deslocamento: (0.0, 0.0),
+        apagado: false,
     });
     let copia = pasta.join("rotacionada-copia.pdf");
     pdf_copia::salvar_copia(&original, &copia, &estado).unwrap();
@@ -323,6 +326,7 @@ fn reeditar_a_propria_copia_nao_colide_recurso() {
         texto_original: String::new(),
         formato: Formatacao::default(),
         deslocamento: (0.0, 0.0),
+        apagado: false,
     };
     let mut estado = Estado::default();
     estado.campos.push(campo("Primeiro Nome", 112.0));
@@ -446,6 +450,7 @@ fn copia_da_copia_campo_alterado_nao_duplica_valor_antigo() {
         texto_original: texto_original.into(),
         formato: Formatacao::default(),
         deslocamento: (0.0, 0.0),
+        apagado: false,
     };
     let mut estado = Estado::default();
     estado.campos.push(campo("Primeiro Nome", ""));
@@ -627,6 +632,7 @@ fn objetos_entre_paginas_sem_duplicar_na_copia() {
         texto_original: String::new(),
         formato: Formatacao::default(),
         deslocamento: (0.0, 300.0),
+        apagado: false,
     });
     let copia = pasta.join("copia.pdf");
     pdf_copia::salvar_copia(&original, &copia, &estado).unwrap();

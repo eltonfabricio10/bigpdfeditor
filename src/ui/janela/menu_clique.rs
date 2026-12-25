@@ -124,6 +124,7 @@ pub(in super::super) fn colar_area_transferencia(app: &Compartilhado, widgets: &
                             formato: formato_padrao,
                             texto_original: String::new(),
                             deslocamento: (0.0, 0.0),
+                            apagado: false,
                         });
                         a.selecao = Selecao::Campo(a.estado.campos.len() - 1);
                     }
@@ -409,6 +410,14 @@ pub(in super::super) fn mostrar_menu_clique(app: &Compartilhado, widgets: &Tela,
                 pode_preencher && tem_preenchimento,
                 |app, widgets| aplicar_barra(app, widgets, AcaoBarra::ExcluirPreenchimento),
             ));
+            // Excluir o campo inteiro, como o Editar exclui o
+            // bloco — faltava no Preencher.
+            itens.push(item(
+                textos.apagar_campo,
+                Some("Shift+Delete"),
+                pode_modificar,
+                |app, widgets| aplicar_barra(app, widgets, AcaoBarra::ApagarCampo),
+            ));
             let texto = texto_alvo.clone();
             itens.push(item(
                 textos.copiar_texto,
@@ -576,6 +585,7 @@ pub(in super::super) fn mostrar_menu_clique(app: &Compartilhado, widgets: &Tela,
             || rotulo == textos.apagar_imagem
             || rotulo == textos.apagar_bloco
             || rotulo == textos.excluir_preenchimento
+            || rotulo == textos.apagar_campo
         {
             "trash"
         } else if rotulo == textos.limpar_selecao {

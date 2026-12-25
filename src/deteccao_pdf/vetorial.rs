@@ -113,6 +113,7 @@ pub(super) fn underscores(
                     texto_original: String::new(),
                     formato: formato_padrao.clone(),
                     deslocamento: (0.0, 0.0),
+                    apagado: false,
                 });
             }
         }
@@ -508,6 +509,7 @@ pub(super) fn vetorial(
                 texto_original: String::new(),
                 formato: formato_padrao.clone(),
                 deslocamento: (0.0, 0.0),
+                apagado: false,
             });
         }
 
@@ -635,6 +637,7 @@ pub(super) fn vetorial(
             texto_original: String::new(),
             formato: formato_padrao.clone(),
             deslocamento: (0.0, 0.0),
+            apagado: false,
         });
     }
 }

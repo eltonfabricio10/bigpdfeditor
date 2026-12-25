@@ -474,6 +474,7 @@ fn estado_preenchido(texto: &str) -> Estado {
             texto_original: String::new(),
             formato: Formatacao::default(),
             deslocamento: (0.0, 0.0),
+            apagado: false,
         }],
         ..Estado::default()
     }

@@ -152,6 +152,9 @@ pub(in super::super) fn original_ja_mexida(a: &App, original: &ImagemOriginal) -
 /// preencher — clicar na frente dos dois-pontos é o gesto
 /// natural de quem preenche.
 pub(in super::super) fn campo_contem(campo: &Campo, desloc: f64, x: f64, y: f64) -> bool {
+    if campo.apagado {
+        return false;
+    }
     let area = campo.area.deslocado(0.0, desloc);
     let folga = Retangulo::new(area.x - 48.0, area.y, area.largura + 48.0, area.altura);
     folga.contem(x, y) || campo.area_texto().deslocado(0.0, desloc).contem(x, y)

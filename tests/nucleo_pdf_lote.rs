@@ -205,6 +205,7 @@ fn campo(pagina: usize, area: Retangulo, original: &str, texto: &str) -> Campo {
         texto_original: original.into(),
         formato: Formatacao::default(),
         deslocamento: (0.0, 0.0),
+        apagado: false,
     }
 }
 

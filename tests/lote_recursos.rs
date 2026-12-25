@@ -72,6 +72,7 @@ fn campo_italico_sublinhado_e_centralizado_na_copia() {
             texto_original: String::new(),
             formato,
             deslocamento: (0.0, 0.0),
+            apagado: false,
         }],
         ..Estado::default()
     };
@@ -319,6 +320,7 @@ fn paginas_girar_apagar_inserir_na_copia() {
             texto_original: String::new(),
             formato: Formatacao::default(),
             deslocamento: (0.0, 0.0),
+            apagado: false,
         }],
         paginas: vec![
             PaginaDoc {
@@ -416,6 +418,7 @@ fn duplicar_pagina_na_copia_com_edits_proprios() {
         texto_original: String::new(),
         formato: Formatacao::default(),
         deslocamento: (0.0, 0.0),
+        apagado: false,
     };
     let mut estado = Estado {
         campos: vec![campo(0, "Original"), campo(2, "Terceira")],
@@ -976,6 +979,7 @@ fn campo_apagado_sem_fantasma_e_largura_inteira() {
         texto_original: "Valor Antigo".into(),
         formato: Formatacao::default(),
         deslocamento: (0.0, 0.0),
+        apagado: false,
     });
     let copia = pasta.join("copia.pdf");
     pdf_copia::salvar_copia(&original, &copia, &estado).unwrap();
@@ -984,6 +988,38 @@ fn campo_apagado_sem_fantasma_e_largura_inteira() {
     // Cobertura branca sobre a área inteira do campo.
     assert!(conteudo.contains("391"), "sem cobertura: {conteudo}");
     assert!(!conteudo.contains("Valor Antigo"));
+}
+
+#[test]
+fn campo_excluido_inteiro_sem_fantasma_na_copia() {
+    // Excluir campo (não só o preenchimento): mesmo sem
+    // valor original, a cópia cobre a área — linha/widget
+    // não ressuscitam como fantasma preenchível.
+    let pasta = pasta("campo-excluido");
+    let original = pasta.join("ficha.pdf");
+    pdf_teste::criar_ficha(&original).unwrap();
+    let mut campo = Campo {
+        pagina: 0,
+        pagina_original: 0,
+        rotulo: "Nome".into(),
+        area: Retangulo::new(150.0, 118.0, 389.0, 18.0),
+        texto: "Fulano".into(),
+        texto_original: String::new(),
+        formato: Formatacao::default(),
+        deslocamento: (0.0, 0.0),
+        apagado: false,
+    };
+    campo.excluir_campo();
+    let estado = Estado {
+        campos: vec![campo],
+        ..Estado::default()
+    };
+    let copia = pasta.join("copia.pdf");
+    pdf_copia::salvar_copia(&original, &copia, &estado).unwrap();
+    let doc = Document::load(&copia).unwrap();
+    let conteudo = conteudo_pagina(&doc, 1);
+    assert!(conteudo.contains("391"), "sem cobertura: {conteudo}");
+    assert!(!conteudo.contains("Fulano"));
 }
 
 #[test]
@@ -1014,6 +1050,7 @@ fn fonte_do_sistema_escolhida_pelo_nome_embute_na_copia() {
             texto_original: String::new(),
             formato,
             deslocamento: (0.0, 0.0),
+            apagado: false,
         }],
         ..Estado::default()
     };
@@ -1114,6 +1151,7 @@ fn fonte_escolhida_em_negrito_reabre_reconhecida() {
                     ..Formatacao::default()
                 },
                 deslocamento: (0.0, 0.0),
+                apagado: false,
             }],
             ..Estado::default()
         };

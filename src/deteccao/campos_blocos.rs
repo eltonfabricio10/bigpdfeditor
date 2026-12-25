@@ -130,7 +130,11 @@ pub fn campos_e_caixinhas_com_padroes(
                 ..formato_padrao.clone()
             },
             deslocamento: (0.0, 0.0),
+            apagado: false,
         });
+    }
+    for campo in &mut campos {
+        campo.ajustar_tamanho_ao_campo();
     }
     ordenar_por_coluna(&mut campos, colunas.as_ref(), |c| c.area);
     ordenar_por_coluna(&mut caixinhas, colunas.as_ref(), |c| c.area);

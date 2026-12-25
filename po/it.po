@@ -559,6 +559,10 @@ msgstr "Sostituisci immagine"
 msgid "Delete filling"
 msgstr "Elimina compilazione"
 
+#. campo: apagar_campo
+msgid "Delete field"
+msgstr "Elimina campo"
+
 #. campo: dados_guardados
 msgid "Saved details"
 msgstr "Dati salvati"

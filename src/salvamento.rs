@@ -62,7 +62,8 @@ fn edicoes_simples(estado: &Estado) -> Option<Vec<usize>> {
             .iter()
             .any(|c| c.marcada || !c.texto.is_empty())
         || estado.campos.iter().any(|c| {
-            c.texto != c.texto_original
+            c.apagado
+                || c.texto != c.texto_original
                 || c.deslocamento != (0.0, 0.0)
                 || c.pagina != c.pagina_original
         })

@@ -559,6 +559,10 @@ msgstr "Заменить изображение"
 msgid "Delete filling"
 msgstr "Удалить заполнение"
 
+#. campo: apagar_campo
+msgid "Delete field"
+msgstr "Удалить поле"
+
 #. campo: dados_guardados
 msgid "Saved details"
 msgstr "Сохранённые данные"

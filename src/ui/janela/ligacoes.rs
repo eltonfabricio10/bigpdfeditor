@@ -2,10 +2,10 @@
 
 #![allow(unused_imports)]
 use super::super::acoes::{
-    abrir_configuracoes, alinhar_na_folha, apagar_forma, apagar_imagem, apagar_pagina,
-    duplicar_pagina, escolher_imagem, escolher_salvar, escolher_salvar_original, girar_imagem,
-    girar_pagina, inserir_assinatura, inserir_caixa_texto, inserir_data, inserir_forma,
-    inserir_pagina_branco, tamanho_imagem_cm,
+    abrir_configuracoes, alinhar_na_folha, apagar_campo, apagar_forma, apagar_imagem,
+    apagar_pagina, duplicar_pagina, escolher_imagem, escolher_salvar, escolher_salvar_original,
+    girar_imagem, girar_pagina, inserir_assinatura, inserir_caixa_texto, inserir_data,
+    inserir_forma, inserir_pagina_branco, tamanho_imagem_cm,
 };
 use super::super::barra::{AcaoBarra, Barra, ContextoPainel, PainelExtras, RECUO_PT};
 use super::super::clique::{

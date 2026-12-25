@@ -433,7 +433,9 @@ pub(in super::super) fn proximo_campo(app: &Compartilhado, widgets: &Tela, volta
     let mut a = app.borrow_mut();
     // Ordem: página, depois a ordem de Tab da detecção dentro
     // dela (coluna esquerda inteira, depois a direita).
-    let mut indices: Vec<usize> = (0..a.estado.campos.len()).collect();
+    let mut indices: Vec<usize> = (0..a.estado.campos.len())
+        .filter(|&i| !a.estado.campos[i].apagado)
+        .collect();
     indices.sort_by_key(|&i| a.estado.campos[i].pagina);
     if indices.is_empty() {
         return;

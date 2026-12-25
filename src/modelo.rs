@@ -214,6 +214,11 @@ pub struct Campo {
     /// original (linha impressa) fica onde estava; só o texto
     /// dele se move.
     pub deslocamento: (f64, f64),
+    /// Campo excluído inteiro (não só o preenchimento):
+    /// lápide pra tela não mostrar nem pegar clique e a
+    /// cópia cobrir o valor/linha original e tirar o widget
+    /// AcroForm — sem fantasma. Desfazer traz de volta.
+    pub apagado: bool,
 }
 
 impl Campo {
@@ -231,13 +236,53 @@ impl Campo {
     pub fn base_texto(&self) -> f64 {
         base_campo(self.area_texto(), self.formato.tamanho)
     }
+
+    /// Tamanho herdado grande demais pra altura do campo
+    /// corta a letra ao digitar (rótulo 14 num campo de
+    /// 16pt: só o pé da letra aparecia e ele tinha que
+    /// baixar pra 9 na mão). Baixa sozinho até caber na
+    /// altura reconhecida; nunca aumenta o herdado.
+    pub fn ajustar_tamanho_ao_campo(&mut self) {
+        self.formato.tamanho = tamanho_que_cabe_campo(self.area.altura, self.formato.tamanho);
+    }
+
+    /// Excluir preenchimento: apaga só o valor/X e devolve
+    /// o campo à linha original; campo e formato ficam.
+    pub fn excluir_preenchimento(&mut self) {
+        self.texto.clear();
+        self.deslocamento = (0.0, 0.0);
+        self.pagina = self.pagina_original;
+    }
+
+    /// Excluir o campo inteiro: valor some e o campo vira
+    /// lápide (ver `apagado`), sem faixa fantasma na tela
+    /// nem valor/widget ressuscitando na cópia.
+    pub fn excluir_campo(&mut self) {
+        self.excluir_preenchimento();
+        self.apagado = true;
+    }
+}
+
+/// Maior tamanho que cabe na altura do campo sem cortar a
+/// letra: linha de ~1,15 corpo dentro da altura útil
+/// (base assentada 2pt acima do pé). Campo de 16pt com
+/// fonte herdada 14 vira 12; campo de 14pt vira 10; campo
+/// alto mantém o herdado. Piso de 6, igual ao ajuste manual.
+pub fn tamanho_que_cabe_campo(altura: f64, desejado: f64) -> f64 {
+    if !altura.is_finite() || !desejado.is_finite() {
+        return desejado;
+    }
+    let teto = (((altura - 2.0) / 1.15) * 2.0).floor() / 2.0;
+    desejado.min(teto.max(6.0))
 }
 
 /// Base do campo a partir da área: 2pt acima do pé da área
-/// (a linha impressa), nunca acima do assentamento natural
-/// da fonte em área baixa demais pra ela.
-pub fn base_campo(area: Retangulo, tamanho: f64) -> f64 {
-    (area.baixo() - 2.0).max(area.y + tamanho * 0.9)
+/// (a linha impressa), independente do tamanho da fonte —
+/// aumentar a letra faz ela crescer pra cima a partir da
+/// linha, sem a base subir nem descer junto (relato do
+/// Elton: aumentando o tamanho, o texto subia no campo).
+pub fn base_campo(area: Retangulo, _tamanho: f64) -> f64 {
+    area.baixo() - 2.0
 }
 
 /// Caixinha de marcar X.

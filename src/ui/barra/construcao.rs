@@ -218,6 +218,8 @@ impl Barra {
         }
         let botao_excluir_preenchimento = botao_nomeado("trash", textos.excluir_preenchimento);
         grupo_dados.append(&botao_excluir_preenchimento);
+        let botao_apagar_campo = botao_nomeado("trash", textos.apagar_campo);
+        grupo_dados.append(&botao_apagar_campo);
 
         // --- Imagem: geometria ---
         let grupo_geometria = grupo();
@@ -475,6 +477,7 @@ impl Barra {
             rotulo_dados,
             botoes_dados,
             botao_excluir_preenchimento,
+            botao_apagar_campo,
             botao_apagar_bloco,
             rotulo_espacamento,
             espacamento,

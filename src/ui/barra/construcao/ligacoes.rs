@@ -210,6 +210,7 @@ pub(super) fn ligar_sinais(barra: &Rc<Barra>, ao_agir: &Rc<dyn Fn(AcaoBarra)>) {
             barra.botao_excluir_preenchimento.clone(),
             AcaoBarra::ExcluirPreenchimento,
         ),
+        (barra.botao_apagar_campo.clone(), AcaoBarra::ApagarCampo),
         (barra.botao_apagar_bloco.clone(), AcaoBarra::ApagarBloco),
         (barra.botao_substituir.clone(), AcaoBarra::SubstituirImagem),
         (barra.botao_apagar.clone(), AcaoBarra::ApagarImagem),

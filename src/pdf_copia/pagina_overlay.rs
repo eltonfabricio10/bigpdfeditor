@@ -48,12 +48,12 @@ pub(super) fn desenhar_overlay(
         }
     };
 
-    // Campo apagado/mudado que veio preenchido: cobre o
-    // valor original (sem fantasma na cópia).
+    // Campo mudado que veio preenchido cobre o valor
+    // original; campo excluído inteiro cobre a área mesmo
+    // vazio (linha/retângulo/widget não viram fantasma).
     for campo in estado.campos.iter().filter(|c| {
         c.pagina_original == indice
-            && c.texto != c.texto_original
-            && !c.texto_original.is_empty()
+            && (c.apagado || (c.texto != c.texto_original && !c.texto_original.is_empty()))
             && !areas_limpas_form.contains(&c.area)
     }) {
         let y = campo.area.y + desloc_overlay(campo.area.y);
@@ -99,9 +99,10 @@ pub(super) fn desenhar_overlay(
             texto_limpo,
             formato,
         );
-        // Base assentada na linha impressa, igual à tela:
-        // o topo que o desenho espera é base - 0,9*tamanho.
-        let y_topo_campo = campo.base_texto() + desloc_campo - campo.formato.tamanho * 0.9;
+        // Base assentada na linha impressa, igual à tela e
+        // independente do tamanho (inclusive encolhido pra
+        // caber na largura): topo = base - 0,9*tamanho final.
+        let y_topo_campo = campo.base_texto() + desloc_campo - formato.tamanho * 0.9;
         rotear(
             y,
             campo.area.altura,

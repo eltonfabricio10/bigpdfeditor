@@ -105,6 +105,7 @@ fn main() {
             texto_original: String::new(),
             formato: Formatacao::default(),
             deslocamento: (0.0, 0.0),
+            apagado: false,
         });
     }
     let destino = caminho.with_extension("copia.pdf");

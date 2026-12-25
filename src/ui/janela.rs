@@ -522,6 +522,7 @@ fn aplicar_barra(app: &Compartilhado, widgets: &Tela, acao: AcaoBarra) {
         AcaoBarra::InserirPaginaBranco => return inserir_pagina_branco(app, widgets),
         AcaoBarra::DuplicarPagina => return duplicar_pagina(app, widgets),
         AcaoBarra::ApagarForma => return apagar_forma(app, widgets),
+        AcaoBarra::ApagarCampo => return super::acoes::apagar_campo(app, widgets),
         AcaoBarra::ApagarBloco => return super::acoes::apagar_bloco(app, widgets),
         AcaoBarra::PreenchimentoForma(cor) => {
             return ajustar_forma(app, widgets, move |f| f.preenchimento = cor);
@@ -657,6 +658,8 @@ fn aplicar_barra(app: &Compartilhado, widgets: &Tela, acao: AcaoBarra) {
             {
                 for campo in a.estado.campos.iter_mut() {
                     campo.formato = formato.clone();
+                    // Campo baixo não recebe tamanho que corta.
+                    campo.ajustar_tamanho_ao_campo();
                 }
                 // Só cor/estilo viram padrão; fonte e tamanho
                 // são sempre do PDF, não se guardam.

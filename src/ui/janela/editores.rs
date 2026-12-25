@@ -47,11 +47,7 @@ use std::rc::Rc;
 
 pub(in super::super) fn css_editor(
     formato: &Formatacao,
-    zoom: f64,
     fonte_tela: Option<&bigpdfeditor::fonte_tela::FonteTela>,
-    // Campo: quanto a base assentada na linha impressa fica
-    // abaixo do assentamento antigo (0 no bloco).
-    base_extra: f64,
 ) -> String {
     // Prioridade é do PDF: fonte embutida/exata primeiro,
     // equivalente de reserva pro caractere sem glifo.
@@ -72,18 +68,25 @@ pub(in super::super) fn css_editor(
         Familia::Mono => "Monospace",
     };
     format!(
+        // line-height normal: altura de linha fixa em px
+        // espremia/cortava o topo da letra no TextView de
+        // caixa exata (título editando, foto do Elton); o
+        // espaçamento entre linhas vai por pixels_below.
         // Sem font-size no CSS: px de CSS passa pela escala de
         // texto/DPI do sistema e o texto "aumentava" ao clicar
         // em máquina com escala != 1. O tamanho vai absoluto
         // pelo Pango (tamanho_px), igual ao pt*zoom da folha.
-        ".bloco-folha, .bloco-folha text, .campo-folha {{ \
-         font-family: {}, {}; line-height: {}px; \
+        ".bloco-folha, .bloco-folha text, .campo-folha, .campo-folha text {{ \
+         font-family: {}, {}; line-height: normal; \
          color: {}; font-weight: {}; font-style: {}; \
          text-decoration: {}; padding: 0; min-height: 0; background-color: {}; }} \
-         .campo-folha {{ padding-top: {}px; padding-bottom: {}px; }}",
+         .campo-folha text, .bloco-folha text {{ background: transparent; }} \
+         .campo-folha text selection, .bloco-folha text selection, \
+         entry.campo-folha > text > selection, \
+         textview.bloco-folha > text > selection {{ \
+         background-color: rgba(60,110,220,0.35); color: {}; }}",
         familias,
         reserva,
-        (formato.altura_linha() * zoom).max(1.0),
         formato.cor.para_hex(),
         if formato.negrito { "bold" } else { "normal" },
         if formato.italico { "italic" } else { "normal" },
@@ -100,12 +103,11 @@ pub(in super::super) fn css_editor(
         } else {
             "transparent"
         },
-        // Entry centra o texto na caixa; o padding desloca
-        // metade do valor. Base digitando = base final
-        // assentada na linha impressa, sem pulo ao sair/Tab,
-        // borda no fundo reconhecido.
-        (2.0 * (base_extra - (formato.tamanho * 0.29 + 1.0)) * zoom).max(0.0),
-        (2.0 * ((formato.tamanho * 0.29 + 1.0) - base_extra) * zoom).max(0.0),
+        // Sem padding pra assentar a base: padding comia a
+        // caixa exata do campo baixo e espremia/cortava a
+        // letra (foto do Elton). A base assenta pelo rise
+        // do Pango em posicionar_editores, sem comer caixa.
+        formato.cor.para_hex(),
     )
 }
 

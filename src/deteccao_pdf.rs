@@ -267,6 +267,11 @@ pub fn detectar_completo_com_padroes(
             .collect();
         deteccao::detectar_colunas_areas(&areas, largura_pagina)
     });
+    // Fonte herdada/padrão grande demais pro campo baixo
+    // corta a letra ao digitar: baixa sozinha até caber.
+    for campo in &mut campos {
+        campo.ajustar_tamanho_ao_campo();
+    }
     deteccao::ordenar_por_coluna(&mut campos, colunas.as_ref(), |c| c.area);
     deteccao::ordenar_por_coluna(&mut caixinhas, colunas.as_ref(), |c| c.area);
     // Imagens pelo objeto e desenho vetorial, da mesma carga
@@ -486,6 +491,7 @@ fn acroform(
                 texto: valor.unwrap_or_default(),
                 formato: formato_padrao.clone(),
                 deslocamento: (0.0, 0.0),
+                apagado: false,
             }),
             _ => {}
         }

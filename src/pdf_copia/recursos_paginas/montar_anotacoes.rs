@@ -303,7 +303,8 @@ pub(in super::super) fn ajustar_anotacoes(
         .campos
         .iter()
         .filter(|c| {
-            c.pagina_original == indice && (!c.texto.is_empty() || c.texto != c.texto_original)
+            c.pagina_original == indice
+                && (c.apagado || !c.texto.is_empty() || c.texto != c.texto_original)
         })
         .map(|c| c.area)
         .chain(

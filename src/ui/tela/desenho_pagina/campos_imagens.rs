@@ -43,7 +43,7 @@ pub(super) fn desenhar_campos_imagens(
     // texto/X preenchido sempre aparece.
     {
         for (i, campo) in a.estado.campos.iter().enumerate() {
-            if campo.pagina != pagina {
+            if campo.pagina != pagina || campo.apagado {
                 continue;
             }
             let selecionado = a.selecao == Selecao::Campo(i);

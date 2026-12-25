@@ -15,6 +15,8 @@ pub(in super::super::super) fn posicionar_editores(app: &Compartilhado, widgets:
             css: String,
             tamanho_px: f64,
             alinhamento: f32,
+            zoom: f64,
+            formato: Formatacao,
         },
         Bloco {
             pos: (i32, i32, i32, i32),
@@ -22,6 +24,8 @@ pub(in super::super::super) fn posicionar_editores(app: &Compartilhado, widgets:
             css: String,
             tamanho_px: f64,
             recuo_px: i32,
+            margem_topo_px: i32,
+            abaixo_px: i32,
             justificacao: gtk4::Justification,
             trechos: Vec<TrechoEstilo>,
         },
@@ -36,43 +40,24 @@ pub(in super::super::super) fn posicionar_editores(app: &Compartilhado, widgets:
                     let area = campo
                         .area_texto()
                         .deslocado(0.0, deslocamento_em(&a, campo.pagina, campo.area.y));
-                    // Linha de base igual digitando e depois de
-                    // sair: o desenho final põe a base em
-                    // campo.y + 0,9*tamanho; o Entry centra o
-                    // texto na caixa, então a caixa do editor é
-                    // a altura da linha, deslocada pra base cair
-                    // no mesmo lugar (sem pulo ao sair).
-                    let formato = campo.formato.clone();
-                    // Altura da linha do campo, nada vazando
-                    // abaixo da linha do formulário; base do
-                    // texto no mesmo lugar digitando e depois.
                     // Caixa do editor EXATAMENTE na área
                     // reconhecida (borda alinhada ao fundo
-                    // azul). Quem sobe é o texto dentro dela,
-                    // via padding-bottom no CSS — deslocar a
-                    // caixa inteira deixava a borda fora do
-                    // fundo (foto do Elton).
-                    let _ = &formato;
+                    // azul) e base assentada na linha
+                    // impressa pelo rise do Pango (ver abaixo),
+                    // independente do tamanho: aumentar a
+                    // letra cresce pra cima, a base não sobe.
                     Foto::Campo {
                         pos: posicao_editor(a.origem_pagina(campo.pagina), (ox, oy), area, a.zoom),
                         texto: campo.texto.clone(),
-                        css: css_editor(
-                            &campo.formato,
-                            a.zoom,
-                            None,
-                            // -2px: o Entry assenta o glifo 2px
-                            // abaixo do desenho final (medido
-                            // em screenshot, digitando x final).
-                            campo.base_texto()
-                                - (campo.area_texto().y + campo.formato.tamanho * 0.9)
-                                - 2.0 / a.zoom,
-                        ),
+                        css: css_editor(&campo.formato, None),
                         tamanho_px: (campo.formato.tamanho * a.zoom).max(1.0),
                         alinhamento: match campo.formato.alinhamento {
                             Alinhamento::Centro => 0.5,
                             Alinhamento::Direita => 1.0,
                             _ => 0.0,
                         },
+                        zoom: a.zoom,
+                        formato: campo.formato.clone(),
                     }
                 }
                 None => Foto::Nenhum,
@@ -85,6 +70,20 @@ pub(in super::super::super) fn posicionar_editores(app: &Compartilhado, widgets:
                     // verdade no texto editado.
                     let altura_editor =
                         super::super::super::tela::altura_editor_bloco(&a, i, bloco);
+                    // Caixa exata menor que a linha (título de
+                    // 14pt em área de tinta baixa) cortava o
+                    // topo e espremia a letra editando (foto
+                    // do Elton). A caixa cresce o que falta pra
+                    // linha inteira, subindo o topo e com
+                    // margem interna igual: a base fica onde
+                    // estava, a letra aparece inteira.
+                    let linhas = bloco.texto.matches('\n').count() + 1;
+                    // +6px de respiro: célula pequena do
+                    // Gabarito ainda cortava topo/base com a
+                    // caixa só na altura da linha.
+                    let altura_minima = linhas as f64 * bloco.formato.altura_linha() + 6.0 / a.zoom;
+                    let extra = (altura_minima - altura_editor).max(0.0);
+                    let margem_topo_px = (extra * 0.75 * a.zoom).round() as i32;
                     // Linha única (célula de tabela): a caixa do
                     // trecho é a largura exata do texto e a fonte
                     // da tela pode ser um fio mais larga — sem
@@ -99,11 +98,11 @@ pub(in super::super::super) fn posicionar_editores(app: &Compartilhado, widgets:
                         // TextView põe a 1ª linha ~2px abaixo do
                         // topo da caixa: sobe 2px pra abrir sobre
                         // o texto original, sem deslocar pra baixo.
-                        bloco.area.y - 2.0 / a.zoom
+                        bloco.area.y - 2.0 / a.zoom - margem_topo_px as f64 / a.zoom
                             + bloco.deslocamento.1
                             + deslocamento_em(&a, bloco.pagina, bloco.area.y),
                         reflow::largura_bloco(bloco) + 2.0 / a.zoom + folga,
-                        altura_editor,
+                        altura_editor + extra,
                     );
                     Foto::Bloco {
                         pos: posicao_editor(a.origem_pagina(bloco.pagina), (ox, oy), area, a.zoom),
@@ -119,15 +118,28 @@ pub(in super::super::super) fn posicionar_editores(app: &Compartilhado, widgets:
                                 }
                                 f
                             },
-                            a.zoom,
                             bloco
                                 .fonte_original
                                 .as_ref()
                                 .and_then(|nome| a.fontes_tela.get(nome)),
-                            0.0,
                         ),
                         recuo_px: (bloco.formato.recuo_primeira_linha * a.zoom).round() as i32,
+                        margem_topo_px,
+                        // Espaçamento entre linhas do original
+                        // (1,25*tamanho*espaçamento) sem
+                        // line-height CSS espremendo a letra.
+                        abaixo_px: ((bloco.formato.altura_linha() - bloco.formato.tamanho * 1.18)
+                            * a.zoom)
+                            .round()
+                            .clamp(0.0, 200.0) as i32,
+                        // Linha única: esquerda sempre no editor.
+                        // Centro/direita detectado numa linha só
+                        // deslocava o texto dentro da folga da
+                        // caixa ao clicar (título pulando pra
+                        // direita); alinhamento vale no desenho
+                        // final e em parágrafo com quebra.
                         justificacao: match bloco.formato.alinhamento {
+                            _ if !bloco.texto.contains('\n') => gtk4::Justification::Left,
                             Alinhamento::Centro => gtk4::Justification::Center,
                             Alinhamento::Direita => gtk4::Justification::Right,
                             Alinhamento::Justificado => gtk4::Justification::Fill,
@@ -174,13 +186,41 @@ pub(in super::super::super) fn posicionar_editores(app: &Compartilhado, widgets:
             css,
             tamanho_px,
             alinhamento,
+            zoom,
+            formato,
         } => {
             // Tamanho absoluto no Entry: pt*zoom em px de
             // verdade, sem escala de texto do sistema.
+            // Rise assenta a base na linha impressa (2pt
+            // acima do pé do campo) independente do tamanho:
+            // sem ele o Entry centra a letra na caixa e
+            // aumentar o tamanho fazia o texto subir; com
+            // padding pra compensar, campo baixo espremia e
+            // cortava a letra. Rise desloca o glifo sem
+            // comer a caixa exata.
+            let escala = gtk4::pango::SCALE as f64;
+            let mut desc = gtk4::pango::FontDescription::new();
+            desc.set_family(formato.nome_tela_fonte());
+            desc.set_absolute_size(tamanho_px * escala);
+            if formato.negrito {
+                desc.set_weight(gtk4::pango::Weight::Bold);
+            }
+            if formato.italico {
+                desc.set_style(gtk4::pango::Style::Italic);
+            }
+            let layout = widgets.entrada.create_pango_layout(Some("Ag"));
+            layout.set_font_description(Some(&desc));
+            let altura_layout = layout.extents().1.height() as f64 / escala;
+            let base_natural = 1.0
+                + (pos.3 as f64 - 2.0 - altura_layout) / 2.0
+                + layout.baseline() as f64 / escala;
+            let base_alvo = pos.3 as f64 - 2.0 * zoom + 1.0;
+            let rise = base_natural - base_alvo;
             let attrs = gtk4::pango::AttrList::new();
             attrs.insert(gtk4::pango::AttrSize::new_size_absolute(
-                (tamanho_px * gtk4::pango::SCALE as f64) as i32,
+                (tamanho_px * escala) as i32,
             ));
+            attrs.insert(gtk4::pango::AttrInt::new_rise((rise * escala) as i32));
             widgets.entrada.set_attributes(&attrs);
             posicionar_na_camada(widgets, &widgets.entrada, pos);
             gtk4::prelude::EditableExt::set_alignment(&widgets.entrada, alinhamento);
@@ -204,11 +244,17 @@ pub(in super::super::super) fn posicionar_editores(app: &Compartilhado, widgets:
             css,
             tamanho_px,
             recuo_px,
+            margem_topo_px,
+            abaixo_px,
             justificacao,
             trechos,
         } => {
             posicionar_na_camada(widgets, &widgets.texto, pos);
             widgets.texto.set_right_margin(0);
+            widgets.texto.set_top_margin(margem_topo_px);
+            widgets.texto.set_left_margin(0);
+            widgets.texto.set_pixels_below_lines(abaixo_px);
+            widgets.texto.set_pixels_inside_wrap(abaixo_px);
             widgets.texto.set_indent(recuo_px);
             widgets.texto.set_justification(justificacao);
             let buffer = widgets.texto.buffer();

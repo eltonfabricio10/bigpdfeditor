@@ -246,6 +246,7 @@ pub(in super::super) fn atualizar(app: &Compartilhado, widgets: &Tela) {
             PainelExtras {
                 dados,
                 campo_tem_texto,
+                eh_campo: matches!(a.selecao, Selecao::Campo(_)),
                 imagem_area,
                 corte_area: a.cortando,
                 imagem_ajustes,

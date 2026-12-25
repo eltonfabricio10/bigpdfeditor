@@ -712,7 +712,7 @@ pub(in super::super) fn instalar_css() {
          .campo-folha { background: rgba(120,170,255,0.15); border: 1px solid rgba(60,110,220,0.7); \
          border-radius: 3px; padding: 0 2px; min-height: 0; outline: none; box-shadow: none; } \
          .bloco-folha { background: rgba(255,170,80,0.10); border: 1px solid rgba(210,110,20,0.85); \
-         border-radius: 3px; outline: none; box-shadow: none; } \
+         border-radius: 3px; padding: 0; outline: none; box-shadow: none; } \
          .bloco-folha text { background: transparent; } \
          .fundo-folha, .fundo-folha viewport { background: #8c8f93; } \
          .tela-vazia { background-color: @window_bg_color; color: @window_fg_color; } \

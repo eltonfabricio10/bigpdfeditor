@@ -204,6 +204,7 @@ impl Idioma {
             caractere_sem_fonte: t("Warning: some character came out as a missing-glyph symbol."),
             fonte_restrita: t("Warning: the font could not be used in the copy."),
             excluir_preenchimento: t("Delete filling"),
+            apagar_campo: t("Delete field"),
             dados_guardados: t("Saved details"),
             espacamento_linhas: t("Line spacing"),
             recuo_primeira_linha: t("First line indent"),

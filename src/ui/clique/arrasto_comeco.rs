@@ -105,6 +105,7 @@ pub(in super::super) fn itens_no_retangulo(
         .enumerate()
         .filter(|(_, campo)| {
             campo.pagina == pagina
+                && !campo.apagado
                 && campo
                     .area_texto()
                     .deslocado(

@@ -73,6 +73,7 @@ fn saslprep_nfkc_autentica_equivalente() {
         texto_original: String::new(),
         formato: Formatacao::default(),
         deslocamento: (0.0, 0.0),
+        apagado: false,
     });
     let relatorio = pdf_copia::salvar_copia_opcoes(
         &cifrado_path,

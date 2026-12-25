@@ -104,6 +104,7 @@ impl Barra {
             &self.botao_excluir_preenchimento,
             textos.excluir_preenchimento,
         );
+        rotulo_botao(&self.botao_apagar_campo, textos.apagar_campo);
         rotulo_botao(&self.botao_apagar_bloco, textos.apagar_bloco);
         self.rotulo_espacamento.set_text(textos.espacamento_linhas);
         self.espacamento
@@ -468,6 +469,10 @@ impl Barra {
         }
         self.botao_excluir_preenchimento
             .set_visible(extras.campo_tem_texto);
+        // Excluir campo aparece com campo selecionado, mesmo
+        // vazio; excluir estrutura pede pode_modificar.
+        self.botao_apagar_campo.set_visible(extras.eh_campo);
+        self.botao_apagar_campo.set_sensitive(extras.pode_modificar);
 
         self.atualizando.set(true);
         self.outra_cor.set_rgba(&gtk4::gdk::RGBA::new(

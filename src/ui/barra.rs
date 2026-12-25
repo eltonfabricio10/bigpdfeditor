@@ -27,6 +27,7 @@ pub enum AcaoBarra {
     /// Dado guardado nomeado: 0 nome, 1 endereço, 2 telefone, 3 cidade.
     DadoNomeado(usize),
     ExcluirPreenchimento,
+    ApagarCampo,
     ApagarBloco,
     Espacamento(f64),
     RecuoPrimeiraLinha(bool),
@@ -98,6 +99,7 @@ pub struct PainelExtras {
     /// (índice, rótulo, valor) dos dados guardados preenchidos.
     pub dados: Vec<(usize, String, String)>,
     pub campo_tem_texto: bool,
+    pub eh_campo: bool,
     pub imagem_area: Option<Retangulo>,
     /// Área do corte em andamento (novas dimensões ao vivo
     /// na aba Recortar); `None` fora do modo corte.
@@ -176,6 +178,7 @@ pub struct Barra {
     rotulo_dados: gtk4::Label,
     botoes_dados: Vec<gtk4::Button>,
     botao_excluir_preenchimento: gtk4::Button,
+    botao_apagar_campo: gtk4::Button,
     botao_apagar_bloco: gtk4::Button,
     rotulo_espacamento: gtk4::Label,
     espacamento: gtk4::DropDown,

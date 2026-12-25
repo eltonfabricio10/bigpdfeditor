@@ -642,6 +642,7 @@ fn campo_texto_mundial_sem_interrogacao() {
             ..Formatacao::default()
         },
         deslocamento: (0.0, 0.0),
+        apagado: false,
     });
     let relatorio = pdf_copia::salvar_copia(&original, &copia, &estado).unwrap();
     eprintln!("fontes do campo mundial: {:?}", relatorio.fontes);
@@ -817,6 +818,7 @@ fn campo_emoji_sequencias_coloridas() {
             ..Formatacao::default()
         },
         deslocamento: (0.0, 0.0),
+        apagado: false,
     });
     let relatorio = pdf_copia::salvar_copia(&original, &copia, &estado).unwrap();
     eprintln!("fontes do emoji: {:?}", relatorio.fontes);
