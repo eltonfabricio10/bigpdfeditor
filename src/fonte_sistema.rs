@@ -54,6 +54,20 @@ impl FonteSistema {
     pub fn glifo(&self, c: char) -> Option<u16> {
         self.mapa.get(&c).copied().filter(|g| *g != 0)
     }
+    /// Caminho inverso do cmap: qual caractere desenha este
+    /// GID (reparo de CID sem ToUnicode quando a `post` não
+    /// guarda nome de glifo). Empate fica com o menor código
+    /// imprimível.
+    pub fn caractere_do_gid(&self, gid: u16) -> Option<char> {
+        if gid == 0 {
+            return None;
+        }
+        self.mapa
+            .iter()
+            .filter(|(c, g)| **g == gid && !c.is_control())
+            .map(|(c, _)| *c)
+            .min()
+    }
     /// O caractere tem glifo de verdade pra desenhar fora do
     /// PDF? cmap apontando pra glifo vazio (loca com início =
     /// fim) ou avanço apagado passa no `glifo()` mas vira

@@ -21,6 +21,7 @@
 
 mod ffi;
 mod leitura;
+mod reparo;
 mod tipos;
 
 use leitura::{
@@ -448,6 +449,9 @@ impl Documento {
             }
             (simbolos.FPDFText_ClosePage)(pagina_texto);
         }
+        // CID sem ToUnicode volta como controle (o I quadrado do
+        // currículo OnlyOffice): recupera a letra do glifo.
+        reparo::reparar_textos(&mut trechos, &self.caminho, self.senha.as_deref());
         Ok(trechos)
     }
 

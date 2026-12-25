@@ -572,7 +572,7 @@ pub fn ler_tounicode(texto: &str) -> HashMap<char, Vec<u8>> {
 }
 
 /// Nome de glifo comum -> caractere (latim básico e acentos pt-BR).
-fn caractere_do_glifo(nome: &str) -> Option<char> {
+pub(crate) fn caractere_do_glifo(nome: &str) -> Option<char> {
     let nome = nome.split('.').next().unwrap_or(nome);
     if nome.chars().count() == 1 {
         return nome.chars().next();
@@ -617,6 +617,19 @@ fn caractere_do_glifo(nome: &str) -> Option<char> {
         ("bullet", '•'),
         ("endash", '–'),
         ("emdash", '—'),
+        ("zero", '0'),
+        ("one", '1'),
+        ("two", '2'),
+        ("three", '3'),
+        ("four", '4'),
+        ("five", '5'),
+        ("six", '6'),
+        ("seven", '7'),
+        ("eight", '8'),
+        ("nine", '9'),
+        ("asciicircum", '^'),
+        ("grave", '`'),
+        ("asciitilde", '~'),
         ("quoteleft", '‘'),
         ("quoteright", '’'),
         ("quotedblleft", '“'),
