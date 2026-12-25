@@ -57,6 +57,18 @@ pub(super) const LIMITE_CACHE_BYTES: usize = 192 * 1024 * 1024;
 /// grande em zoom alto segurava tudo na memória.
 pub(super) const LIMITE_SUPERFICIES_IMAGEM_BYTES: usize = 128 * 1024 * 1024;
 
+/// Duas mesas separadas (decisão do Elton, 2026-12-25,
+/// revertendo a mesa única): Preencher só acerta campo e
+/// caixinha; Editar só acerta bloco homogêneo, imagem do
+/// documento e forma. Imagem colocada (assinatura/inserida)
+/// mexe nas duas, porque assinatura é do preencher e
+/// imagem inserida é do editar. Nada mistura clique.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Mesa {
+    Preencher,
+    Editar,
+}
+
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Selecao {
     Nenhuma,
@@ -104,8 +116,18 @@ pub(super) struct App {
     pub(super) tamanhos_originais: Vec<(f64, f64)>,
     /// Fonte de tela resolvida por nome original (cache do documento).
     pub(super) fontes_tela: HashMap<String, bigpdfeditor::fonte_tela::FonteTela>,
-    /// Arquivos temporários de fonte embutida (apagados ao fechar).
+    /// Arquivos temporários de fonte embutida registrados no
+    /// fontconfig. Vivem até o processo fechar: o Pango guarda
+    /// a família apontando pro arquivo, e apagar no meio (trocar
+    /// de documento) fazia o próximo registro disparar
+    /// `failed to create cairo scaled font ... file not found`
+    /// e a letra cair na fonte feia (log do Elton, Poemas).
     pub(super) fontes_temp: Vec<PathBuf>,
+    /// Fonte embutida já registrada, pelo hash dos bytes:
+    /// (família como o Pango a conhece, negrito da face,
+    /// itálico da face). Mesmo conteúdo não reescreve nem
+    /// registra de novo — arquivo registrado nunca muda.
+    pub(super) fontes_registradas: HashMap<u64, (String, bool, bool)>,
     pub(super) manter_proporcao: bool,
     /// Modo recortar imagem: área do corte em pontos da página.
     pub(super) cortando: Option<Retangulo>,
@@ -142,6 +164,7 @@ pub(super) struct App {
     /// tamanho que o texto editando.
     pub(super) escala_tela: f64,
     pub(super) selecao: Selecao,
+    pub(super) mesa: Mesa,
     /// Bloco em edição de texto (2 cliques). 1 clique só
     /// seleciona pra mover/esticar, sem abrir o editor.
     pub(super) editando_bloco: bool,
@@ -320,6 +343,8 @@ pub(super) struct Widgets {
     pub(super) camada_layout: CamadaExataLayout,
     pub(super) rotulo_data: gtk4::Label,
     pub(super) rotulo_assinatura: gtk4::Label,
+    pub(super) mesa_preencher: gtk4::ToggleButton,
+    pub(super) mesa_editar: gtk4::ToggleButton,
     pub(super) botao_data: gtk4::Button,
     pub(super) botao_assinatura: gtk4::Button,
     pub(super) vazio: libadwaita::StatusPage,
@@ -476,12 +501,20 @@ impl App {
             .map(|d| d.pode_preencher)
             .unwrap_or(false)
     }
-    /// Apaga fontes temporárias e limpa o cache de fonte de tela.
+    /// Limpa só a resolução por documento. Os arquivos
+    /// registrados ficam: família de subset sem tabela de
+    /// nomes é o nome do arquivo, e layout/CSS antigo ainda
+    /// aponta pra ela — apagar aqui era o warning
+    /// `file not found` do Pango ao registrar a próxima.
     pub(super) fn limpar_fontes_tela(&mut self) {
+        self.fontes_tela.clear();
+    }
+    /// Fecha o processo: aí sim apaga os temporários.
+    pub(super) fn apagar_fontes_temp(&mut self) {
         for caminho in self.fontes_temp.drain(..) {
             let _ = std::fs::remove_file(caminho);
         }
-        self.fontes_tela.clear();
+        self.fontes_registradas.clear();
     }
 }
 

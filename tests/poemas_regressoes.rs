@@ -334,3 +334,20 @@ fn rotulo_caixinha_caixa_igual_ao_texto() {
     rotulo.texto = "Hidráulicax".into();
     assert_eq!(reflow::area_bloco(&rotulo).largura, largura);
 }
+
+#[test]
+fn subsets_mesma_familia_nao_se_sobrescrevem() {
+    // Log do Elton: Pango `file not found` na MamaeQueNosFaz.
+    // Subset sem tabela de nomes tem família = nome do arquivo
+    // temporário; subsets diferentes da mesma família precisam
+    // de arquivos diferentes, e o mesmo conteúdo, do mesmo.
+    use bigpdfeditor::fonte_tela::{hash_fonte, nome_temporario_fonte};
+    let subset_a = b"subset-pagina-1";
+    let subset_b = b"subset-pagina-3";
+    let nome_a = nome_temporario_fonte(999, "MamaeQueNosFaz", hash_fonte(subset_a), "ttf");
+    let nome_b = nome_temporario_fonte(999, "MamaeQueNosFaz", hash_fonte(subset_b), "ttf");
+    let nome_a2 = nome_temporario_fonte(999, "MamaeQueNosFaz", hash_fonte(subset_a), "ttf");
+    assert_ne!(nome_a, nome_b, "subsets diferentes, mesmo arquivo");
+    assert_eq!(nome_a, nome_a2, "mesmo conteúdo, arquivo diferente");
+    assert!(nome_a.starts_with("bigpdfeditor-fonte-999-MamaeQueNosFaz-"));
+}

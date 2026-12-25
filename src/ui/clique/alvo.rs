@@ -202,13 +202,27 @@ pub(super) fn resolver_alvos(a: &App, pagina: usize, x: f64, y: f64) -> AlvosPon
             .unwrap_or(false)
             || (caixinha.is_none() && campo.is_none() && paragrafo.is_none())
     });
-    AlvosPonto {
-        imagem_colocada,
-        forma,
-        caixinha,
-        campo,
-        imagem_original,
-        paragrafo,
+    // Duas mesas: cada uma só enxerga os alvos dela, no
+    // clique, no hover, no arrasto e no clique direito —
+    // tudo passa por este resolver. Imagem colocada
+    // (assinatura/inserida) mexe nas duas.
+    match a.mesa {
+        Mesa::Preencher => AlvosPonto {
+            imagem_colocada,
+            forma: None,
+            caixinha,
+            campo,
+            imagem_original: None,
+            paragrafo: None,
+        },
+        Mesa::Editar => AlvosPonto {
+            imagem_colocada,
+            forma,
+            caixinha: None,
+            campo: None,
+            imagem_original,
+            paragrafo,
+        },
     }
 }
 
@@ -478,7 +492,21 @@ pub(super) fn bloco_no_ponto(a: &App, pagina: usize, x: f64, y: f64) -> Option<u
         .enumerate()
         .rev()
         .find(|par| par.1.eh_inserido() && contem(par))
-        .or_else(|| a.estado.blocos.iter().enumerate().find(|par| contem(par)))
+        // Entre blocos do documento sobrepostos (pedaço
+        // homogêneo dentro da caixa do vizinho), a menor
+        // caixa é a tinta que o clique acertou.
+        .or_else(|| {
+            a.estado
+                .blocos
+                .iter()
+                .enumerate()
+                .filter(|par| contem(par))
+                .min_by(|x, y| {
+                    reflow::area_bloco(x.1)
+                        .area()
+                        .total_cmp(&reflow::area_bloco(y.1).area())
+                })
+        })
         .or_else(|| {
             a.estado
                 .blocos

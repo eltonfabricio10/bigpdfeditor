@@ -494,13 +494,12 @@ mod tests {
     pub(in super::super) fn delta_igual_conta_da_copia() {
         // Corrigir sem mudar o nº de linhas não empurra nada.
         assert_eq!(delta_bloco(&bloco("um\ndois!", "um\ndois")), 0.0);
-        // Crescer 2 -> 5 linhas empurra 3 alturas de linha.
-        assert_eq!(delta_bloco(&bloco("a\nb\nc\nd\ne", "a\nb")), 45.0);
-        // Encolher 2 -> 1 puxa uma altura de linha.
-        assert_eq!(delta_bloco(&bloco("só uma", "a\nb")), -15.0);
-        // Apagar tudo puxa a altura original inteira.
-        assert_eq!(delta_bloco(&bloco("", "a\nb")), -36.0);
-        assert_eq!(delta_bloco(&bloco("   ", "a\nb")), -36.0);
+        // Crescer, encolher ou apagar: vizinho nunca mexe
+        // (bloco homogêneo sem empurrar, decisão do Elton).
+        assert_eq!(delta_bloco(&bloco("a\nb\nc\nd\ne", "a\nb")), 0.0);
+        assert_eq!(delta_bloco(&bloco("só uma", "a\nb")), 0.0);
+        assert_eq!(delta_bloco(&bloco("", "a\nb")), 0.0);
+        assert_eq!(delta_bloco(&bloco("   ", "a\nb")), 0.0);
         // Sem edição, sem delta.
         assert_eq!(delta_bloco(&bloco("a\nb", "a\nb")), 0.0);
     }

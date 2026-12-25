@@ -668,7 +668,7 @@ fn editor_nao_aumenta_ao_clicar() {
 }
 
 #[test]
-fn quebra_em_bloco_vazio_empurra_so_o_excesso() {
+fn quebra_em_bloco_vazio_cresce_caixa_sem_empurrar() {
     use bigpdfeditor::reflow;
     let formato = Formatacao {
         tamanho: 12.0,
@@ -694,9 +694,9 @@ fn quebra_em_bloco_vazio_empurra_so_o_excesso() {
         ordem_desenho: usize::MAX,
         largura_pagina: 0.0,
     };
-    // Uma quebra a mais = uma altura de linha (15), não duas.
-    assert_eq!(reflow::delta_empurra(&bloco, 4), 15.0);
-    // Caixa do editor cresce o mesmo que empurra: 36 + 15.
+    // Uma quebra a mais: vizinho parado, caixa cresce.
+    assert_eq!(reflow::delta_empurra(&bloco, 4), 0.0);
+    // Caixa do editor cresce uma altura de linha: 36 + 15.
     assert_eq!(reflow::altura_editor_bloco(&bloco), 51.0);
     // Vazio editando: quebras até as 3 linhas originais
     // não empurram; a 4ª linha empurra só o excesso.
@@ -704,10 +704,10 @@ fn quebra_em_bloco_vazio_empurra_so_o_excesso() {
     assert_eq!(reflow::excesso_quebras_vazio(&bloco), 0.0);
     assert_eq!(reflow::altura_editor_bloco(&bloco), 36.0);
     bloco.texto = "\n\n\n".into();
-    assert_eq!(reflow::excesso_quebras_vazio(&bloco), 15.0);
+    assert_eq!(reflow::excesso_quebras_vazio(&bloco), 0.0);
     assert_eq!(reflow::altura_editor_bloco(&bloco), 51.0);
-    // Fechou vazio: puxa a área inteira, vizinho sobe.
-    assert_eq!(reflow::delta_empurra(&bloco, 4), -36.0);
+    // Fechou vazio: vizinho continua onde estava.
+    assert_eq!(reflow::delta_empurra(&bloco, 4), 0.0);
 }
 
 #[test]

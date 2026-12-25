@@ -194,6 +194,8 @@ pub(in super::super) fn clicar_folha(
             // barra, não marca alterado. Só fecha a seleção,
             // como clicar fora.
             a.selecao = Selecao::Nenhuma;
+            a.editando_bloco = false;
+            a.editando_campo = false;
             drop(a);
             atualizar(app, widgets);
         }

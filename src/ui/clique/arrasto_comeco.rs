@@ -76,51 +76,59 @@ pub(in super::super) fn itens_no_retangulo(
     ret: Retangulo,
 ) -> super::super::janela::SelecaoArea {
     let deslocamentos = deslocamentos_blocos(a);
-    let blocos = a
-        .estado
-        .blocos
-        .iter()
-        .enumerate()
-        .filter(|(i, bloco)| {
-            // Apagado não entra nem pelo retângulo: a área
-            // dele não existe mais pra selecionar/mover.
-            if bloco.pagina != pagina || bloco.apagado() {
-                return false;
-            }
-            let desloc = deslocamentos.get(i).copied().unwrap_or(0.0);
-            let area = Retangulo::new(
-                bloco.area.x + bloco.deslocamento.0,
-                bloco.area.y + bloco.deslocamento.1 + desloc,
-                bloco.largura_atual(),
-                bloco.area.altura,
-            );
-            area.sobreposicao(&ret) > 0.0
-        })
-        .map(|(i, _)| i)
-        .collect();
-    let campos = a
-        .estado
-        .campos
-        .iter()
-        .enumerate()
-        .filter(|(_, campo)| {
-            campo.pagina == pagina
-                && !campo.apagado
-                && campo
-                    .area_texto()
-                    .deslocado(
-                        0.0,
-                        if campo.pagina == campo.pagina_original {
-                            deslocamento_em(a, pagina, campo.area.y)
-                        } else {
-                            0.0
-                        },
-                    )
-                    .sobreposicao(&ret)
-                    > 0.0
-        })
-        .map(|(i, _)| i)
-        .collect();
+    // Retângulo de seleção também respeita a mesa.
+    let editar = a.mesa == super::super::janela::Mesa::Editar;
+    let blocos = if !editar {
+        Vec::new()
+    } else {
+        a.estado
+            .blocos
+            .iter()
+            .enumerate()
+            .filter(|(i, bloco)| {
+                // Apagado não entra nem pelo retângulo: a área
+                // dele não existe mais pra selecionar/mover.
+                if bloco.pagina != pagina || bloco.apagado() {
+                    return false;
+                }
+                let desloc = deslocamentos.get(i).copied().unwrap_or(0.0);
+                let area = Retangulo::new(
+                    bloco.area.x + bloco.deslocamento.0,
+                    bloco.area.y + bloco.deslocamento.1 + desloc,
+                    bloco.largura_atual(),
+                    bloco.area.altura,
+                );
+                area.sobreposicao(&ret) > 0.0
+            })
+            .map(|(i, _)| i)
+            .collect()
+    };
+    let campos = if editar {
+        Vec::new()
+    } else {
+        a.estado
+            .campos
+            .iter()
+            .enumerate()
+            .filter(|(_, campo)| {
+                campo.pagina == pagina
+                    && !campo.apagado
+                    && campo
+                        .area_texto()
+                        .deslocado(
+                            0.0,
+                            if campo.pagina == campo.pagina_original {
+                                deslocamento_em(a, pagina, campo.area.y)
+                            } else {
+                                0.0
+                            },
+                        )
+                        .sobreposicao(&ret)
+                        > 0.0
+            })
+            .map(|(i, _)| i)
+            .collect()
+    };
     let imagens = a
         .estado
         .imagens
@@ -137,59 +145,68 @@ pub(in super::super) fn itens_no_retangulo(
         })
         .map(|(i, _)| i)
         .collect();
-    let originais = a
-        .imagens_originais
-        .iter()
-        .enumerate()
-        .filter(|(_, original)| {
-            original.pagina == pagina
-                && !super::original_ja_mexida(a, original)
-                && original
-                    .area
-                    .deslocado(0.0, deslocamento_em(a, pagina, original.area.y))
-                    .sobreposicao(&ret)
-                    > 0.0
-        })
-        .map(|(i, _)| i)
-        .collect();
+    let originais = if !editar {
+        Vec::new()
+    } else {
+        a.imagens_originais
+            .iter()
+            .enumerate()
+            .filter(|(_, original)| {
+                original.pagina == pagina
+                    && !super::original_ja_mexida(a, original)
+                    && original
+                        .area
+                        .deslocado(0.0, deslocamento_em(a, pagina, original.area.y))
+                        .sobreposicao(&ret)
+                        > 0.0
+            })
+            .map(|(i, _)| i)
+            .collect()
+    };
     // Formas inseridas dentro do retângulo entram também.
-    let mut formas: Vec<usize> = a
-        .estado
-        .formas
-        .iter()
-        .enumerate()
-        .filter(|(_, forma)| {
-            forma.pagina == pagina
-                && !forma.apagada
-                && forma
-                    .area
-                    .deslocado(0.0, deslocamento_em(a, pagina, forma.area.y))
-                    .sobreposicao(&ret)
-                    > 0.0
-        })
-        .map(|(i, _)| i)
-        .collect();
+    let mut formas: Vec<usize> = if !editar {
+        Vec::new()
+    } else {
+        a.estado
+            .formas
+            .iter()
+            .enumerate()
+            .filter(|(_, forma)| {
+                forma.pagina == pagina
+                    && !forma.apagada
+                    && forma
+                        .area
+                        .deslocado(0.0, deslocamento_em(a, pagina, forma.area.y))
+                        .sobreposicao(&ret)
+                        > 0.0
+            })
+            .map(|(i, _)| i)
+            .collect()
+    };
     // Linha/desenho do documento: só vira elemento quando o
     // retângulo de seleção a pega (decisão do Elton — clique
     // simples nela atrapalhava). Converter sem mexer não
     // muda tela nem cópia; mover/apagar pela seleção é que
     // conta. Campo/caixinha/texto continuam os deles: a
     // linha entra junto, sem roubar o clique deles depois.
-    let caminhos: Vec<usize> = a
-        .caminhos
-        .iter()
-        .enumerate()
-        .filter(|(_, caminho)| {
-            caminho.pagina == pagina
-                && caminho.faixas.iter().any(|faixa| {
-                    faixa
-                        .deslocado(0.0, deslocamento_em(a, pagina, faixa.y))
-                        .sobreposicao(&ret)
-                        > 0.0
-                })
-        })
-        .map(|(i, _)| i)
-        .collect();
+    let caminhos: Vec<usize> = if !editar {
+        Vec::new()
+    } else {
+        a.caminhos
+            .iter()
+            .enumerate()
+            .filter(|(_, caminho)| {
+                caminho.pagina == pagina
+                    && caminho.faixas.iter().any(|faixa| {
+                        faixa
+                            .deslocado(0.0, deslocamento_em(a, pagina, faixa.y))
+                            .sobreposicao(&ret)
+                            > 0.0
+                    })
+            })
+            .map(|(i, _)| i)
+            .collect()
+    };
     for caminho in caminhos {
         if let Some(i) = super::selecionar_caminho(a, caminho)
             && !formas.contains(&i)
@@ -592,41 +609,152 @@ pub(in super::super) fn comecar_arrasto(
     true
 }
 
-/// Encaixe suave no centro/margens com guia: devolve (x, y).
+/// Encaixe tipo Canva ao mover (pedido do Elton): guias e
+/// snapping leve no centro e bordas da folha, nas margens
+/// e nas bordas/centros dos vizinhos (blocos, campos,
+/// imagens, formas). Encaixa a borda ou o centro do item
+/// arrastado na linha mais perto dentro da tolerância;
+/// passou dela, solta — sem prender. Devolve (x, y) e
+/// acende a guia na linha encaixada.
 pub(in super::super) fn encaixar(a: &mut App, pagina: usize, area: Retangulo) -> (f64, f64) {
     let (largura_pag, altura_pag) = a.tamanhos.get(pagina).copied().unwrap_or((595.0, 842.0));
     let margens = a.estado.margens;
     let tolerancia = 6.0 / a.zoom.max(0.25);
-    let mut x = area.x;
-    let mut y = area.y;
-    let mut guia_x = None;
-    for alvo in [
-        (largura_pag - area.largura) / 2.0,
-        margens.esquerda,
-        largura_pag - margens.direita - area.largura,
-    ] {
-        if (x - alvo).abs() <= tolerancia {
-            x = alvo.max(0.0);
-            guia_x = Some(x + area.largura / 2.0);
-            break;
+    // Vizinhos da página, menos o próprio item arrastado e
+    // os da seleção por área (andam junto).
+    let na_selecao = |tipo: u8, i: usize| {
+        a.selecao_area.as_ref().is_some_and(|sel| match tipo {
+            0 => sel.blocos.contains(&i),
+            1 => sel.campos.contains(&i),
+            2 => sel.imagens.contains(&i),
+            _ => sel.formas.contains(&i),
+        })
+    };
+    let mut vizinhos: Vec<Retangulo> = Vec::new();
+    for (i, bloco) in a.estado.blocos.iter().enumerate() {
+        if bloco.pagina == pagina
+            && !bloco.apagado()
+            && a.selecao != Selecao::Bloco(i)
+            && !na_selecao(0, i)
+        {
+            vizinhos.push(reflow::area_bloco(bloco));
         }
     }
-    let mut guia_y = None;
-    for alvo in [
-        (altura_pag - area.altura) / 2.0,
-        margens.cima,
-        altura_pag - margens.baixo - area.altura,
-    ] {
-        if (y - alvo).abs() <= tolerancia {
-            y = alvo.max(0.0);
-            guia_y = Some(y + area.altura / 2.0);
-            break;
+    for (i, campo) in a.estado.campos.iter().enumerate() {
+        if campo.pagina == pagina
+            && !campo.apagado
+            && a.selecao != Selecao::Campo(i)
+            && !na_selecao(1, i)
+        {
+            vizinhos.push(campo.area_texto());
         }
     }
+    for (i, imagem) in a.estado.imagens.iter().enumerate() {
+        if imagem.pagina == pagina
+            && !imagem.apagada
+            && a.selecao != Selecao::Imagem(i)
+            && !na_selecao(2, i)
+        {
+            vizinhos.push(imagem.area);
+        }
+    }
+    for (i, forma) in a.estado.formas.iter().enumerate() {
+        if forma.pagina == pagina
+            && !forma.apagada
+            && a.selecao != Selecao::Forma(i)
+            && !na_selecao(3, i)
+        {
+            vizinhos.push(forma.area);
+        }
+    }
+    // Prioridade 0 = vizinho (realocar mantendo o
+    // alinhamento do bloco anterior/parágrafo é o uso
+    // real), 1 = folha/margem. No eixo X ancora borda
+    // esquerda, centro e direita; no Y topo, centro, base
+    // da última linha e pé — linha de base do vizinho
+    // ≈ pé da tinta menos a descida (~20% da altura da
+    // linha única; em bloco de várias linhas a última
+    // linha manda).
+    let mut linhas_x: Vec<(f64, u8)> = vec![
+        (0.0, 1),
+        (largura_pag / 2.0, 1),
+        (largura_pag, 1),
+        (margens.esquerda, 1),
+        (largura_pag - margens.direita, 1),
+    ];
+    let mut linhas_y: Vec<(f64, u8)> = vec![
+        (0.0, 1),
+        (altura_pag / 2.0, 1),
+        (altura_pag, 1),
+        (margens.cima, 1),
+        (altura_pag - margens.baixo, 1),
+    ];
+    for vizinho in &vizinhos {
+        linhas_x.extend([
+            (vizinho.x, 0),
+            (vizinho.x + vizinho.largura / 2.0, 0),
+            (vizinho.direita(), 0),
+        ]);
+        linhas_y.extend([
+            (vizinho.y, 0),
+            (vizinho.y + vizinho.altura / 2.0, 0),
+            (vizinho.baixo() - vizinho.altura.min(24.0) * 0.2, 0),
+            (vizinho.baixo(), 0),
+        ]);
+    }
+    let (x, guia_x) = encaixar_eixo(
+        area.x,
+        &[0.0, area.largura / 2.0, area.largura],
+        &linhas_x,
+        tolerancia,
+    );
+    let (y, guia_y) = encaixar_eixo(
+        area.y,
+        &[
+            0.0,
+            area.altura / 2.0,
+            area.altura - area.altura.min(24.0) * 0.2,
+            area.altura,
+        ],
+        &linhas_y,
+        tolerancia,
+    );
     a.guia = if guia_x.is_some() || guia_y.is_some() {
         Some((pagina, guia_x, guia_y))
     } else {
         None
     };
-    (x, y)
+    (x.max(0.0), y.max(0.0))
+}
+
+/// Um eixo do encaixe: âncoras do item (na ordem de
+/// prioridade — esquerda/topo, centro, direita/base) na
+/// linha mais perto; vizinho (prioridade 0) ganha da folha
+/// no empate. Pura e testável.
+pub(in super::super) fn encaixar_eixo(
+    pos: f64,
+    ancoras: &[f64],
+    linhas: &[(f64, u8)],
+    tolerancia: f64,
+) -> (f64, Option<f64>) {
+    let mut melhor: Option<(f64, f64, f64)> = None; // (pontuação, nova pos, linha)
+    for (linha, prioridade) in linhas {
+        for (indice, ancora) in ancoras.iter().enumerate() {
+            let nova = linha - ancora;
+            let diferenca = (nova - pos).abs();
+            if diferenca > tolerancia {
+                continue;
+            }
+            // Perto manda; no quase-empate, vizinho e âncora
+            // prioritária (esquerda) vencem.
+            let pontuacao = diferenca + f64::from(*prioridade) * 0.75 + indice as f64 * 0.5;
+            if melhor.is_none_or(|(p, _, _)| pontuacao < p) {
+                melhor = Some((pontuacao, nova, *linha));
+            }
+        }
+    }
+    match melhor {
+        Some((_, nova, linha)) => (nova, Some(linha)),
+        None => (pos, None),
+    }
 }

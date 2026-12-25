@@ -42,47 +42,14 @@ pub fn linhas_originais_bloco(bloco: &Bloco) -> f64 {
 }
 
 /// Quanto o bloco editado empurra o conteúdo abaixo dele:
-/// só linha a mais/menos ou espaçamento/tamanho mudado
-/// empurra. Editar um caractere mantendo linhas e
-/// espaçamento empurra zero — a conta antiga comparava
-/// com entrelinha simples genérica e vizinho descia
-/// mesmo sem nada crescer (ficha, Gabarito, Poemas).
-/// Mesma conta na prévia e na cópia salva.
-pub fn delta_empurra(bloco: &Bloco, linhas_novas: usize) -> f64 {
-    if bloco.eh_inserido() || !bloco.foi_editado() {
-        return 0.0;
-    }
-    if bloco.texto.trim().is_empty() {
-        return -bloco.area.altura;
-    }
-    let altura_linha = bloco.formato.altura_linha();
-    let altura_original = bloco.formato_original.altura_linha();
-    if !altura_linha.is_finite() || altura_linha <= 0.0 || !bloco.area.altura.is_finite() {
-        return 0.0;
-    }
-    let originais = linhas_originais_bloco(bloco);
-    // Texto original já quebrava em tantas linhas quanto o
-    // editado (verso caligráfico: linhas fundidas na
-    // detecção subestimavam as originais e editar um
-    // caractere empurrava 126 pt): sem linha a mais, sem
-    // empurrão.
-    if (altura_linha - altura_original).abs() < 0.01 && linhas_novas as f64 > originais {
-        let largura = largura_bloco(bloco);
-        let originais_quebradas =
-            quebrar_paragrafo(&bloco.texto_original, largura, &bloco.formato_original).len();
-        // Só confia na quebra do original quando a estimativa
-        // errou feio (linhas fundidas: diferença de 2+). Com
-        // diferença de 1 é a fonte da tela um fio mais larga:
-        // a prévia desenha a linha a mais de verdade e o
-        // vizinho tem que descer, senão sobrepõe a lista
-        // (título Participações do vídeo).
-        if linhas_novas <= originais_quebradas && originais_quebradas as f64 >= originais + 2.0 {
-            return 0.0;
-        }
-    }
-    let delta = (linhas_novas as f64 - originais) * altura_linha
-        + originais * (altura_linha - altura_original);
-    if delta.is_finite() { delta } else { 0.0 }
+/// ZERO, sempre (decisão do Elton, 2026-12-25). PDF não é
+/// doc: bloco homogêneo edita no lugar, cresce transbordando
+/// ou quebrando dentro da caixa, e o vizinho nunca mexe.
+/// A função fica como conta única pra prévia, editor e cópia
+/// concordarem no zero — reintroduzir empurrão aqui volta a
+/// bagunçar a página inteira a cada edição.
+pub fn delta_empurra(_bloco: &Bloco, _linhas_novas: usize) -> f64 {
+    0.0
 }
 
 /// Base da linha redesenhada a partir do topo da área
@@ -122,26 +89,15 @@ pub fn posicao_linha(
     }
 }
 
-/// Editando bloco vazio (apagou tudo e deu Enter): as
-/// quebras até o nº de linhas original não empurram nada
-/// — o vizinho fica onde estava, sem subir por trás do
-/// editor. Quebra além disso empurra só o excesso, uma
-/// altura de linha por Enter, sem a caixa passar por
-/// cima do vizinho nem empurrar demais.
-pub fn excesso_quebras_vazio(bloco: &Bloco) -> f64 {
-    if bloco.eh_inserido() || !bloco.texto.trim().is_empty() {
-        return 0.0;
-    }
-    let linhas = bloco.texto.matches('\n').count() as f64 + 1.0;
-    ((linhas - linhas_originais_bloco(bloco)) * bloco.formato.altura_linha()).max(0.0)
+/// Quebras em bloco vazio também não empurram: a caixa do
+/// editor cresce por cima do espaço dela, vizinho parado.
+pub fn excesso_quebras_vazio(_bloco: &Bloco) -> f64 {
+    0.0
 }
 
-/// Altura do editor do bloco: área original + o delta que
-/// ele empurra. Trocar a base pra linhas × altura de
-/// linha fazia a caixa crescer mais que o empurrão a cada
-/// quebra (a área é a caixa da tinta, menor que linhas ×
-/// entrelinha). Vazio editando mantém a área e só cresce
-/// pelo excesso de quebras.
+/// Altura do editor do bloco: área original mais o excesso
+/// de linhas novas — a caixa cresce pra baixo por cima do
+/// espaço dela, sem empurrar vizinho nenhum.
 pub fn altura_editor_bloco(bloco: &Bloco) -> f64 {
     let altura_linha = bloco.formato.altura_linha();
     if bloco.eh_inserido() {
@@ -151,9 +107,12 @@ pub fn altura_editor_bloco(bloco: &Bloco) -> f64 {
         return bloco.area.altura.max(altura_linha * 0.8);
     }
     if bloco.texto.trim().is_empty() {
-        return (bloco.area.altura + excesso_quebras_vazio(bloco)).max(altura_linha);
+        let quebras = bloco.texto.matches('\n').count() as f64;
+        let excesso = (quebras - (linhas_originais_bloco(bloco) - 1.0)).max(0.0);
+        return (bloco.area.altura + excesso * altura_linha).max(altura_linha);
     }
-    (bloco.area.altura + delta_empurra(bloco, linhas_bloco(bloco))).max(altura_linha)
+    let excesso = (linhas_bloco(bloco) as f64 - linhas_originais_bloco(bloco)).max(0.0);
+    (bloco.area.altura + excesso * altura_linha).max(altura_linha)
 }
 
 /// Linhas do bloco medindo pelos trechos de estilo (small
@@ -228,11 +187,15 @@ pub fn area_bloco(bloco: &Bloco) -> Retangulo {
     } else if !bloco.foi_editado() {
         bloco.area.altura
     } else if bloco.texto.trim().is_empty() {
-        bloco.area.altura + excesso_quebras_vazio(bloco)
+        let quebras = bloco.texto.matches('\n').count() as f64;
+        let excesso = (quebras - (linhas_originais_bloco(bloco) - 1.0)).max(0.0);
+        bloco.area.altura + excesso * bloco.formato.altura_linha()
     } else {
         // Sem piso de altura de linha: editou sem mudar o
-        // nº de linhas, a caixa é a mesma do hover.
-        (bloco.area.altura + delta_empurra(bloco, linhas_bloco(bloco))).max(1.0)
+        // nº de linhas, a caixa é a mesma do hover. Linha a
+        // mais cresce a caixa pra baixo, vizinho parado.
+        let excesso = (linhas_bloco(bloco) as f64 - linhas_originais_bloco(bloco)).max(0.0);
+        (bloco.area.altura + excesso * bloco.formato.altura_linha()).max(1.0)
     };
     // Linha única com a fonte da tela mais larga que a área
     // detectada (rótulo de caixinha "Hidráulica": área 52,

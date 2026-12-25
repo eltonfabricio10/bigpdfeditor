@@ -285,3 +285,34 @@ fn redimensionar_nao_ultrapassa_a_folha() {
     let n = super::super::prender_na_pagina(n, ini, (1, 0), pagina);
     assert_eq!((n.direita(), n.altura), (595.0, 100.0));
 }
+
+#[test]
+pub(in super::super) fn encaixe_guia_vizinho_e_folha_sem_prender() {
+    let ancoras = [0.0, 40.0, 80.0];
+    // Borda esquerda perto da borda do vizinho (x=200).
+    assert_eq!(
+        super::encaixar_eixo(196.0, &ancoras, &[(0.0, 1), (297.5, 1), (200.0, 0)], 6.0),
+        (200.0, Some(200.0))
+    );
+    // Centro do item no centro da folha.
+    assert_eq!(
+        super::encaixar_eixo(255.0, &ancoras, &[(297.5, 1)], 6.0),
+        (257.5, Some(297.5))
+    );
+    // Borda direita na margem direita.
+    assert_eq!(
+        super::encaixar_eixo(456.0, &ancoras, &[(539.0, 1)], 6.0),
+        (459.0, Some(539.0))
+    );
+    // Vizinho ganha da folha no quase-empate: esquerda do
+    // vizinho a 4, centro da folha a 3,5 — fica o vizinho.
+    assert_eq!(
+        super::encaixar_eixo(196.0, &ancoras, &[(239.5, 1), (200.0, 0)], 6.0),
+        (200.0, Some(200.0))
+    );
+    // Longe de tudo: não prende, sem guia.
+    assert_eq!(
+        super::encaixar_eixo(100.0, &ancoras, &[(200.0, 0), (297.5, 1)], 6.0),
+        (100.0, None)
+    );
+}

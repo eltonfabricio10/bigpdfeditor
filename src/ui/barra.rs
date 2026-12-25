@@ -74,6 +74,9 @@ pub enum ContextoPainel {
     Imagem,
     Forma,
     Nada,
+    /// Mesa Preencher sem seleção: dados guardados, sem
+    /// controles de documento/inserir da mesa Editar.
+    Preencher,
 }
 
 /// Ajustes da imagem selecionada pro painel.
@@ -147,7 +150,7 @@ pub struct Barra {
     grupo_forma: gtk4::Box,
     conteudos_aba: Vec<gtk4::Box>,
     contexto_atual: std::cell::Cell<Option<ContextoPainel>>,
-    abas_lembradas: std::cell::Cell<[usize; 6]>,
+    abas_lembradas: std::cell::Cell<[usize; 7]>,
     rotulo_alinhar_folha: gtk4::Label,
     botoes_alinhar: Vec<gtk4::Button>,
     rotulo_layout: gtk4::Label,

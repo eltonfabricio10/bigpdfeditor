@@ -213,6 +213,10 @@ pub(super) fn ligar_folha(app: &Compartilhado, widgets: &Tela) {
                 confirmar_saida(&app, &widgets2);
                 gtk4::glib::Propagation::Stop
             } else {
+                // Processo fechando: temporários de fonte podem
+                // sair (durante a vida, nunca — Pango aponta
+                // pra eles).
+                app.borrow_mut().apagar_fontes_temp();
                 gtk4::glib::Propagation::Proceed
             }
         });

@@ -189,6 +189,7 @@ impl Barra {
             ContextoPainel::Imagem => 2,
             ContextoPainel::Forma => 3,
             ContextoPainel::Nada => 4,
+            ContextoPainel::Preencher => 6,
         }
     }
 
@@ -246,6 +247,9 @@ impl Barra {
                 (textos.grupo_pagina, "file-text", vec![&self.grupo_pagina]),
                 (textos.layout_pagina, "layout", vec![&self.grupo_layout]),
             ],
+            ContextoPainel::Preencher => {
+                vec![(textos.dados_guardados, "user", vec![&self.grupo_dados])]
+            }
         };
         self.atualizando.set(true);
         while let Some(filho) = self.faixa_abas.first_child() {
@@ -390,7 +394,9 @@ impl Barra {
         extras: &PainelExtras,
     ) {
         self.titulo.set_text(match contexto {
-            ContextoPainel::Campo | ContextoPainel::Caixinha => textos.preencher,
+            ContextoPainel::Campo | ContextoPainel::Caixinha | ContextoPainel::Preencher => {
+                textos.preencher
+            }
             ContextoPainel::Paragrafo => textos.editar_texto,
             ContextoPainel::Imagem => textos.imagem,
             ContextoPainel::Forma => textos.forma,

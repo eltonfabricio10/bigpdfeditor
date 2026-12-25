@@ -224,41 +224,68 @@ pub(in super::super) fn resolver_fonte_tela(app: &Compartilhado, widgets: &Tela)
                 )
             });
         if let Some(embutida) = extraida {
-            // Arquivo temporário seguro, fora do projeto, só pra
-            // edição; apagado ao fechar/trocar de documento.
-            let temporario = std::env::temp_dir().join(format!(
-                "bigpdfeditor-fonte-{}-{}.{}",
-                std::process::id(),
-                nome.chars()
-                    .filter(|c| c.is_alphanumeric())
-                    .collect::<String>(),
-                embutida.extensao
-            ));
-            let escreveu = std::fs::write(&temporario, &embutida.bytes).is_ok();
-            if escreveu {
-                #[cfg(unix)]
-                {
-                    use std::os::unix::fs::PermissionsExt;
-                    let _ = std::fs::set_permissions(
-                        &temporario,
-                        std::fs::Permissions::from_mode(0o600),
-                    );
-                }
-                // Família como o sistema lê do arquivo, a que
-                // corresponde ao nome do documento: a lista
-                // vem `DejaVu Sans,DejaVu Sans Condensed` e a
-                // primeira perdia a largura condensada.
-                let familia = std::process::Command::new("fc-query")
-                    .args(["-f", "%{family}", temporario.to_string_lossy().as_ref()])
-                    .output()
-                    .ok()
-                    .and_then(|saida| {
-                        bigpdfeditor::fonte_tela::familia_preferida(
-                            &String::from_utf8_lossy(&saida.stdout),
-                            &nome,
-                        )
-                    });
-                let carregou = familia.is_some()
+            // Mesmo conteúdo já registrado neste processo: reusa
+            // sem reescrever nem registrar de novo. Arquivo
+            // registrado nunca muda nem some enquanto o Pango
+            // aponta pra ele (subset sem tabela de nomes tem a
+            // família = nome do arquivo; apagar/sobrescrever
+            // era o `file not found` no log do Elton).
+            let hash = bigpdfeditor::fonte_tela::hash_fonte(&embutida.bytes);
+            let registrada = app.borrow().fontes_registradas.get(&hash).cloned();
+            if let Some(registrada) = registrada {
+                bigpdfeditor::reflow::registrar_fonte_medida(&nome, embutida.bytes.clone());
+                bigpdfeditor::reflow::registrar_fonte_medida(&registrada.0, embutida.bytes.clone());
+                embutida_nome = Some(registrada);
+            } else {
+                // Arquivo temporário seguro, fora do projeto, só pra
+                // edição; nome único por conteúdo (subsets diferentes
+                // da mesma família não se sobrescrevem) e apagado só
+                // ao fechar o processo.
+                let temporario =
+                    std::env::temp_dir().join(bigpdfeditor::fonte_tela::nome_temporario_fonte(
+                        std::process::id(),
+                        &nome,
+                        hash,
+                        embutida.extensao,
+                    ));
+                // create_new: nunca truncar arquivo que o fontconfig
+                // já conhece. Sobrou de processo morto com mesmo
+                // nome+hash, o conteúdo é o mesmo — reusa.
+                let escreveu = {
+                    use std::io::Write;
+                    match std::fs::OpenOptions::new()
+                        .write(true)
+                        .create_new(true)
+                        .open(&temporario)
+                    {
+                        Ok(mut arquivo) => arquivo.write_all(&embutida.bytes).is_ok(),
+                        Err(_) => temporario.exists(),
+                    }
+                };
+                if escreveu {
+                    #[cfg(unix)]
+                    {
+                        use std::os::unix::fs::PermissionsExt;
+                        let _ = std::fs::set_permissions(
+                            &temporario,
+                            std::fs::Permissions::from_mode(0o600),
+                        );
+                    }
+                    // Família como o sistema lê do arquivo, a que
+                    // corresponde ao nome do documento: a lista
+                    // vem `DejaVu Sans,DejaVu Sans Condensed` e a
+                    // primeira perdia a largura condensada.
+                    let familia = std::process::Command::new("fc-query")
+                        .args(["-f", "%{family}", temporario.to_string_lossy().as_ref()])
+                        .output()
+                        .ok()
+                        .and_then(|saida| {
+                            bigpdfeditor::fonte_tela::familia_preferida(
+                                &String::from_utf8_lossy(&saida.stdout),
+                                &nome,
+                            )
+                        });
+                    let carregou = familia.is_some()
                     && widgets
                         .texto
                         .pango_context()
@@ -307,33 +334,38 @@ pub(in super::super) fn resolver_fonte_tela(app: &Compartilhado, widgets: &Tela)
                             }
                         })
                         .unwrap_or(false);
-                if carregou {
-                    // Medir quebra com a fonte real, não a
-                    // genérica (prévia/editor fiéis à folha).
-                    bigpdfeditor::reflow::registrar_fonte_medida(&nome, embutida.bytes.clone());
-                    if let Some(familia) = &familia {
-                        bigpdfeditor::reflow::registrar_fonte_medida(
-                            familia,
-                            embutida.bytes.clone(),
-                        );
+                    if carregou {
+                        // Medir quebra com a fonte real, não a
+                        // genérica (prévia/editor fiéis à folha).
+                        bigpdfeditor::reflow::registrar_fonte_medida(&nome, embutida.bytes.clone());
+                        if let Some(familia) = &familia {
+                            bigpdfeditor::reflow::registrar_fonte_medida(
+                                familia,
+                                embutida.bytes.clone(),
+                            );
+                        }
+                        // Estilo da face: metadado da fonte OU nome
+                        // no documento (subset apaga o peso do
+                        // OS/2 mas o BaseFont continua Arial-Bold;
+                        // sem isso o CSS pede bold de novo e o
+                        // fontconfig engrossa por cima).
+                        let (_, nome_negrito, nome_italico) =
+                            bigpdfeditor::fonte::inferir_estilo(&nome);
+                        embutida_nome = familia.map(|familia| {
+                            (
+                                familia,
+                                embutida.negrito_face || nome_negrito,
+                                embutida.italico_face || nome_italico,
+                            )
+                        });
+                        let mut a = app.borrow_mut();
+                        a.fontes_temp.push(temporario);
+                        if let Some(registrada) = &embutida_nome {
+                            a.fontes_registradas.insert(hash, registrada.clone());
+                        }
+                    } else {
+                        let _ = std::fs::remove_file(&temporario);
                     }
-                    // Estilo da face: metadado da fonte OU nome
-                    // no documento (subset apaga o peso do
-                    // OS/2 mas o BaseFont continua Arial-Bold;
-                    // sem isso o CSS pede bold de novo e o
-                    // fontconfig engrossa por cima).
-                    let (_, nome_negrito, nome_italico) =
-                        bigpdfeditor::fonte::inferir_estilo(&nome);
-                    embutida_nome = familia.map(|familia| {
-                        (
-                            familia,
-                            embutida.negrito_face || nome_negrito,
-                            embutida.italico_face || nome_italico,
-                        )
-                    });
-                    app.borrow_mut().fontes_temp.push(temporario);
-                } else {
-                    let _ = std::fs::remove_file(&temporario);
                 }
             }
         }

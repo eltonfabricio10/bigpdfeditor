@@ -64,6 +64,7 @@ pub fn construir(
         tamanhos_originais: Vec::new(),
         fontes_tela: HashMap::new(),
         fontes_temp: Vec::new(),
+        fontes_registradas: HashMap::new(),
         manter_proporcao: true,
         cortando: None,
         inserindo_caixa_texto: false,
@@ -78,6 +79,7 @@ pub fn construir(
         zoom_previa: false,
         escala_tela: 1.0,
         selecao: Selecao::Nenhuma,
+        mesa: Mesa::Preencher,
         editando_bloco: false,
         edicao_congelada: None,
         editando_campo: false,
@@ -159,6 +161,18 @@ pub fn construir(
     let salvar = icones::botao("device-floppy", textos.salvar_copia_dica);
     let desfazer = icones::botao("arrow-back-up", textos.desfazer_dica);
     let refazer = icones::botao("arrow-forward-up", textos.refazer_dica);
+    // Seletor de mesa: dois botões ligados, nomeados, estado
+    // visível. Preencher é o uso pesado: nasce nela.
+    let mesa_preencher = gtk4::ToggleButton::with_label(textos.preencher);
+    let mesa_editar = gtk4::ToggleButton::with_label(textos.menu_editar);
+    mesa_editar.set_group(Some(&mesa_preencher));
+    mesa_preencher.set_active(true);
+    mesa_preencher.set_tooltip_text(Some(textos.preencher));
+    mesa_editar.set_tooltip_text(Some(textos.editar_texto));
+    let mesas = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
+    mesas.add_css_class("linked");
+    mesas.append(&mesa_preencher);
+    mesas.append(&mesa_editar);
     let (botao_data, rotulo_data) = botao_texto("calendar", textos.data_de_hoje);
     let (botao_assinatura, rotulo_assinatura) = botao_texto("signature", textos.assinatura);
     let zoom_menos = icones::botao("zoom-out", textos.diminuir_zoom);
@@ -194,6 +208,8 @@ pub fn construir(
     ferramentas.append(&separador());
     ferramentas.append(&abrir);
     ferramentas.append(&salvar);
+    ferramentas.append(&separador());
+    ferramentas.append(&mesas);
     ferramentas.append(&separador());
     ferramentas.append(&desfazer);
     ferramentas.append(&refazer);
@@ -433,6 +449,8 @@ pub fn construir(
         camada_layout,
         rotulo_data,
         rotulo_assinatura,
+        mesa_preencher: mesa_preencher.clone(),
+        mesa_editar: mesa_editar.clone(),
         botao_data: botao_data.clone(),
         botao_assinatura: botao_assinatura.clone(),
         vazio,
@@ -476,6 +494,35 @@ pub fn construir(
             botao_assinatura,
         },
     );
+
+    for (botao, mesa) in [
+        (&widgets.mesa_preencher, Mesa::Preencher),
+        (&widgets.mesa_editar, Mesa::Editar),
+    ] {
+        let app2 = app.clone();
+        let widgets2 = widgets.clone();
+        botao.connect_toggled(move |botao| {
+            if !botao.is_active() || app2.borrow().mesa == mesa {
+                return;
+            }
+            // Trocar de mesa fecha a edição aberta e limpa a
+            // seleção: alvo da outra mesa não fica pendurado.
+            flush_editor(&app2, &widgets2);
+            {
+                let mut a = app2.borrow_mut();
+                a.mesa = mesa;
+                a.selecao = Selecao::Nenhuma;
+                a.editando_bloco = false;
+                a.editando_campo = false;
+                a.hover = None;
+                a.selecao_area = None;
+                a.inserindo_caixa_texto = false;
+                a.inserindo_forma = None;
+                a.cortando = None;
+            }
+            atualizar(&app2, &widgets2);
+        });
+    }
 
     retraduzir(&app, &widgets);
     atualizar(&app, &widgets);
@@ -586,6 +633,14 @@ pub(in super::super) fn retraduzir(app: &Compartilhado, widgets: &Tela) {
         if rtl { "chevron-left" } else { "chevron-right" },
         18,
     )));
+    widgets.mesa_preencher.set_label(textos.preencher);
+    widgets.mesa_editar.set_label(textos.menu_editar);
+    widgets
+        .mesa_preencher
+        .set_tooltip_text(Some(textos.preencher));
+    widgets
+        .mesa_editar
+        .set_tooltip_text(Some(textos.editar_texto));
     widgets.rotulo_data.set_text(textos.data_de_hoje);
     widgets.rotulo_assinatura.set_text(textos.assinatura);
     widgets.vazio.set_title(textos.tela_vazia_titulo);

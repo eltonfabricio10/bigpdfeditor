@@ -355,7 +355,11 @@ pub(super) fn reconstruir_pagina(
                 ops_base.extend(estruturais);
                 continue;
             }
-            // Grupo dentro de um bloco editado: sai (será redesenhado).
+            // Grupo dentro de um bloco editado: sai (será
+            // redesenhado). Só se o estilo do grupo é o do
+            // bloco: bloco homogêneo editado não apaga o
+            // pedaço vizinho de outro estilo que cai dentro
+            // da caixa dele (negrito no meio da linha).
             let dono = editado_info.iter().find(|e| {
                 let bloco = &estado.blocos[e.indice];
                 // Caixa inserida não é dona de texto nenhum:
@@ -366,6 +370,7 @@ pub(super) fn reconstruir_pagina(
                     && bloco.pagina_original == indice
                     && grupo.tipo == Tipo::Texto
                     && grupo_da_area(grupo, &bloco.area)
+                    && grupo_estilo_do_bloco(doc, recursos, grupo, bloco)
             });
             if let Some(info) = dono {
                 if !inseriu_redesenho.contains(&info.indice) {
@@ -646,5 +651,36 @@ pub(super) fn reconstruir_pagina(
         tela,
         ops_base,
         editado_info,
+    }
+}
+
+/// O grupo de texto é do estilo original do bloco?
+/// Negrito/itálico da fonte do recurso, cor e tamanho
+/// conferem com o formato original. Sem recurso legível,
+/// vale o comportamento antigo (área manda) pra não
+/// sobrar fantasma.
+fn grupo_estilo_do_bloco(
+    doc: &Document,
+    recursos: &Dictionary,
+    grupo: &Grupo,
+    bloco: &crate::modelo::Bloco,
+) -> bool {
+    let original = &bloco.formato_original;
+    if grupo.tamanho_fonte > 0.0 && (grupo.tamanho_fonte - original.tamanho).abs() > 0.6 {
+        return false;
+    }
+    if let Some(cor) = grupo.cor
+        && cor != original.cor
+    {
+        return false;
+    }
+    let Some(nome) = grupo.recurso.as_deref() else {
+        return true;
+    };
+    let estilo =
+        crate::fonte::analisar_original(doc, recursos, nome).map(|o| (o.negrito, o.italico));
+    match estilo {
+        Some((negrito, italico)) => negrito == original.negrito && italico == original.italico,
+        None => true,
     }
 }

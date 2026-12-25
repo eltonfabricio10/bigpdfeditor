@@ -62,8 +62,9 @@ fn editar_mantendo_linhas_nao_empurra_com_qualquer_espacamento() {
             0.0,
             "espacamento {espacamento} empurrou sem linha nova"
         );
-        // Linha a mais empurra só ela.
-        assert!((reflow::delta_empurra(&b, 3) - passo).abs() < 0.01);
+        // Linha a mais também não empurra: caixa cresce,
+        // vizinho parado (bloco homogêneo sem reflow).
+        assert_eq!(reflow::delta_empurra(&b, 3), 0.0);
     }
 }
 
@@ -256,10 +257,10 @@ fn titulo_centrado_curto_que_cresce_expande_sem_quebrar() {
 }
 
 #[test]
-fn linha_unica_que_nao_cabe_na_folha_quebra_e_empurra() {
+fn linha_unica_que_nao_cabe_na_folha_quebra_sem_empurrar() {
     // Título longo à esquerda + palavras: nem expandindo
-    // até a margem cabe — quebra e empurra o vizinho, sem
-    // sobrepor a lista (Participações do vídeo).
+    // até a margem cabe — quebra dentro da caixa, sem
+    // empurrar o vizinho (Participações do vídeo).
     let formato = Formatacao {
         tamanho: 22.0,
         alinhamento: Alinhamento::Esquerda,
@@ -271,7 +272,7 @@ fn linha_unica_que_nao_cabe_na_folha_quebra_e_empurra() {
     b.texto.push_str(" teste de editar");
     let linhas = reflow::linhas_bloco(&b);
     assert_eq!(linhas, 2);
-    assert!(reflow::delta_empurra(&b, linhas) > 0.0);
+    assert_eq!(reflow::delta_empurra(&b, linhas), 0.0);
     // Um caractere a mais continua numa linha só.
     let mut c = b.clone();
     c.texto = format!("{}x", c.texto_original);

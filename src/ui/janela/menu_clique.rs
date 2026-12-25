@@ -103,9 +103,27 @@ pub(in super::super) fn colar_area_transferencia(app: &Compartilhado, widgets: &
                             bloco.trechos.clear();
                         }
                     }
+                    _ if a.mesa == Mesa::Editar => {
+                        // Branco na mesa Editar: caixa de texto
+                        // inserida, não campo de preencher.
+                        let (largura_pag, altura_pag) = a.tamanho_pagina();
+                        let pagina = a.pagina;
+                        let margens = a.estado.margens;
+                        let mut formato = a.config.formato_padrao.clone();
+                        formato.cor = Cor::PRETO;
+                        let mut bloco = Bloco::caixa_texto_no_ponto(
+                            pagina,
+                            (margens.esquerda, altura_pag / 2.0),
+                            (largura_pag, altura_pag),
+                            formato,
+                        );
+                        bloco.texto = texto.trim().to_string();
+                        a.estado.blocos.push(bloco);
+                        a.selecao = Selecao::Bloco(a.estado.blocos.len() - 1);
+                    }
                     _ => {
-                        // Branco: texto colado vira campo de texto
-                        // movível no meio da página.
+                        // Branco na mesa Preencher: texto colado
+                        // vira campo movível no meio da página.
                         let (largura_pag, altura_pag) = a.tamanho_pagina();
                         let pagina = a.pagina;
                         let margens = a.estado.margens;

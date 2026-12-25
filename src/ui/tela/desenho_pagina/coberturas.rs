@@ -50,15 +50,10 @@ pub(super) fn desenhar_coberturas(
             if !bloco.foi_editado() && !selecionado {
                 continue;
             }
-            // Apagado e fora de edição: cobertura zero de
-            // verdade. Sem isto sobrava a faixinha do respiro
-            // (+4) pintada onde a área era, por cima do
-            // vizinho que subiu pro lugar. Editando ele, a
-            // cobertura inteira continua (vizinho não vaza
-            // pra dentro do editor).
-            if bloco.apagado() && !selecionado {
-                continue;
-            }
+            // Apagado: cobertura da área original inteira,
+            // senão o texto original continua aparecendo na
+            // prévia (fantasma) — sem empurrão, vizinho não
+            // sobe pra tapar.
             // Cobre o texto original onde ele está no fundo: na
             // posição deslocada pelos editados acima. Ao
             // encolher, cobre só até onde o bloco novo alcança —

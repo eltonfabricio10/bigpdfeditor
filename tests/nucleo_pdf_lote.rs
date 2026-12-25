@@ -1221,15 +1221,15 @@ fn cropbox_deslocado_e_rotacao_estoura_pra_pagina_extra() {
     assert_eq!(copia_doc.get_pages().len(), 2);
     let pagina1 = copia_doc.extract_text(&[1]).unwrap_or_default();
     let pagina2 = copia_doc.extract_text(&[2]).unwrap_or_default();
-    // O texto abaixo foi empurrado pra fora do recorte: vai
-    // pra página extra, não fica desenhado na faixa cortada.
+    // Vizinho fica na página 1; só as linhas do bloco
+    // editado que estouram vão pra extra.
     assert!(
-        !pagina1.contains("Texto abaixo do paragrafo"),
-        "texto empurrado ficou na faixa recortada: {pagina1}"
+        pagina1.contains("Texto abaixo do paragrafo"),
+        "vizinho sumiu da página 1: {pagina1}"
     );
     assert!(
-        pagina2.contains("Texto abaixo do paragrafo"),
-        "texto empurrado não foi pra extra: p1={pagina1:?} p2={pagina2:?}"
+        pagina2.contains("Linha nova"),
+        "estouro do editado não foi pra extra: p1={pagina1:?} p2={pagina2:?}"
     );
     // Página extra herda CropBox e Rotate.
     let extra_id = copia_doc.get_pages()[&2];

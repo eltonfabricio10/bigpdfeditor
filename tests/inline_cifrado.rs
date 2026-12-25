@@ -436,7 +436,7 @@ fn inline_apagar_some_e_substituir_troca() {
 }
 
 #[test]
-fn inline_desce_com_bloco_editado_e_overlay_preserva() {
+fn inline_fica_com_bloco_editado_e_overlay_preserva() {
     let pasta = pasta("inline-desce");
     let original = pasta.join("original.pdf");
     let (_, dados) = pixels_e_flate();
@@ -482,7 +482,8 @@ fn inline_desce_com_bloco_editado_e_overlay_preserva() {
     );
     assert!(bruto.windows(dados.len()).any(|j| j == dados.as_slice()));
 
-    // Editar o parágrafo pra crescer: a inline desce junto, pelo objeto.
+    // Editar o parágrafo pra crescer: a inline fica onde
+    // estava (vizinho nunca mexe), pelo objeto.
     let copia = pasta.join("editada.pdf");
     let formato = Formatacao {
         tamanho: 11.0,
@@ -516,8 +517,8 @@ fn inline_desce_com_bloco_editado_e_overlay_preserva() {
     let descidas = imagens(&copia_doc);
     assert_eq!(descidas.len(), 1);
     assert!(
-        descidas[0].area.y > 210.0,
-        "inline tinha que descer: {:?}",
+        (descidas[0].area.y - 200.0).abs() < 3.0,
+        "inline mexeu: {:?}",
         descidas[0].area
     );
     let xobject = xobject_imagem(&copia_doc, &descidas[0].recurso);
@@ -1566,7 +1567,7 @@ fn inline_duas_e_xobject_misturados() {
 }
 
 #[test]
-fn inline_estoura_pra_pagina_extra() {
+fn inline_fica_quando_bloco_cresce() {
     let pasta = pasta("inline-estoura");
     let original = pasta.join("original.pdf");
     let (_, dados) = pixels_e_flate();
@@ -1613,11 +1614,13 @@ fn inline_estoura_pra_pagina_extra() {
     };
     let copia = pasta.join("copia.pdf");
     let relatorio = pdf_copia::salvar_copia(&original, &copia, &estado).unwrap();
-    assert!(relatorio.paginas_novas >= 1, "{relatorio:?}");
+    // Sem empurrão não nasce página nova por causa do vizinho.
+    assert_eq!(relatorio.paginas_novas, 0, "{relatorio:?}");
     let copia_doc = cifrado::carregar_documento(&copia).unwrap();
     let total = copia_doc.get_pages().len();
-    assert!(total >= 2);
-    // A inline foi pra página extra, com os mesmos bytes.
+    assert_eq!(total, 1);
+    // A inline fica na primeira página, com os mesmos
+    // bytes: só o bloco editado estoura pra extra.
     let mut achou = None;
     for pagina in 0..total {
         let pagina_id = copia_doc.get_pages()[&((pagina + 1) as u32)];
@@ -1626,7 +1629,7 @@ fn inline_estoura_pra_pagina_extra() {
         }
     }
     let (pagina, imagem) = achou.expect("inline sumiu no estouro");
-    assert!(pagina >= 1, "inline devia estar na página extra");
+    assert_eq!(pagina, 0, "inline tinha que ficar na primeira");
     let pagina_id = copia_doc.get_pages()[&((pagina + 1) as u32)];
     let recursos = conteudo::recursos_pagina(&copia_doc, pagina_id);
     let xobjects = conteudo::dicionario(&copia_doc, recursos.get(b"XObject").unwrap());

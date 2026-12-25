@@ -449,7 +449,7 @@ impl Barra {
             grupo_forma,
             conteudos_aba,
             contexto_atual: std::cell::Cell::new(None),
-            abas_lembradas: std::cell::Cell::new([0; 6]),
+            abas_lembradas: std::cell::Cell::new([0; 7]),
             rotulo_alinhar_folha,
             botoes_alinhar,
             rotulo_layout,

@@ -39,7 +39,7 @@ fn texto_todo(caminho: &PathBuf) -> String {
 
 // A) Vetorial abaixo do parágrafo desce junto.
 #[test]
-fn vetorial_abaixo_desce_junto() {
+fn vetorial_abaixo_fica_parado() {
     let pasta = pasta("vetorial");
     let original = pasta.join("tabela.pdf");
     let copia = pasta.join("tabela-copia.pdf");
@@ -67,15 +67,15 @@ fn vetorial_abaixo_desce_junto() {
     pdf_copia::salvar_copia(&original, &copia, &estado).unwrap();
 
     let grupos = grupos_pagina(&copia, 1);
-    // A linha horizontal larga desceu (estava em y=170).
+    // Vizinho não mexe: linha continua em y=170.
     let linha_y = grupos
         .iter()
         .flat_map(|g| &g.segmentos)
         .filter(|s| (s.x2 - s.x1).abs() > 400.0 && (s.y2 - s.y1).abs() < 2.0)
         .map(|s| s.y1)
         .fold(f64::MAX, f64::min);
-    assert!(linha_y > 200.0, "linha não desceu: y={linha_y}");
-    // A tabela desceu junto (topo estava em y=190).
+    assert!((linha_y - 170.0).abs() < 3.0, "linha mexeu: y={linha_y}");
+    // A tabela também fica (topo em y=190).
     let tabela_y = grupos
         .iter()
         .filter(|g| g.tipo == Tipo::Caminho)
@@ -83,7 +83,7 @@ fn vetorial_abaixo_desce_junto() {
         .filter(|a| a.largura > 200.0 && a.altura > 20.0)
         .map(|a| a.y)
         .fold(f64::MAX, f64::min);
-    assert!(tabela_y > 220.0, "tabela não desceu: y={tabela_y}");
+    assert!((tabela_y - 190.0).abs() < 3.0, "tabela mexeu: y={tabela_y}");
     assert!(
         (tabela_y - linha_y - 20.0).abs() < 3.0,
         "distância linha-tabela mudou: linha {linha_y}, tabela {tabela_y}"
@@ -130,21 +130,21 @@ fn vetorial_estoura_pra_pagina_nova_sem_duplicar() {
 
     let doc = lopdf::Document::load(&copia).unwrap();
     assert!(doc.get_pages().len() >= 2);
-    // A tabela foi pra página seguinte, não ficou na primeira.
+    // A tabela fica na primeira: só o bloco editado estoura.
     let grupos1 = grupos_pagina(&copia, 1);
     let tabela_na_1 = grupos1
         .iter()
         .filter(|g| g.tipo == Tipo::Caminho)
         .filter_map(|g| g.area)
         .any(|a| a.largura > 200.0 && a.altura > 20.0);
-    assert!(!tabela_na_1, "tabela devia ter estourado pra página nova");
+    assert!(tabela_na_1, "tabela tinha que ficar na primeira");
     let grupos2 = grupos_pagina(&copia, 2);
     let tabela_na_2 = grupos2
         .iter()
         .filter(|g| g.tipo == Tipo::Caminho)
         .filter_map(|g| g.area)
         .any(|a| a.largura > 200.0 && a.altura > 20.0);
-    assert!(tabela_na_2, "tabela não apareceu na página nova");
+    assert!(!tabela_na_2, "tabela não podia ir pra página nova");
     let texto = texto_todo(&copia);
     assert_eq!(texto.matches("Serviço fictício").count(), 1, "{texto}");
     assert_eq!(

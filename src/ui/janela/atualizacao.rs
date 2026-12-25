@@ -109,7 +109,13 @@ pub(in super::super) fn atualizar(app: &Compartilhado, widgets: &Tela) {
             Selecao::Bloco(_) => ContextoPainel::Paragrafo,
             Selecao::Imagem(_) | Selecao::ImagemOriginal(_) => ContextoPainel::Imagem,
             Selecao::Forma(_) => ContextoPainel::Forma,
-            Selecao::Nenhuma => ContextoPainel::Nada,
+            Selecao::Nenhuma => {
+                if a.mesa == Mesa::Preencher {
+                    ContextoPainel::Preencher
+                } else {
+                    ContextoPainel::Nada
+                }
+            }
         };
         let dado_guardado = match a.selecao {
             Selecao::Campo(i) => a.estado.campos.get(i).and_then(|campo| {
@@ -404,12 +410,15 @@ pub(in super::super) fn atualizar(app: &Compartilhado, widgets: &Tela) {
     widgets.salvar.set_sensitive(tem_doc && !salvando);
     // Data/assinatura são preencher: sem a permissão do
     // PDF, apagam igual ao menu e à lateral.
-    widgets
-        .botao_data
-        .set_sensitive(tem_doc && pode_preencher && contexto == ContextoPainel::Campo);
+    let mesa = app.borrow().mesa;
+    widgets.mesa_preencher.set_active(mesa == Mesa::Preencher);
+    widgets.mesa_editar.set_active(mesa == Mesa::Editar);
+    widgets.botao_data.set_sensitive(
+        tem_doc && pode_preencher && mesa == Mesa::Preencher && contexto == ContextoPainel::Campo,
+    );
     widgets
         .botao_assinatura
-        .set_sensitive(tem_doc && pode_preencher);
+        .set_sensitive(tem_doc && pode_preencher && mesa == Mesa::Preencher);
     widgets.anterior.set_sensitive(tem_doc && pagina > 0);
     widgets.proxima.set_sensitive(tem_doc && pagina + 1 < total);
     widgets.zoom_menos.set_sensitive(tem_doc);
@@ -438,9 +447,9 @@ pub(in super::super) fn atualizar(app: &Compartilhado, widgets: &Tela) {
             | "pagina-branco"
             | "girar-pagina"
             | "duplicar-pagina"
-            | "apagar-pagina" => pode_modificar,
-            "inserir-imagem" => pode_preencher,
-            nome if nome.starts_with("forma-") => pode_modificar,
+            | "apagar-pagina" => pode_modificar && mesa == Mesa::Editar,
+            "inserir-imagem" => pode_preencher && mesa == Mesa::Editar,
+            nome if nome.starts_with("forma-") => pode_modificar && mesa == Mesa::Editar,
             _ => tem_doc,
         };
         acao.set_enabled(ligado);

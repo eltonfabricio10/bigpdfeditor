@@ -3,8 +3,8 @@
 //! nada: editor só abre onde já tem campo, texto ou imagem.
 
 use super::janela::{
-    App, Compartilhado, Selecao, Tela, atualizar, cursor_no_clique, flush_editor, focar_selecao,
-    focar_selecao_rolando, status,
+    App, Compartilhado, Mesa, Selecao, Tela, atualizar, cursor_no_clique, flush_editor,
+    focar_selecao, focar_selecao_rolando, status,
 };
 
 use super::tela::{deslocamento_em, deslocamentos_blocos};

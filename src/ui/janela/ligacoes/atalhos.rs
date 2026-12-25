@@ -24,20 +24,23 @@ pub(super) fn ligar_atalhos(app: &Compartilhado, widgets: &Tela) {
             let foco = gtk4::prelude::GtkWindowExt::focus(
                 &widgets2.janela.clone().upcast::<gtk4::Window>(),
             );
+            // Editor da folha focado mas sem estar editando
+            // (1 clique seleciona pra mover) não é digitação:
+            // Delete aí exclui o bloco, não o texto dele.
+            let editando = app.borrow().editando_bloco || app.borrow().editando_campo;
             let controle_texto = foco.as_ref().is_some_and(|w| {
-                w.is::<gtk4::Entry>()
+                (w.is::<gtk4::Entry>()
                     || w.is::<gtk4::SpinButton>()
                     || w.is::<gtk4::TextView>()
-                    || w.is::<gtk4::DropDown>()
+                    || w.is::<gtk4::DropDown>())
+                    && (editando
+                        || !(w == &widgets2.texto.clone().upcast::<gtk4::Widget>()
+                            || w == &widgets2.entrada.clone().upcast::<gtk4::Widget>()))
             });
             let botao_focado = foco.as_ref().is_some_and(|w| {
                 w.is::<gtk4::Button>() || w.is::<gtk4::CheckButton>() || w.is::<gtk4::Scale>()
             });
-            let digitando = widgets2.entrada.has_focus()
-                || widgets2.texto.has_focus()
-                || controle_texto
-                || app.borrow().editando_bloco
-                || app.borrow().editando_campo;
+            let digitando = controle_texto || editando;
             if ctrl {
                 match tecla {
                     gtk4::gdk::Key::c if !digitando => copiar_atual(&app, &widgets2),
@@ -138,6 +141,8 @@ pub(super) fn ligar_atalhos(app: &Compartilhado, widgets: &Tela) {
                         let mut a = app.borrow_mut();
                         a.selecao = Selecao::Nenhuma;
                         a.selecao_area = None;
+                        a.editando_bloco = false;
+                        a.editando_campo = false;
                     }
                     atualizar(&app, &widgets2);
                     widgets2.area.grab_focus();

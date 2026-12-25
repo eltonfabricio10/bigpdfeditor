@@ -481,6 +481,35 @@ pub fn sistema_exata(base_font: &str, negrito: bool, italico: bool) -> Option<St
     None
 }
 
+/// Hash do conteúdo da fonte embutida: identidade do registro
+/// no fontconfig. Mesmo conteúdo reusa; subset diferente da
+/// mesma família (Poemas: 4 subsets MamaeQueNosFaz) é outro
+/// registro, outro arquivo — nunca sobrescreve o anterior,
+/// que o Pango ainda aponta (apagar/sobrescrever gerava
+/// `failed to create cairo scaled font ... file not found`).
+pub fn hash_fonte(bytes: &[u8]) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    bytes.hash(&mut hasher);
+    hasher.finish()
+}
+
+/// Nome do arquivo temporário da fonte registrada: único por
+/// processo e por conteúdo. Subset sem tabela de nomes tem a
+/// família (no fontconfig/Pango) igual a este nome sem
+/// extensão — por isso ele carrega o hash.
+pub fn nome_temporario_fonte(pid: u32, nome: &str, hash: u64, extensao: &str) -> String {
+    format!(
+        "bigpdfeditor-fonte-{}-{}-{:016x}.{}",
+        pid,
+        nome.chars()
+            .filter(|c| c.is_alphanumeric())
+            .collect::<String>(),
+        hash,
+        extensao
+    )
+}
+
 /// Fonte embutida extraível pra tela.
 pub struct EmbutidaTela {
     pub bytes: Vec<u8>,
