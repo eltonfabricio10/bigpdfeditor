@@ -58,6 +58,7 @@ pub(crate) fn agrupar(
             ordem,
             ordem_desenho: ordem,
             inline,
+            espaco_sem_glifo: false,
             invisivel: false,
         });
         *caixa = Caixa::new();

@@ -33,6 +33,12 @@ pub struct FonteSistema {
     /// negrito/itálico escolhidos sumiam ao reabrir.
     negrito: bool,
     italico: bool,
+    /// OS/2 usWeightClass da face (100..1000).
+    peso: u16,
+    /// Altura-x / altura de caixa em fração do em
+    /// (OS/2 sxHeight/sCapHeight), 0 = não declarado.
+    altura_x: f64,
+    altura_caixa: f64,
     bytes: Arc<Vec<u8>>,
     indice: u32,
     tipo: TipoFonte,
@@ -113,6 +119,40 @@ impl FonteSistema {
             _ => false,
         }
     }
+    /// Caixa de tinta do glifo (x_min, x_max) em fração do
+    /// em, pelo cabeçalho do `glyf`. Sem glyf (CFF/bitmap)
+    /// ou glifo vazio: `None`. É o respiro lateral real do
+    /// caractere novo na equivalente — centrar pelo avanço
+    /// deslocava o título quando o "!" (avanço largo, tinta
+    /// estreita) entrava fora do subset.
+    pub fn caixa_glifo(&self, c: char) -> Option<(f64, f64)> {
+        let gid = self.glifo(c)? as usize;
+        let sfnt = subset_fonte::ler_sfnt(&self.bytes, self.indice).ok()?;
+        let glyf = sfnt.tabela(&self.bytes, b"glyf")?;
+        let head = sfnt.tabela(&self.bytes, b"head")?;
+        let loca = sfnt.tabela(&self.bytes, b"loca")?;
+        let formato_longo = i16be(head, 50).unwrap_or(0) != 0;
+        let deslocamento = |g: usize| -> Option<usize> {
+            if formato_longo {
+                let p = g * 4;
+                Some(u32::from_be_bytes([
+                    *loca.get(p)?,
+                    *loca.get(p + 1)?,
+                    *loca.get(p + 2)?,
+                    *loca.get(p + 3)?,
+                ]) as usize)
+            } else {
+                Some(u16be(loca, g * 2)? as usize * 2)
+            }
+        };
+        let inicio = deslocamento(gid)?;
+        if deslocamento(gid + 1)? <= inicio {
+            return None;
+        }
+        let x_min = i16be(glyf, inicio + 2)? as f64 / self.unidades_em;
+        let x_max = i16be(glyf, inicio + 6)? as f64 / self.unidades_em;
+        (x_max > x_min).then_some((x_min, x_max))
+    }
     /// Código a escrever no PDF pro caractere (subset ou GID).
     pub fn codigo(&self, c: char) -> Option<u16> {
         match &self.codigos {
@@ -152,6 +192,18 @@ impl FonteSistema {
     /// A face é itálico/oblíqua de verdade?
     pub fn italico(&self) -> bool {
         self.italico
+    }
+    /// Peso real da face (OS/2 usWeightClass).
+    pub fn peso(&self) -> u16 {
+        self.peso
+    }
+    /// Altura-x em fração do em (0 = não declarada).
+    pub fn altura_x(&self) -> f64 {
+        self.altura_x
+    }
+    /// Altura de caixa (cap height) em fração do em.
+    pub fn altura_caixa(&self) -> f64 {
+        self.altura_caixa
     }
     pub(crate) fn bytes(&self) -> &[u8] {
         &self.bytes
@@ -301,10 +353,25 @@ pub fn ler_fonte(bytes: Vec<u8>, nome: String, indice: u32) -> Option<FonteSiste
     let italico = fs_selection & 0x0001 != 0 || mac_style & 0x0002 != 0 || angulo_italico != 0;
     let cmap = sfnt.tabela(&bytes, b"cmap")?;
     let mapa = ler_cmap(cmap)?;
+    let altura_x = os2
+        .and_then(|os2| u16be(os2, 86))
+        .map(|v| v as i16)
+        .filter(|v| *v > 0)
+        .map(|v| v as f64 / unidades_em)
+        .unwrap_or(0.0);
+    let altura_caixa = os2
+        .and_then(|os2| u16be(os2, 88))
+        .map(|v| v as i16)
+        .filter(|v| *v > 0)
+        .map(|v| v as f64 / unidades_em)
+        .unwrap_or(0.0);
     Some(FonteSistema {
         nome,
         negrito,
         italico,
+        peso,
+        altura_x,
+        altura_caixa,
         bytes: Arc::new(bytes),
         indice,
         tipo,
@@ -421,3 +488,5 @@ mod localizar;
 pub use localizar::*;
 mod embutir;
 pub use embutir::*;
+mod semelhante;
+pub use semelhante::*;

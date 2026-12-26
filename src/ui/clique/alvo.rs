@@ -501,10 +501,12 @@ pub(super) fn bloco_no_ponto(a: &App, pagina: usize, x: f64, y: f64) -> Option<u
         let area = reflow::area_bloco(bloco).deslocado(0.0, desloc);
         let folga_topo = (bloco.formato.tamanho * 0.75).max(2.0);
         let folga_pe = (bloco.formato.tamanho * 0.35).max(2.0);
+        // Folga à direita: clicar logo depois da última
+        // letra pega o bloco e o cursor cai no fim.
         Retangulo::new(
             area.x - 2.0,
             area.y - folga_topo,
-            area.largura + 4.0,
+            area.largura + 4.0 + bloco.formato.tamanho * 0.6,
             area.altura + folga_topo + folga_pe,
         )
         .contem(x, y)

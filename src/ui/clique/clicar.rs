@@ -122,9 +122,17 @@ pub(in super::super) fn clicar_folha(
             if !pode_preencher {
                 sem_permissao!();
             }
-            if a.estado.caixinhas[i].texto.is_empty() {
+            {
                 a.registrar();
-                a.estado.caixinhas[i].marcada = !a.estado.caixinhas[i].marcada;
+                if a.estado.caixinhas[i].texto.is_empty() {
+                    a.estado.caixinhas[i].marcada = !a.estado.caixinhas[i].marcada;
+                } else {
+                    // Clicar caixinha numerada desmarca:
+                    // número sai (desmarcar X não funcionava
+                    // com texto dentro).
+                    a.estado.caixinhas[i].texto.clear();
+                    a.estado.caixinhas[i].marcada = false;
+                }
                 // Marcar "()" apertado confirma o padrão:
                 // fica aprendido pros próximos arquivos.
                 if a.estado.caixinhas[i].marcada && a.estado.caixinhas[i].largura_vao > 0.0 {

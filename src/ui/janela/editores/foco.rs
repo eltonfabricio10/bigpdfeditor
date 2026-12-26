@@ -422,10 +422,19 @@ pub(in super::super::super) fn status_documento(app: &Compartilhado, widgets: &T
             .and_then(|c| c.file_name())
             .map(|n| n.to_string_lossy().to_string())
             .unwrap_or_default();
-        preencher(
+        let total = a.total_paginas();
+        let mensagem = preencher(
             a.textos().pdf_aberto,
-            &[("nome", &nome), ("paginas", &a.total_paginas().to_string())],
-        )
+            &[("nome", &nome), ("paginas", &total.to_string())],
+        );
+        // Rodapé singular: "1 página", não "1 páginas".
+        if total == 1 {
+            mensagem
+                .replace("1 páginas", "1 página")
+                .replace("1 pages", "1 page")
+        } else {
+            mensagem
+        }
     };
     status(widgets, &mensagem);
 }

@@ -1,0 +1,182 @@
+#![allow(unused_imports)]
+use super::*;
+
+pub(super) fn quebrar_interno(
+    texto: &str,
+    largura: f64,
+    formato: &Formatacao,
+    medir: &dyn Fn(&str) -> f64,
+) -> Vec<LinhaQuebrada> {
+    // Margem de segurança pra nunca vazar da margem no PDF final.
+    // A primeira linha de cada parágrafo perde o recuo da largura.
+    let recuo = formato
+        .recuo_primeira_linha
+        .clamp(0.0, (largura * 0.8).max(0.0));
+    let limite_de = |primeira: bool| {
+        let util = if primeira { largura - recuo } else { largura };
+        // Justificado enche a largura inteira por desenho:
+        // margem de segurança aqui requebrava a linha cheia
+        // original ao reabrir a cópia (Socorro - virava
+        // Socorro / - SPX). Natural cabendo, o esticão só
+        // distribui o resto.
+        if formato.alinhamento == crate::modelo::Alinhamento::Justificado {
+            util.max(formato.tamanho)
+        } else {
+            (util * 0.98).max(formato.tamanho)
+        }
+    };
+    let largura_espaco = medir(" ");
+    let mut linhas = Vec::new();
+    // Sem \r (o comum), quebra direto no texto original.
+    let normalizado: std::borrow::Cow<'_, str> = if texto.contains('\r') {
+        texto.replace("\r\n", "\n").replace('\r', "\n").into()
+    } else {
+        texto.into()
+    };
+    let mut desloc_paragrafo = 0usize;
+    for paragrafo in normalizado.split('\n') {
+        let inicio_paragrafo = desloc_paragrafo;
+        desloc_paragrafo += paragrafo.chars().count() + 1;
+        if paragrafo.is_empty() {
+            linhas.push(LinhaQuebrada {
+                texto: String::new(),
+                primeira: true,
+                inicio: inicio_paragrafo,
+            });
+            continue;
+        }
+        let mut primeira = true;
+        let mut atual = String::new();
+        let mut atual_inicio = inicio_paragrafo;
+        let mut largura_atual = 0.0;
+        let mut pos_palavra = inicio_paragrafo;
+        for palavra in paragrafo.split([' ', '\t', '\u{00a0}']) {
+            let inicio_palavra = pos_palavra;
+            pos_palavra += palavra.chars().count() + 1;
+            if palavra.is_empty() {
+                continue;
+            }
+            // Palavra gigante: corta em pedaços que cabem.
+            let mut resto = palavra;
+            loop {
+                // Palavra gigante: medir o resto inteiro a cada
+                // pedaço viraria O(n²). Corta direto.
+                if resto.chars().take(4097).count() > 4096 {
+                    if !atual.is_empty() {
+                        linhas.push(LinhaQuebrada {
+                            texto: std::mem::take(&mut atual),
+                            primeira,
+                            inicio: atual_inicio,
+                        });
+                        primeira = false;
+                        largura_atual = 0.0;
+                    }
+                    let corte =
+                        maior_pedaco_medido(resto, limite_de(primeira), formato.tamanho, medir);
+                    let (pedaco, sobra) = resto.split_at(corte);
+                    linhas.push(LinhaQuebrada {
+                        texto: pedaco.to_string(),
+                        primeira,
+                        inicio: inicio_palavra,
+                    });
+                    primeira = false;
+                    resto = sobra;
+                    if resto.is_empty() {
+                        break;
+                    }
+                    continue;
+                }
+                let largura_resto = medir(resto);
+                let extra = if atual.is_empty() {
+                    largura_resto
+                } else {
+                    largura_espaco + largura_resto
+                };
+                if largura_atual + extra <= limite_de(primeira) {
+                    if atual.is_empty() {
+                        atual_inicio = inicio_palavra;
+                    } else {
+                        atual.push(' ');
+                    }
+                    atual.push_str(resto);
+                    largura_atual += extra;
+                    break;
+                }
+                if !atual.is_empty() {
+                    linhas.push(LinhaQuebrada {
+                        texto: std::mem::take(&mut atual),
+                        primeira,
+                        inicio: atual_inicio,
+                    });
+                    primeira = false;
+                    largura_atual = 0.0;
+                    continue;
+                }
+                // Nem sozinha cabe: corta o maior pedaço possível.
+                let corte = maior_pedaco_medido(resto, limite_de(primeira), formato.tamanho, medir);
+                let (pedaco, sobra) = resto.split_at(corte);
+                linhas.push(LinhaQuebrada {
+                    texto: pedaco.to_string(),
+                    primeira,
+                    inicio: inicio_palavra,
+                });
+                primeira = false;
+                resto = sobra;
+                if resto.is_empty() {
+                    break;
+                }
+            }
+        }
+        linhas.push(LinhaQuebrada {
+            texto: atual,
+            primeira,
+            inicio: atual_inicio,
+        });
+    }
+    if linhas.is_empty() {
+        linhas.push(LinhaQuebrada {
+            texto: String::new(),
+            primeira: true,
+            inicio: 0,
+        });
+    }
+    linhas
+}
+
+fn maior_pedaco_medido(
+    palavra: &str,
+    limite: f64,
+    tamanho: f64,
+    medir: &dyn Fn(&str) -> f64,
+) -> usize {
+    // Busca binária só no começo da palavra: nenhum caractere é
+    // mais estreito que ~0,2 do tamanho, então o pedaço que cabe
+    // tem teto de caracteres conhecido. Palavra colada enorme não
+    // vira O(n²).
+    let teto_chars = ((limite / (tamanho.max(1.0) * 0.2)).ceil() as usize + 2).max(1);
+    let limites: Vec<usize> = palavra
+        .char_indices()
+        .take(teto_chars)
+        .map(|(i, c)| i + c.len_utf8())
+        .collect();
+    if limites.is_empty() {
+        return 0;
+    }
+    if limites.len() < teto_chars && medir(palavra) <= limite {
+        return palavra.len();
+    }
+    let (mut baixo, mut alto) = (0usize, limites.len());
+    while baixo < alto {
+        let meio = (baixo + alto).div_ceil(2);
+        if medir(&palavra[..limites[meio - 1]]) <= limite {
+            baixo = meio;
+        } else {
+            alto = meio - 1;
+        }
+    }
+    if baixo == 0 {
+        limites[0]
+    } else {
+        limites[baixo - 1]
+    }
+}

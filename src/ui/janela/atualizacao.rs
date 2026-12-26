@@ -448,7 +448,8 @@ pub(in super::super) fn atualizar(app: &Compartilhado, widgets: &Tela) {
             | "girar-pagina"
             | "duplicar-pagina"
             | "apagar-pagina" => pode_modificar && mesa == Mesa::Editar,
-            "inserir-imagem" => pode_preencher && mesa == Mesa::Editar,
+            "inserir-imagem" => tem_doc && (pode_preencher || pode_modificar),
+            "margens" => pode_modificar && mesa == Mesa::Editar,
             nome if nome.starts_with("forma-") => pode_modificar && mesa == Mesa::Editar,
             _ => tem_doc,
         };

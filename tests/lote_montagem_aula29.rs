@@ -223,6 +223,9 @@ fn pedaco_nao_engole_texto_sobreposto_sem_glifo() {
         largura_extra: 0.0,
         ordem_desenho: usize::MAX,
         largura_pagina: 612.0,
+        quebras_originais: Vec::new(),
+        ancoras_linhas: Vec::new(),
+        marcado: false,
     }];
     bigpdfeditor::pdfium::aplicar_fonte_real(&mut blocos, &trechos);
     assert!(

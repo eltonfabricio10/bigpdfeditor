@@ -290,7 +290,19 @@ pub(super) fn cores_fundo_faixas(
                 // pintava uma faixa azul. Fundo de perto
                 // cobre; pauta cinza tem fuga baixa e
                 // mantém a cor dela.
-                let cor = if fuga > 0.3 { fundo } else { cor };
+                // Faixa do topo do título grosso: dominante
+                // é a cor da letra (azul) com fuga baixa —
+                // pintava a barra azul sobre o 999. Cor longe
+                // do fundo de perto não é fundo: é letra.
+                let distancia_fundo = ((cor.0 - fundo.0).powi(2)
+                    + (cor.1 - fundo.1).powi(2)
+                    + (cor.2 - fundo.2).powi(2))
+                .sqrt();
+                let cor = if fuga > 0.3 || distancia_fundo > 0.35 {
+                    fundo
+                } else {
+                    cor
+                };
                 resultado.push((y - topo, altura_faixa, cor));
             }
         }

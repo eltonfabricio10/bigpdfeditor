@@ -557,6 +557,7 @@ pub(super) fn vetorial(
                     texto: String::new(),
                     largura_vao: 0.0,
                     marcada_original: false,
+                    texto_original: String::new(),
                 });
             }
         }

@@ -85,12 +85,14 @@ pub(in super::super) fn girar_pagina(app: &Compartilhado, widgets: &Tela) {
     let girar = |area: Retangulo| girar_retangulo(area, largura_antiga, altura_antiga, 90);
     for campo in a.estado.campos.iter_mut().filter(|c| c.pagina == pagina) {
         campo.area = girar(campo.area);
+        campo.deslocamento = (-campo.deslocamento.1, campo.deslocamento.0);
     }
     for caixinha in a.estado.caixinhas.iter_mut().filter(|c| c.pagina == pagina) {
         caixinha.area = girar(caixinha.area);
     }
     for bloco in a.estado.blocos.iter_mut().filter(|b| b.pagina == pagina) {
         bloco.area = girar(bloco.area);
+        bloco.deslocamento = (-bloco.deslocamento.1, bloco.deslocamento.0);
     }
     for imagem in a.estado.imagens.iter_mut().filter(|i| i.pagina == pagina) {
         imagem.area = girar(imagem.area);
@@ -102,6 +104,12 @@ pub(in super::super) fn girar_pagina(app: &Compartilhado, widgets: &Tela) {
     }
     for forma in a.estado.formas.iter_mut().filter(|f| f.pagina == pagina) {
         forma.area = girar(forma.area);
+        if let Some(original) = &mut forma.original {
+            original.area = girar(original.area);
+            for seg in &mut original.segmentos {
+                *seg = (altura_antiga - seg.1, seg.0, altura_antiga - seg.3, seg.2);
+            }
+        }
     }
     for original in a
         .imagens_originais

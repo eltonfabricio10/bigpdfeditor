@@ -49,6 +49,9 @@ fn bloco(pagina: usize, y: f64, texto: &str, formato: Formatacao) -> Bloco {
         largura_extra: 0.0,
         ordem_desenho: usize::MAX,
         largura_pagina: 0.0,
+        quebras_originais: Vec::new(),
+        ancoras_linhas: Vec::new(),
+        marcado: false,
     }
 }
 
@@ -724,6 +727,9 @@ fn quebra_em_bloco_vazio_cresce_caixa_sem_empurrar() {
         largura_extra: 0.0,
         ordem_desenho: usize::MAX,
         largura_pagina: 0.0,
+        quebras_originais: Vec::new(),
+        ancoras_linhas: Vec::new(),
+        marcado: false,
     };
     // Uma quebra a mais: vizinho parado, caixa cresce.
     assert_eq!(reflow::delta_empurra(&bloco, 4), 0.0);
@@ -1031,6 +1037,7 @@ fn caixinha_parenteses_x_no_vao() {
         texto: String::new(),
         largura_vao: 0.0,
         marcada_original: false,
+        texto_original: String::new(),
     });
     let copia = pasta.join("copia.pdf");
     pdf_copia::salvar_copia(&original, &copia, &estado).unwrap();

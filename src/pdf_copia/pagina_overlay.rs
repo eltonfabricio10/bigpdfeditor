@@ -53,7 +53,9 @@ pub(super) fn desenhar_overlay(
     // vazio (linha/retângulo/widget não viram fantasma).
     for campo in estado.campos.iter().filter(|c| {
         c.pagina_original == indice
-            && (c.apagado || (c.texto != c.texto_original && !c.texto_original.is_empty()))
+            && (c.apagado
+                || ((c.texto != c.texto_original || c.deslocamento != (0.0, 0.0))
+                    && !c.texto_original.is_empty()))
             && !areas_limpas_form.contains(&c.area)
     }) {
         let y = campo.area.y + desloc_overlay(campo.area.y);
@@ -132,7 +134,7 @@ pub(super) fn desenhar_overlay(
     for caixa in estado
         .caixinhas
         .iter()
-        .filter(|c| c.pagina == indice && !c.texto.is_empty())
+        .filter(|c| c.pagina == indice && !c.texto.is_empty() && c.texto != c.texto_original)
     {
         let formato = crate::modelo::Formatacao {
             tamanho: caixa.area.altura * 1.1,
@@ -167,11 +169,11 @@ pub(super) fn desenhar_overlay(
     }
     // Desmarcou X que já estava desenhado: cobre só a área
     // do X (colchetes ficam).
-    for caixa in estado
-        .caixinhas
-        .iter()
-        .filter(|c| c.pagina == indice && c.marcada_original && !c.marcada && c.texto.is_empty())
-    {
+    for caixa in estado.caixinhas.iter().filter(|c| {
+        c.pagina == indice
+            && ((c.marcada_original && !c.marcada && c.texto.is_empty())
+                || (!c.texto_original.is_empty() && c.texto != c.texto_original))
+    }) {
         let y = caixa.area.y + desloc_overlay(caixa.area.y);
         let area = caixa.area;
         let largura_vao = caixa.largura_vao;

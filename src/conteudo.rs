@@ -81,6 +81,13 @@ pub struct Grupo {
     /// OCR/oculta. Não é texto editável da folha e, ao editar
     /// por cima, não pode sobrar extraível sob a cobertura.
     pub invisivel: bool,
+    /// Espaço entre palavras só como ajuste grande no TJ,
+    /// sem glifo de espaço mostrado (caligrafia dos
+    /// Poemas: espaço é ajuste -312 e a largura do glifo
+    /// no subset é zero). O ajuste já entrou em
+    /// `espacamento_palavras`; a herança desconta a
+    /// largura do glifo pra não contar o espaço duas vezes.
+    pub espaco_sem_glifo: bool,
 }
 
 impl Grupo {
@@ -555,8 +562,19 @@ fn grupos_de_texto(
                         * escala_x
                         * escala_horizontal
                         / 100.0,
-                    espacamento_palavras: espacamento_palavra * escala_x * escala_horizontal
+                    // Ajuste grande no TJ é o espaço entre
+                    // palavras sem glifo (Poemas): descartar
+                    // ele colapsava cada espaço ao redesenhar
+                    // (título perdia 37pt de largura). Entra
+                    // como espaçamento de palavras em pontos
+                    // da página; justificado a herança zera
+                    // (quem distribui é a justificação).
+                    espacamento_palavras: (espacamento_palavra
+                        - ajuste_espaco_tj(op) * tamanho / 1000.0)
+                        * escala_x
+                        * escala_horizontal
                         / 100.0,
+                    espaco_sem_glifo: ajuste_espaco_tj(op) < 0.0 && espacos == 0,
                     escala_horizontal: (escala_horizontal / 100.0) * (escala_x / escala_y),
                     elevacao: elevacao * escala_y,
                     cor: cor_do_estado(&estado),
@@ -595,10 +613,10 @@ fn ajuste_tj_medio(op: &Operation) -> f64 {
     let Some(Object::Array(itens)) = op.operands.first() else {
         return 0.0;
     };
-    let (mut soma, mut caracteres) = (0.0, 0usize);
+    let (mut soma, mut kerns) = (0.0, 0usize);
     for item in itens {
         match item {
-            Object::String(bytes, _) => caracteres += bytes.len(),
+            Object::String(..) => {}
             outro => {
                 // Ajuste grande é o espaço entre palavras
                 // (gerador troca o glifo do espaço por ajuste
@@ -608,17 +626,42 @@ fn ajuste_tj_medio(op: &Operation) -> f64 {
                 // da margem (currículo do OnlyOffice).
                 // Kern de verdade é ajuste pequeno.
                 let ajuste = numero(outro);
-                if ajuste.abs() <= 150.0 {
+                if ajuste.abs() <= 150.0 && ajuste != 0.0 {
                     soma += ajuste;
+                    kerns += 1;
                 }
             }
         }
     }
-    if caracteres == 0 {
-        0.0
-    } else {
-        soma / caracteres as f64
+    // Média por kern, não por caractere: kern mora só
+    // entre letras da palavra (Poemas: 20 entre letras,
+    // nada antes do espaço-ajuste). Dividir pelos
+    // caracteres diluía o aperto e a linha redesenhada
+    // relia mais estreita que a tinta original.
+    if kerns == 0 { 0.0 } else { soma / kerns as f64 }
+}
+
+/// Ajuste médio dos ajustes grandes do TJ (milésimos de
+/// em, negativo = espaço entre palavras sem glifo).
+/// Zero sem ajuste grande.
+fn ajuste_espaco_tj(op: &Operation) -> f64 {
+    if op.operator != "TJ" {
+        return 0.0;
     }
+    let Some(Object::Array(itens)) = op.operands.first() else {
+        return 0.0;
+    };
+    let (mut soma, mut conta) = (0.0, 0usize);
+    for item in itens {
+        if !matches!(item, Object::String(..)) {
+            let ajuste = numero(item);
+            if ajuste < -150.0 {
+                soma += ajuste;
+                conta += 1;
+            }
+        }
+    }
+    if conta == 0 { 0.0 } else { soma / conta as f64 }
 }
 
 /// Espaços (byte 32) do trecho mostrado, pro `Tw`.
@@ -683,7 +726,9 @@ mod tests_tj {
     #[test]
     fn ajuste_grande_de_espaco_nao_vira_kern() {
         // Espaço justificado como ajuste TJ grande (-519):
-        // ignorado. Kern pequeno (-20) conta.
+        // ignorado. Kern pequeno (-20) conta, média por
+        // kern (não por caractere: kern mora entre letras
+        // da palavra e diluir estreitava a linha).
         let op = tj(vec![
             Object::String(b"palavra".to_vec(), lopdf::StringFormat::Literal),
             Object::Integer(-519),
@@ -692,6 +737,6 @@ mod tests_tj {
             Object::String(b"fim".to_vec(), lopdf::StringFormat::Literal),
         ]);
         let medio = ajuste_tj_medio(&op);
-        assert!((medio - (-20.0 / 15.0)).abs() < 0.001, "{medio}");
+        assert!((medio - (-20.0)).abs() < 0.001, "{medio}");
     }
 }

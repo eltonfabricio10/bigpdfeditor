@@ -68,6 +68,32 @@ pub(super) fn desenhar_coberturas(
             // encolhido e o vizinho aparece subido, igual à
             // cópia.
             let delta = delta_proprio.get(&i).copied().unwrap_or(0.0);
+            // Tinta passa do topo da área detectada
+            // (Montserrat ExtraBold da Aula 29: barra azul
+            // sobrando sobre o 999). Cobertura sobe 0,35
+            // corpo, sem comer a linha de cima.
+            let folga_topo = {
+                let gap = a
+                    .estado
+                    .blocos
+                    .iter()
+                    .enumerate()
+                    .filter(|(j, outro)| {
+                        *j != i
+                            && outro.pagina_original == pagina
+                            && outro.area.baixo() <= bloco.area.y + 1.0
+                            && outro.area.x < bloco.area.direita()
+                            && outro.area.direita() > bloco.area.x
+                    })
+                    .map(|(_, outro)| bloco.area.y - outro.area.baixo())
+                    .fold(f64::MAX, f64::min);
+                let teto = if gap < f64::MAX {
+                    (gap * 0.6).max(2.0)
+                } else {
+                    bloco.formato.tamanho * 0.35
+                };
+                (bloco.formato.tamanho * 0.35).min(teto).max(2.0)
+            };
             let (x_cobrir, largura_cobrir, altura_cobrir) = if selecionado {
                 let altura_editor = altura_editor_bloco(a, i, bloco);
                 let x = bloco.area.x.min(bloco.area.x + bloco.deslocamento.0);
@@ -103,7 +129,7 @@ pub(super) fn desenhar_coberturas(
             match cores_bloco.get(&i) {
                 Some(faixas) if !faixas.is_empty() => {
                     for (dy, altura_faixa, cor) in faixas {
-                        let y0 = bloco.area.y + desloc + dy;
+                        let y0 = bloco.area.y + desloc + dy - folga_topo;
                         if y0 > bloco.area.y + desloc + altura_cobrir + 2.0 {
                             continue;
                         }
@@ -112,7 +138,7 @@ pub(super) fn desenhar_coberturas(
                             x_cobrir - 2.0,
                             y0 - 2.0,
                             largura_cobrir + 4.0,
-                            altura_faixa + 4.0,
+                            altura_faixa + 4.0 + folga_topo,
                         );
                         contexto.rectangle(rx, ry, rl, ra);
                         let _ = contexto.fill();
@@ -122,9 +148,9 @@ pub(super) fn desenhar_coberturas(
                     contexto.set_source_rgb(fundo.0, fundo.1, fundo.2);
                     let (rx, ry, rl, ra) = retangulo_encaixado(
                         x_cobrir - 2.0,
-                        bloco.area.y + desloc - 2.0,
+                        bloco.area.y + desloc - folga_topo,
                         largura_cobrir + 4.0,
-                        altura_cobrir + 4.0,
+                        altura_cobrir + folga_topo + 2.0,
                     );
                     contexto.rectangle(rx, ry, rl, ra);
                     let _ = contexto.fill();
@@ -325,11 +351,13 @@ pub(super) fn desenhar_coberturas(
                 } else {
                     contexto.set_source_rgba(1.0, 0.67, 0.31, 0.10);
                 }
-                contexto.rectangle(
+                retangulo_arredondado(
+                    contexto,
                     area.x - 2.0,
                     area.y + desloc - 2.0,
                     area.largura + 4.0,
                     altura_bloco + 4.0,
+                    zoom,
                 );
                 let _ = contexto.fill();
             }
@@ -338,11 +366,17 @@ pub(super) fn desenhar_coberturas(
             if !editando {
                 contexto.set_dash(&[4.0, 3.0], 0.0);
             }
-            contexto.rectangle(
+            // Moldura justa na área reconhecida (tinta),
+            // 2pt de respiro: levantar 0,18*tamanho punha a
+            // caixa do título de 60pt 11pt acima da tinta,
+            // com a letra cruzando a borda de baixo.
+            retangulo_arredondado(
+                contexto,
                 area.x - 2.0,
                 area.y + desloc - 2.0,
                 area.largura + 4.0,
                 altura_bloco + 4.0,
+                zoom,
             );
             let _ = contexto.stroke();
             contexto.set_dash(&[], 0.0);

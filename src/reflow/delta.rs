@@ -133,7 +133,7 @@ pub fn linhas_bloco(bloco: &Bloco) -> usize {
         formato.nome_fonte = bloco.fonte_original.clone();
     }
     let escala = escala_trechos(bloco, &formato);
-    quebrar_paragrafo_medido(&bloco.texto, largura_bloco(bloco), &formato, &|t| {
+    linhas_do_bloco(bloco, largura_bloco(bloco), &formato, &|t| {
         largura_texto(t, &formato) * escala
     })
     .len()
@@ -293,4 +293,122 @@ pub fn fator_tamanho_editor(bloco: &Bloco, equivalente: bool) -> f64 {
     } else {
         0.965
     }
+}
+
+/// Linhas do texto original como reconhecidas: Enter
+/// explícito manda; sem ele, as quebras originais cortam.
+pub fn linhas_texto_original(bloco: &Bloco) -> Vec<String> {
+    if bloco.texto_original.contains('\n') {
+        return bloco
+            .texto_original
+            .split('\n')
+            .map(str::to_string)
+            .collect();
+    }
+    if bloco.quebras_originais.is_empty() {
+        return vec![bloco.texto_original.clone()];
+    }
+    let chars: Vec<char> = bloco.texto_original.chars().collect();
+    let mut linhas = Vec::new();
+    let mut inicio = 0usize;
+    let cortes: Vec<usize> = bloco
+        .quebras_originais
+        .iter()
+        .copied()
+        .filter(|pos| *pos > 0 && *pos < chars.len())
+        .chain([chars.len()])
+        .collect();
+    for corte in cortes {
+        if corte <= inicio {
+            continue;
+        }
+        linhas.push(
+            chars[inicio..corte]
+                .iter()
+                .collect::<String>()
+                .trim_end()
+                .to_string(),
+        );
+        inicio = corte + 1;
+    }
+    linhas
+}
+
+/// Posição ancorada da linha redesenhada: (origem x, base
+/// y) na tinta/base originais, deslocamento do bloco
+/// somado. Centro/direita ajustam pela diferença entre a
+/// largura original da linha e a nova (medidas por quem
+/// desenha, na fonte dele) — centrar pelo avanço dentro
+/// da caixa da tinta deslocava a caligrafia, cujo avanço
+/// não é a tinta (espaço sem glifo, floreio fora do
+/// avanço). Linha além das âncoras (Enter novo, quebra
+/// nova) desce pelo passo real das bases. `None` sem
+/// âncora ou com largura esticada pela alça (aí a caixa
+/// nova manda, conta genérica).
+pub fn ancora_linha(
+    bloco: &Bloco,
+    indice: usize,
+    largura_nova: f64,
+    largura_original: f64,
+) -> Option<(f64, f64)> {
+    ancora_linha_tinta(bloco, indice, largura_nova, largura_original, None)
+}
+
+/// Igual, centrando/alinhando pela **tinta** quando quem
+/// desenha mede os respiros: `tinta` é (largura da tinta
+/// original, respiro esquerdo original, largura da tinta
+/// nova, respiro esquerdo novo), linha única. Caractere
+/// novo fora do subset sai na equivalente, cujo avanço não
+/// é a tinta ("!" avanço ~14pt, tinta ~2pt a 60pt):
+/// centrar pelo avanço deslocava o título dos Poemas
+/// ~5pt; pela tinta, o centro fica exato.
+pub fn ancora_linha_tinta(
+    bloco: &Bloco,
+    indice: usize,
+    largura_nova: f64,
+    largura_original: f64,
+    tinta: Option<(f64, f64, f64, f64)>,
+) -> Option<(f64, f64)> {
+    if bloco.ancoras_linhas.is_empty() || bloco.largura_extra != 0.0 || bloco.eh_inserido() {
+        return None;
+    }
+    let ancoras = &bloco.ancoras_linhas;
+    let passo = if ancoras.len() > 1 {
+        let mut passos: Vec<f64> = ancoras.windows(2).map(|par| par[1].1 - par[0].1).collect();
+        passos.sort_by(f64::total_cmp);
+        passos[passos.len() / 2]
+    } else {
+        bloco.formato.altura_linha()
+    };
+    let (origem, base) = if indice < ancoras.len() {
+        ancoras[indice]
+    } else {
+        let ultima = *ancoras.last().unwrap();
+        (
+            ancoras[0].0,
+            ultima.1 + (indice - ancoras.len() + 1) as f64 * passo,
+        )
+    };
+    let x = if indice < ancoras.len() {
+        match (bloco.formato.alinhamento, tinta) {
+            (
+                Alinhamento::Centro,
+                Some((tinta_original, respiro_original, tinta_nova, respiro_novo)),
+            ) => origem + respiro_original - respiro_novo + (tinta_original - tinta_nova) / 2.0,
+            (
+                Alinhamento::Direita,
+                Some((tinta_original, respiro_original, tinta_nova, respiro_novo)),
+            ) => origem + respiro_original - respiro_novo + (tinta_original - tinta_nova),
+            (Alinhamento::Centro, None) => origem + (largura_original - largura_nova) / 2.0,
+            (Alinhamento::Direita, None) => origem + (largura_original - largura_nova),
+            _ => origem,
+        }
+    } else {
+        match bloco.formato.alinhamento {
+            Alinhamento::Centro => bloco.area.x + bloco.area.largura / 2.0 - largura_nova / 2.0,
+            Alinhamento::Direita => bloco.area.direita() - largura_nova,
+            _ => origem + bloco.formato.recuo_primeira_linha.max(0.0) * 0.0,
+        }
+    };
+    Some((x + bloco.deslocamento.0, base + bloco.deslocamento.1))
 }

@@ -116,7 +116,10 @@ pub(super) fn preparar_pagina<'a>(
         .iter()
         .filter(|c| {
             c.pagina_original == indice
-                && c.texto != c.texto_original
+                && (c.texto != c.texto_original
+                    || c.deslocamento != (0.0, 0.0)
+                    || c.apagado
+                    || c.pagina != c.pagina_original)
                 && !c.texto_original.is_empty()
         })
         .collect();

@@ -64,6 +64,24 @@ pub(super) fn reconhecer(
             }
         }
         if !partes.is_empty() {
+            // Campo começa onde o valor começa (linha
+            // impressa), não colado no rótulo: mover o
+            // campo descolava o valor da linha.
+            let x_valor = linhas
+                .iter()
+                .filter(|l| {
+                    let cy = l.area.y + l.area.altura / 2.0;
+                    cy >= campo.area.y - 2.0
+                        && cy <= campo.area.baixo() + 2.0
+                        && l.area.x >= campo.area.x - 4.0
+                        && !l.texto.trim().ends_with(':')
+                })
+                .map(|l| l.area.x)
+                .fold(f64::MAX, f64::min);
+            if x_valor < f64::MAX {
+                campo.area.largura = (campo.area.direita() - x_valor).max(36.0);
+                campo.area.x = x_valor;
+            }
             // Campo volta ao tamanho útil (valor + folga).
             let direita_valor = linhas
                 .iter()
@@ -79,6 +97,34 @@ pub(super) fn reconhecer(
             campo.texto = partes.join(" ");
             campo.texto_original = campo.texto.clone();
             campo.valor_no_fluxo = true;
+        }
+    }
+    // Número desenhado dentro da caixinha (cópia numerada
+    // reaberta): volta como texto da caixinha — sem isto
+    // numerar/ordenar sumia ao reabrir.
+    for caixa in caixinhas.iter_mut().filter(|c| c.texto.is_empty()) {
+        let centro = (
+            caixa.area.x + caixa.area.largura / 2.0,
+            caixa.area.y + caixa.area.altura / 2.0,
+        );
+        for linha in linhas {
+            let texto = linha.texto.trim();
+            if texto.is_empty()
+                || texto.chars().count() > 4
+                || !texto.chars().all(|c| c.is_alphanumeric())
+            {
+                continue;
+            }
+            let cx = linha.area.x + linha.area.largura / 2.0;
+            let cy = linha.area.y + linha.area.altura / 2.0;
+            if (cx - centro.0).abs() <= caixa.area.largura.max(caixa.area.altura)
+                && (cy - centro.1).abs() <= caixa.area.altura * 0.75
+            {
+                caixa.texto = texto.to_string();
+                caixa.texto_original = texto.to_string();
+                caixa.marcada = false;
+                break;
+            }
         }
     }
     // X desenhado dentro da caixinha (cópia marcada

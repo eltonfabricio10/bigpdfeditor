@@ -47,23 +47,29 @@ pub(super) fn ligar_atalhos(app: &Compartilhado, widgets: &Tela) {
                     gtk4::gdk::Key::v if !digitando => {
                         super::super::menu_clique::colar_area_transferencia(&app, &widgets2)
                     }
-                    gtk4::gdk::Key::z if shift => refazer(&app, &widgets2),
-                    gtk4::gdk::Key::z => desfazer(&app, &widgets2),
-                    gtk4::gdk::Key::y => refazer(&app, &widgets2),
+                    // Digitando, Ctrl+Z/Y é do editor, não
+                    // desfaz o documento inteiro.
+                    gtk4::gdk::Key::z if shift && !digitando => refazer(&app, &widgets2),
+                    gtk4::gdk::Key::z if !digitando => desfazer(&app, &widgets2),
+                    gtk4::gdk::Key::y if !digitando => refazer(&app, &widgets2),
                     gtk4::gdk::Key::o => escolher_abrir(&app, &widgets2),
                     gtk4::gdk::Key::q => widgets2.janela.close(),
                     // Shift+S antes do S puro: Ctrl+Shift+S é
                     // salvar no original, não salvar cópia.
                     gtk4::gdk::Key::s if shift => escolher_salvar_original(&app, &widgets2),
                     gtk4::gdk::Key::s => escolher_salvar(&app, &widgets2),
-                    gtk4::gdk::Key::plus | gtk4::gdk::Key::equal => {
+                    gtk4::gdk::Key::plus | gtk4::gdk::Key::equal | gtk4::gdk::Key::KP_Add => {
                         mudar_zoom(&app, &widgets2, 0.05)
                     }
-                    gtk4::gdk::Key::minus => mudar_zoom(&app, &widgets2, -0.05),
-                    gtk4::gdk::Key::_0 => {
+                    gtk4::gdk::Key::minus | gtk4::gdk::Key::KP_Subtract => {
+                        mudar_zoom(&app, &widgets2, -0.05)
+                    }
+                    gtk4::gdk::Key::_0 | gtk4::gdk::Key::KP_0 => {
                         definir_zoom(&app, &widgets2, 1.0);
                     }
-                    gtk4::gdk::Key::_2 => ajustar_zoom_largura(&app, &widgets2),
+                    gtk4::gdk::Key::_2 | gtk4::gdk::Key::KP_2 => {
+                        ajustar_zoom_largura(&app, &widgets2)
+                    }
                     _ => return gtk4::glib::Propagation::Proceed,
                 }
                 return gtk4::glib::Propagation::Stop;

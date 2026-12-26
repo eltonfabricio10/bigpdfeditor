@@ -227,12 +227,28 @@ pub(in super::super::super) fn posicionar_editores(app: &Compartilhado, widgets:
                             _ => bloco.area.x + bloco.deslocamento.0,
                         }
                     };
+                    // O Pango assenta a tinta abaixo do topo
+                    // da linha (ascent da fonte maior que a
+                    // tinta): sem compensar, o texto do editor
+                    // abria ~0,15 tamanho abaixo da tinta
+                    // original e cruzava a borda de baixo da
+                    // moldura (título dos Poemas). Compensa
+                    // proporcional ao tamanho e à entrelinha.
+                    let fator_linha = if bloco.formato.espacamento_linhas < 0.95 {
+                        bloco.formato.espacamento_linhas.clamp(0.35, 1.0)
+                    } else {
+                        1.18
+                    };
+                    let correcao_tinta = bloco.formato.tamanho * (0.04 + 0.09 * fator_linha);
                     let area = Retangulo::new(
                         x_editor - 1.0 / a.zoom,
                         // TextView põe a 1ª linha ~2px abaixo do
                         // topo da caixa: sobe 2px pra abrir sobre
                         // o texto original, sem deslocar pra baixo.
-                        bloco.area.y - 2.0 / a.zoom - margem_topo_px as f64 / a.zoom
+                        bloco.area.y
+                            - 2.0 / a.zoom
+                            - margem_topo_px as f64 / a.zoom
+                            - correcao_tinta
                             + bloco.deslocamento.1
                             + deslocamento_em(&a, bloco.pagina, bloco.area.y),
                         largura_editor + 2.0 / a.zoom,

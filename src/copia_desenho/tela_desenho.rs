@@ -263,6 +263,21 @@ impl Tela {
                 real(formato.cor.b),
             ],
         );
+        // Equivalente mais leve que o peso original: contorno
+        // na mesma cor (Tr 2) devolve o peso visual sem trocar
+        // a largura do avanço.
+        if fonte.engrossar > 0.0 {
+            self.op(
+                "RG",
+                vec![
+                    real(formato.cor.r),
+                    real(formato.cor.g),
+                    real(formato.cor.b),
+                ],
+            );
+            self.op("Tr", vec![Object::Integer(2)]);
+            self.op("w", vec![real(fonte.engrossar * formato.tamanho)]);
+        }
         // Espaçamento/escala herdados do original voltam como
         // Tc/Tw/Tz: sem eles a cópia do título com tracking
         // ou condensado saía com outra largura que a folha.
@@ -270,29 +285,59 @@ impl Tela {
         if (escala - 1.0).abs() > 0.005 {
             self.op("Tz", vec![real(escala * 100.0)]);
         }
-        if formato.espacamento_letras.abs() > 0.01 {
-            self.op("Tc", vec![real(formato.espacamento_letras / escala)]);
-        }
         let tw = espacamento + formato.espacamento_palavras / escala;
-        if tw.abs() > 0.01 {
-            self.op("Tw", vec![real(tw)]);
-        }
+        // Sem op Tw/Tc: ajuste TJ depois de cada espaço e
+        // kern TJ entre letras da palavra (abaixo) entregam
+        // o espaçamento em qualquer fonte. Tw somava de novo
+        // no espaço ASCII de fonte simples (espaço herdado
+        // dos Poemas contava duas vezes, +37pt) e Tc aperta
+        // também depois do espaço e no fim da palavra, onde
+        // o kern original não mora (linha relia ~7pt mais
+        // estreita que a tinta).
         self.op("Td", vec![real(x + dx.max(0.0)), real(base)]);
-        if tw.abs() > 0.01 && linha.contains(' ') {
+        // Tracking grande vira ajuste TJ > 150 e a herança
+        // relê como espaço entre palavras: esse vai de Tc
+        // mesmo (era Tc no original).
+        let kern_bruto = formato.espacamento_letras / escala;
+        let ajuste_kern_bruto = -kern_bruto * 1000.0 / formato.tamanho.max(1.0);
+        let kern = if ajuste_kern_bruto.abs() > 120.0 {
+            self.op("Tc", vec![real(kern_bruto)]);
+            0.0
+        } else {
+            kern_bruto
+        };
+        if (tw.abs() > 0.01 && linha.contains(' ')) || kern.abs() > 0.01 {
             // Tw só vale pro espaço ASCII de fonte simples;
             // em subset CID o espaço tem outro código e o
             // justificado saía sem distribuição. TJ com
             // ajuste depois de cada espaço vale pra todas.
             let ajuste = -tw * 1000.0 / formato.tamanho.max(1.0);
+            let ajuste_kern = -kern * 1000.0 / formato.tamanho.max(1.0);
             let mut pedacos: Vec<Object> = Vec::new();
             for (i, parte) in linha.split_inclusive(' ').enumerate() {
                 if i > 0 {
                     pedacos.push(real(ajuste));
                 }
-                pedacos.push(Object::String(
-                    fonte.codificador.codificar(parte),
-                    StringFormat::Hexadecimal,
-                ));
+                if kern.abs() > 0.01 {
+                    // Kern só entre letras da palavra: nunca
+                    // encostado no espaço nem no fim da linha.
+                    let mut anterior: Option<char> = None;
+                    for c in parte.chars() {
+                        if anterior.is_some_and(|a| a != ' ') && c != ' ' {
+                            pedacos.push(real(ajuste_kern));
+                        }
+                        pedacos.push(Object::String(
+                            fonte.codificador.codificar(&c.to_string()),
+                            StringFormat::Hexadecimal,
+                        ));
+                        anterior = Some(c);
+                    }
+                } else {
+                    pedacos.push(Object::String(
+                        fonte.codificador.codificar(parte),
+                        StringFormat::Hexadecimal,
+                    ));
+                }
             }
             self.op("TJ", vec![Object::Array(pedacos)]);
         } else {

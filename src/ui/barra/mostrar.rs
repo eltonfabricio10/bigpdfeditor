@@ -461,6 +461,15 @@ impl Barra {
             }
             None => self.botao_dado.set_visible(false),
         }
+        // Dado guardado só age com campo aceso: sem campo,
+        // botão apagado em vez de aceso morto.
+        let dado_ativo = extras.eh_campo && extras.pode_preencher;
+        self.botao_dado.set_sensitive(dado_ativo);
+        for botao in &self.botoes_dados {
+            botao.set_sensitive(dado_ativo);
+        }
+        self.botao_excluir_preenchimento
+            .set_sensitive(extras.pode_preencher);
         // Dados guardados nomeados: só os preenchidos viram botão.
         self.rotulo_dados.set_visible(!extras.dados.is_empty());
         for (i, botao) in self.botoes_dados.iter().enumerate() {

@@ -219,17 +219,38 @@ pub(super) fn fluxo_de(
 /// (Skia guarda o `q .75 0 0 .75 72 72 cm` no primeiro
 /// glifo do parágrafo).
 pub(super) fn ops_estruturais(grupo: &Grupo) -> Vec<Operation> {
-    grupo
-        .ops
-        .iter()
-        .filter(|op| {
-            matches!(
-                op.operator.as_str(),
-                "q" | "Q" | "cm" | "BDC" | "BMC" | "EMC" | "gs"
-            )
-        })
-        .cloned()
-        .collect()
+    // Marcador /BPE do redesenho anterior não é estrutura
+    // do documento: preservar BDC/EMC dele ao omitir o
+    // grupo acumulava marcador fantasma a cada geração.
+    let mut saida = Vec::new();
+    let mut profundidade_bpe = 0usize;
+    for op in &grupo.ops {
+        let eh_bpe = op.operator == "BDC"
+            && op
+                .operands
+                .first()
+                .and_then(|o| o.as_name().ok())
+                .is_some_and(|nome| nome == b"BPE");
+        if eh_bpe {
+            profundidade_bpe += 1;
+            continue;
+        }
+        if profundidade_bpe > 0 && matches!(op.operator.as_str(), "BDC" | "BMC") {
+            profundidade_bpe += 1;
+            continue;
+        }
+        if profundidade_bpe > 0 && op.operator == "EMC" {
+            profundidade_bpe -= 1;
+            continue;
+        }
+        if matches!(
+            op.operator.as_str(),
+            "q" | "Q" | "cm" | "BDC" | "BMC" | "EMC" | "gs"
+        ) {
+            saida.push(op.clone());
+        }
+    }
+    saida
 }
 
 /// Deslocamento vigente na reconstrução: em vez de embrulhar
@@ -450,3 +471,106 @@ mod achatar_coletar;
 pub(super) use achatar_coletar::*;
 mod limpeza_catalogo;
 pub(super) use limpeza_catalogo::*;
+
+/// O grupo de texto é do estilo original do bloco?
+/// Negrito/itálico da fonte do recurso, cor e tamanho
+/// conferem com o formato original. Sem recurso legível,
+/// vale o comportamento antigo (área manda) pra não
+/// sobrar fantasma.
+pub(super) fn grupo_estilo_do_bloco(
+    doc: &Document,
+    recursos: &Dictionary,
+    grupo: &Grupo,
+    bloco: &crate::modelo::Bloco,
+) -> bool {
+    let original = &bloco.formato_original;
+    if grupo.tamanho_fonte > 0.0 && (grupo.tamanho_fonte - original.tamanho).abs() > 0.6 {
+        return false;
+    }
+    if let Some(cor) = grupo.cor
+        && cor != original.cor
+    {
+        // Sombra/fantasma do título (Gabarito: preto sob o
+        // cinza, deslocado <1pt, mesma área/tamanho): é do
+        // bloco e sai junto — mover deixava o fantasma.
+        let area_grupo = grupo.area.map(|a| a.area()).unwrap_or(0.0);
+        let area_bloco = bloco.area.area();
+        let sombra = area_grupo > 0.0
+            && area_bloco > 0.0
+            && area_grupo.min(area_bloco) / area_grupo.max(area_bloco) >= 0.35
+            && grupo.area.is_some_and(|a| {
+                (a.x - bloco.area.x).abs() <= 3.0 && (a.y - bloco.area.y).abs() <= 3.0
+            });
+        if !sombra {
+            return false;
+        }
+    }
+    let Some(nome) = grupo.recurso.as_deref() else {
+        return true;
+    };
+    let estilo =
+        crate::fonte::analisar_original(doc, recursos, nome).map(|o| (o.negrito, o.italico));
+    match estilo {
+        Some((negrito, italico)) => negrito == original.negrito && italico == original.italico,
+        None => true,
+    }
+}
+
+/// Recurso de fonte do grupo que de fato é do bloco:
+/// maior área sobreposta, com bônus pra estilo/tamanho/cor
+/// iguais aos do bloco (ou do trecho pedido). Grupo vizinho
+/// só encostando na borda perde pro dono da área.
+pub(super) fn melhor_recurso_grupo(
+    doc: &Document,
+    recursos: &Dictionary,
+    grupos: &[Grupo],
+    bloco: &crate::modelo::Bloco,
+    estilo: Option<(bool, bool)>,
+) -> Option<String> {
+    let (negrito, italico) = estilo.unwrap_or((
+        bloco.formato_original.negrito,
+        bloco.formato_original.italico,
+    ));
+    let mut melhor: Option<(f64, String)> = None;
+    for grupo in grupos.iter().filter(|g| g.tipo == Tipo::Texto) {
+        let Some(nome) = grupo.recurso.as_deref() else {
+            continue;
+        };
+        let Some(area) = grupo.area else { continue };
+        let sobreposicao = area.sobreposicao(&bloco.area);
+        if sobreposicao <= 0.0 && !grupo_da_area(grupo, &bloco.area) {
+            continue;
+        }
+        let mut pontos = sobreposicao;
+        if grupo.tamanho_fonte > 0.0
+            && (grupo.tamanho_fonte - bloco.formato_original.tamanho).abs() <= 0.6
+        {
+            pontos += bloco.area.area() * 0.25;
+        }
+        if grupo
+            .cor
+            .is_some_and(|cor| cor == bloco.formato_original.cor)
+        {
+            pontos += bloco.area.area() * 0.1;
+        }
+        if let Some(original) = crate::fonte::analisar_original(doc, recursos, nome)
+            .or_else(|| crate::fonte::analisar_original_em_qualquer_recurso(doc, nome))
+        {
+            if original.negrito == negrito && original.italico == italico {
+                pontos += bloco.area.area() * 0.5;
+            } else {
+                pontos -= bloco.area.area() * 0.5;
+            }
+            if let Some(nome_original) = &bloco.fonte_original
+                && crate::fonte_tela::nome_limpo(&original.base_font)
+                    .eq_ignore_ascii_case(&crate::fonte_tela::nome_limpo(nome_original))
+            {
+                pontos += bloco.area.area() * 0.25;
+            }
+        }
+        if melhor.as_ref().is_none_or(|(p, _)| pontos > *p) {
+            melhor = Some((pontos, nome.to_string()));
+        }
+    }
+    melhor.map(|(_, nome)| nome)
+}

@@ -30,6 +30,8 @@ use lopdf::content::Operation;
 use lopdf::{Dictionary, Object, ObjectId};
 use std::path::Path;
 
+mod marcador;
+use marcador::*;
 mod pagina_preparo;
 use pagina_preparo::*;
 mod pagina_reconstruir;

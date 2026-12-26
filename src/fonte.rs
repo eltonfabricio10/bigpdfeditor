@@ -19,7 +19,10 @@ use crate::conteudo::{dicionario, numero, resolver};
 use crate::modelo::{Familia, Formatacao};
 use lopdf::{Dictionary, Document, Object, ObjectId};
 use std::collections::HashMap;
+
+mod tounicode;
 use std::sync::Arc;
+pub use tounicode::{caractere_do_glifo, ler_tounicode};
 
 /// Como transformar texto em bytes pra essa fonte, e medir largura.
 #[derive(Clone)]
@@ -57,10 +60,7 @@ impl Codificador {
     pub fn cobre(&self, texto: &str) -> bool {
         // Quebra de linha/tab são estrutura, não glifo: não podem
         // derrubar a fonte fiel por não estarem no mapa.
-        let texto: String = texto
-            .chars()
-            .filter(|c| !matches!(c, '\n' | '\r' | '\t'))
-            .collect();
+        let texto: String = texto.chars().filter(|c| !c.is_control()).collect();
         match self {
             Codificador::WinAnsi => texto
                 .chars()
@@ -80,6 +80,11 @@ pub struct FontePronta {
     pub codificador: Codificador,
     pub larguras: Option<Arc<HashMap<char, f64>>>,
     pub descricao: String,
+    /// Engrossar sintético (fração do tamanho): equivalente
+    /// mais leve que o peso original desenha com contorno
+    /// (Tr 2) pra não perder o peso ao digitar letra nova
+    /// (Montserrat ExtraBold 800 caía pra Liberation 700).
+    pub engrossar: f64,
 }
 
 impl FontePronta {
@@ -97,6 +102,26 @@ impl FontePronta {
                 + formato.espacamento_palavras * texto.matches(' ').count() as f64;
         }
         crate::reflow::largura_texto(texto, formato)
+    }
+
+    /// Respiros laterais da tinta (esquerdo, direito) em pt
+    /// pro primeiro/último caractere visível, quando a fonte
+    /// expõe a caixa do glifo (equivalente do sistema).
+    /// Direito já desconta o espaçamento de letras que a
+    /// largura soma depois do último caractere e o desenho
+    /// não aplica no fim da linha.
+    pub fn respiros(&self, texto: &str, formato: &Formatacao) -> Option<(f64, f64)> {
+        let Codificador::Glifos(fonte) = &self.codificador else {
+            return None;
+        };
+        let primeiro = texto.chars().find(|c| !c.is_whitespace())?;
+        let ultimo = texto.chars().rev().find(|c| !c.is_whitespace())?;
+        let escala = formato.tamanho * formato.escala_horizontal.clamp(0.1, 4.0);
+        let (x_min, _) = fonte.caixa_glifo(primeiro)?;
+        let (_, x_max) = fonte.caixa_glifo(ultimo)?;
+        let esquerdo = x_min * escala;
+        let direito = (fonte.largura(ultimo) - x_max) * escala + formato.espacamento_letras;
+        Some((esquerdo, direito))
     }
 
     fn largura_natural(&self, texto: &str, formato: &Formatacao) -> f64 {
@@ -158,6 +183,39 @@ pub fn inferir_estilo(base_font: &str) -> (Familia, bool, bool) {
     (familia, negrito, italico)
 }
 
+/// Peso pelo nome da fonte: palavra de peso ou número
+/// (`Inter-800`). Sem pista, negrito=700, regular=400.
+pub fn inferir_peso(base_font: &str, negrito: bool) -> u16 {
+    let grudado: String = crate::fonte_tela::nome_limpo(base_font)
+        .to_lowercase()
+        .chars()
+        .filter(|c| c.is_alphanumeric())
+        .collect();
+    for (palavra, peso) in [
+        ("thin", 100),
+        ("extralight", 200),
+        ("ultralight", 200),
+        ("light", 300),
+        ("medium", 500),
+        ("semibold", 600),
+        ("demibold", 600),
+        ("extrabold", 800),
+        ("ultrabold", 800),
+        ("black", 900),
+        ("heavy", 900),
+        ("bold", 700),
+    ] {
+        if grudado.contains(palavra) {
+            return peso;
+        }
+    }
+    let numerico = base_font
+        .split(|c: char| !c.is_ascii_digit())
+        .filter_map(|p| p.parse::<u16>().ok())
+        .find(|n| (100..=1000).contains(n) && n % 100 == 0);
+    numerico.unwrap_or(if negrito { 700 } else { 400 })
+}
+
 fn eh_subset(base_font: &str) -> bool {
     // Etiqueta de subset: 6 letras maiúsculas + '+' (ex. ABCDEF+Arial).
     let mut partes = base_font.splitn(2, '+');
@@ -175,6 +233,13 @@ pub struct FonteOriginal {
     pub familia: Familia,
     pub negrito: bool,
     pub italico: bool,
+    /// Peso real (FontWeight do descritor ou nome:
+    /// ExtraBold 800, Black 900...). Equivalente escolhida
+    /// e gravada preserva esse peso, não só o booleano.
+    pub peso: u16,
+    /// Altura-x em fração do em (XHeight do descritor),
+    /// quando declarada: entra na conta da semelhante.
+    pub altura_x: Option<f64>,
     codificador: Option<Codificador>,
     larguras: Option<Arc<HashMap<char, f64>>>,
     subset: bool,
@@ -184,6 +249,12 @@ pub struct FonteOriginal {
 }
 
 impl FonteOriginal {
+    /// Larguras declaradas por caractere (fração do em):
+    /// a régua da fonte semelhante.
+    pub fn larguras(&self) -> Option<&HashMap<char, f64>> {
+        self.larguras.as_deref()
+    }
+
     /// Decodifica bytes mostrados (Tj/TJ) de volta pra texto,
     /// pelo mapa inverso do codificador (ToUnicode/Differences).
     /// Glifo por objeto (Skia) só localiza o trecho no bloco
@@ -259,6 +330,7 @@ impl FonteOriginal {
             codificador: codificador.clone(),
             larguras: self.larguras.clone(),
             descricao: format!("original|{}", self.base_font),
+            engrossar: 0.0,
         })
     }
 }
@@ -293,11 +365,49 @@ pub fn analisar_original(
     } else {
         analisar_simples(doc, &dict)
     };
+    // Descritor (na descendente, se Type0): FontWeight e
+    // XHeight declarados mandam sobre o chute pelo nome.
+    let descritor = {
+        let direto = dict
+            .get(b"FontDescriptor")
+            .map(|o| dicionario(doc, o))
+            .unwrap_or_default();
+        if direto.get(b"FontWeight").is_ok() || direto.get(b"XHeight").is_ok() {
+            direto
+        } else if let Ok(descendentes) = dict
+            .get(b"DescendantFonts")
+            .map(|o| resolver(doc, o))
+            .and_then(|o| o.as_array().cloned())
+            && let Some(primeira) = descendentes.first()
+        {
+            dicionario(doc, primeira)
+                .get(b"FontDescriptor")
+                .map(|o| dicionario(doc, o))
+                .unwrap_or_default()
+        } else {
+            direto
+        }
+    };
+    let peso_descritor = descritor
+        .get(b"FontWeight")
+        .map(|o| numero(o) as i64)
+        .ok()
+        .filter(|p| (100..=1000).contains(p))
+        .map(|p| p as u16);
+    let altura_x = descritor
+        .get(b"XHeight")
+        .map(numero)
+        .ok()
+        .filter(|v| *v > 100.0 && *v < 1000.0)
+        .map(|v| v / 1000.0);
+    let peso = peso_descritor.unwrap_or_else(|| inferir_peso(&base_font, negrito));
     Some(FonteOriginal {
         base_font,
         familia,
         negrito,
         italico,
+        peso,
+        altura_x,
         codificador,
         larguras,
         subset,
@@ -507,215 +617,6 @@ fn analisar_cid(
         ));
     }
     (Some(Codificador::Mapa(Arc::new(mapa))), larguras)
-}
-
-/// Lê um CMap ToUnicode (bfchar/bfrange) e devolve caractere->código.
-pub fn ler_tounicode(texto: &str) -> HashMap<char, Vec<u8>> {
-    let mut mapa = HashMap::new();
-    let hex = |s: &str| -> Option<Vec<u8>> {
-        let s = s.trim().trim_matches(|c| c == '<' || c == '>');
-        if s.is_empty() || !s.len().is_multiple_of(2) || !s.bytes().all(|b| b.is_ascii_hexdigit()) {
-            return None;
-        }
-        (0..s.len())
-            .step_by(2)
-            .map(|i| u8::from_str_radix(&s[i..i + 2], 16).ok())
-            .collect()
-    };
-    let unicode_de = |bytes: &[u8]| -> Option<char> {
-        // UTF-16BE
-        if !bytes.len().is_multiple_of(2) {
-            return None;
-        }
-        let unidades: Vec<u16> = bytes
-            .as_chunks::<2>()
-            .0
-            .iter()
-            .map(|p| u16::from_be_bytes([p[0], p[1]]))
-            .collect();
-        String::from_utf16(&unidades).ok()?.chars().next()
-    };
-    for linha in texto.lines() {
-        let partes: Vec<&str> = linha.split_whitespace().collect();
-        // <XXXX> <YYYY>  (bfchar)
-        if partes.len() == 2
-            && partes[0].starts_with('<')
-            && let (Some(codigo), Some(destino)) = (hex(partes[0]), hex(partes[1]))
-            && let Some(c) = unicode_de(&destino)
-        {
-            mapa.insert(c, codigo);
-        }
-        // <XXXX> <YYYY> <ZZZZ>  (bfrange sequencial)
-        if partes.len() == 3
-            && partes[0].starts_with('<')
-            && partes[2].starts_with('<')
-            && let (Some(inicio), Some(fim), Some(destino)) =
-                (hex(partes[0]), hex(partes[1]), hex(partes[2]))
-        {
-            let valor = |b: &[u8]| b.iter().fold(0u32, |a, x| (a << 8) | *x as u32);
-            let (a, b) = (valor(&inicio), valor(&fim));
-            if let Some(primeiro) = unicode_de(&destino) {
-                for desloc in 0..=(b.saturating_sub(a)).min(4096) {
-                    if let Some(c) = char::from_u32(primeiro as u32 + desloc) {
-                        let codigo = a + desloc;
-                        let bytes: Vec<u8> = (0..inicio.len())
-                            .rev()
-                            .map(|i| (codigo >> (i * 8)) as u8)
-                            .collect();
-                        mapa.insert(c, bytes);
-                    }
-                }
-            }
-        }
-    }
-    mapa
-}
-
-/// Nome de glifo comum -> caractere (latim básico e acentos pt-BR).
-pub(crate) fn caractere_do_glifo(nome: &str) -> Option<char> {
-    let nome = nome.split('.').next().unwrap_or(nome);
-    if nome.chars().count() == 1 {
-        return nome.chars().next();
-    }
-    if let Some(hex) = nome.strip_prefix("uni")
-        && hex.len() == 4
-    {
-        return u32::from_str_radix(hex, 16).ok().and_then(char::from_u32);
-    }
-    let tabela: &[(&str, char)] = &[
-        ("space", ' '),
-        ("exclam", '!'),
-        ("quotedbl", '"'),
-        ("numbersign", '#'),
-        ("dollar", '$'),
-        ("percent", '%'),
-        ("ampersand", '&'),
-        ("quotesingle", '\''),
-        ("parenleft", '('),
-        ("parenright", ')'),
-        ("asterisk", '*'),
-        ("plus", '+'),
-        ("comma", ','),
-        ("hyphen", '-'),
-        ("period", '.'),
-        ("slash", '/'),
-        ("colon", ':'),
-        ("semicolon", ';'),
-        ("less", '<'),
-        ("equal", '='),
-        ("greater", '>'),
-        ("question", '?'),
-        ("at", '@'),
-        ("bracketleft", '['),
-        ("backslash", '\\'),
-        ("bracketright", ']'),
-        ("underscore", '_'),
-        ("braceleft", '{'),
-        ("bar", '|'),
-        ("braceright", '}'),
-        ("Euro", '€'),
-        ("bullet", '•'),
-        ("endash", '–'),
-        ("emdash", '—'),
-        ("zero", '0'),
-        ("one", '1'),
-        ("two", '2'),
-        ("three", '3'),
-        ("four", '4'),
-        ("five", '5'),
-        ("six", '6'),
-        ("seven", '7'),
-        ("eight", '8'),
-        ("nine", '9'),
-        ("asciicircum", '^'),
-        ("grave", '`'),
-        ("asciitilde", '~'),
-        ("quoteleft", '‘'),
-        ("quoteright", '’'),
-        ("quotedblleft", '“'),
-        ("quotedblright", '”'),
-    ];
-    if let Some((_, c)) = tabela.iter().find(|(n, _)| *n == nome) {
-        return Some(*c);
-    }
-    // Acentos: aacute, ccedilla, atilde, ecircumflex, odieresis...
-    let acentos: &[(&str, u32)] = &[
-        ("grave", 0x0300),
-        ("acute", 0x0301),
-        ("circumflex", 0x0302),
-        ("tilde", 0x0303),
-        ("dieresis", 0x0308),
-        ("cedilla", 0x0327),
-        ("ring", 0x030A),
-    ];
-    for (sufixo, combinante) in acentos {
-        if let Some(base) = nome.strip_suffix(sufixo)
-            && base.chars().count() == 1
-        {
-            let letra = base.chars().next()?;
-            // Compõe via tabela direta dos casos latinos comuns.
-            return compor(letra, *combinante);
-        }
-    }
-    None
-}
-
-fn compor(letra: char, combinante: u32) -> Option<char> {
-    // Latin-1: vogais acentuadas e cedilha têm código próprio.
-    let base = match (letra, combinante) {
-        ('A', 0x0300) => 0xC0,
-        ('A', 0x0301) => 0xC1,
-        ('A', 0x0302) => 0xC2,
-        ('A', 0x0303) => 0xC3,
-        ('A', 0x0308) => 0xC4,
-        ('A', 0x030A) => 0xC5,
-        ('C', 0x0327) => 0xC7,
-        ('E', 0x0300) => 0xC8,
-        ('E', 0x0301) => 0xC9,
-        ('E', 0x0302) => 0xCA,
-        ('E', 0x0308) => 0xCB,
-        ('I', 0x0300) => 0xCC,
-        ('I', 0x0301) => 0xCD,
-        ('I', 0x0302) => 0xCE,
-        ('I', 0x0308) => 0xCF,
-        ('N', 0x0303) => 0xD1,
-        ('O', 0x0300) => 0xD2,
-        ('O', 0x0301) => 0xD3,
-        ('O', 0x0302) => 0xD4,
-        ('O', 0x0303) => 0xD5,
-        ('O', 0x0308) => 0xD6,
-        ('U', 0x0300) => 0xD9,
-        ('U', 0x0301) => 0xDA,
-        ('U', 0x0302) => 0xDB,
-        ('U', 0x0308) => 0xDC,
-        ('a', 0x0300) => 0xE0,
-        ('a', 0x0301) => 0xE1,
-        ('a', 0x0302) => 0xE2,
-        ('a', 0x0303) => 0xE3,
-        ('a', 0x0308) => 0xE4,
-        ('a', 0x030A) => 0xE5,
-        ('c', 0x0327) => 0xE7,
-        ('e', 0x0300) => 0xE8,
-        ('e', 0x0301) => 0xE9,
-        ('e', 0x0302) => 0xEA,
-        ('e', 0x0308) => 0xEB,
-        ('i', 0x0300) => 0xEC,
-        ('i', 0x0301) => 0xED,
-        ('i', 0x0302) => 0xEE,
-        ('i', 0x0308) => 0xEF,
-        ('n', 0x0303) => 0xF1,
-        ('o', 0x0300) => 0xF2,
-        ('o', 0x0301) => 0xF3,
-        ('o', 0x0302) => 0xF4,
-        ('o', 0x0303) => 0xF5,
-        ('o', 0x0308) => 0xF6,
-        ('u', 0x0300) => 0xF9,
-        ('u', 0x0301) => 0xFA,
-        ('u', 0x0302) => 0xFB,
-        ('u', 0x0308) => 0xFC,
-        _ => return None,
-    };
-    char::from_u32(base)
 }
 
 pub use crate::fonte_sistema::{

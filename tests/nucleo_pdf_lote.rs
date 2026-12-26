@@ -194,6 +194,9 @@ fn bloco(pagina: usize, area: Retangulo, original: &str, texto: &str) -> Bloco {
         largura_extra: 0.0,
         ordem_desenho: usize::MAX,
         largura_pagina: 0.0,
+        quebras_originais: Vec::new(),
+        ancoras_linhas: Vec::new(),
+        marcado: false,
     }
 }
 
@@ -841,6 +844,7 @@ fn radio_achatado_nao_deixa_valor_nem_aparencia() {
         texto: String::new(),
         largura_vao: 0.0,
         marcada_original: false,
+        texto_original: String::new(),
     });
     let copia = pasta.join("copia.pdf");
     pdf_copia::salvar_copia(&original, &copia, &estado).unwrap();

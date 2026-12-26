@@ -31,6 +31,7 @@ pub fn campos_e_caixinhas_com_padroes(
     let colunas = detectar_colunas(linhas, largura_pagina);
     let mut campos = Vec::new();
     let mut caixinhas = Vec::new();
+    let mut com_valor_direita: Vec<String> = Vec::new();
     for (indice, linha) in linhas.iter().enumerate() {
         let texto = linha.texto.trim();
         if texto.is_empty() {
@@ -38,22 +39,52 @@ pub fn campos_e_caixinhas_com_padroes(
         }
         let da_linha = caixinhas_na_linha(linha, padroes.conhece(Padrao::CaixinhaApertada));
         if !da_linha.is_empty() {
-            for (rotulo, marcada, area, largura_vao) in da_linha {
+            for (rotulo, marcada, area, largura_vao, texto_caixa) in da_linha {
                 caixinhas.push(Caixinha {
                     pagina,
                     rotulo,
                     area,
                     marcada,
-                    texto: String::new(),
+                    texto: texto_caixa.clone(),
                     largura_vao,
                     marcada_original: marcada,
+                    texto_original: texto_caixa,
                 });
             }
             continue;
         }
         // "Nome:" / "Endereço:" / "Telefone:" -> campo à direita do rótulo.
-        let Some((rotulo, true)) = rotulo_valido(texto) else {
-            continue;
+        // Cópia preenchida reaberta funde "Nome: Valor" numa
+        // linha só: sem isto o campo sumia e o valor virava
+        // texto solto (ficha: 6 preenchidos, relia 3 campos).
+        let (rotulo, valor_fundido) = match rotulo_valido(texto) {
+            Some((rotulo, true)) => (rotulo, None),
+            _ => {
+                let Some((antes, depois)) = texto.split_once(':') else {
+                    continue;
+                };
+                let valor = depois.trim();
+                // Título centrado na folha ("Exame: 13/12/2026"
+                // do Gabarito) não é campo preenchido.
+                let centrada = (linha.area.x + linha.area.largura / 2.0 - largura_pagina / 2.0)
+                    .abs()
+                    < largura_pagina * 0.04
+                    && linha.area.x > largura_pagina * 0.08;
+                if valor.is_empty()
+                    || valor.split_whitespace().count() > 4
+                    || linha.area.largura > 280.0
+                    || texto.starts_with(['-', '•'])
+                    || centrada
+                {
+                    continue;
+                }
+                match rotulo_valido(&format!("{}:", antes.trim())) {
+                    Some((rotulo, true)) if rotulo.split_whitespace().count() <= 2 => {
+                        (rotulo, Some(valor.to_string()))
+                    }
+                    _ => continue,
+                }
+            }
         };
         // Linha larga de parágrafo terminando em ":" não é rótulo;
         // rótulo curto em formulário denso (linhas coladas) é.
@@ -78,13 +109,20 @@ pub fn campos_e_caixinhas_com_padroes(
             .min_by(|a, b| a.area.y.total_cmp(&b.area.y));
         if let Some(proxima) = proxima {
             let gap = proxima.area.y - linha.area.baixo();
-            if (-2.0..30.0).contains(&gap) {
+            if gap > -linha.area.altura && gap < 30.0_f64.max(linha.tamanho * 1.5) {
                 if eh_caixinha(proxima.texto.trim()).is_some() {
                     continue;
                 }
+                // Título de seção (currículo/poemas): logo
+                // abaixo vem conteúdo — item de lista ou
+                // frase — não outro rótulo. Campo de ficha
+                // tem outro rótulo ou nada logo abaixo.
+                if eh_item_marcador(proxima.texto.trim()) {
+                    continue;
+                }
                 let cara_de_paragrafo = proxima.texto.split_whitespace().count() >= 6
-                    && proxima.area.largura > 220.0_f64.max(linha.area.largura * 3.0)
-                    && (proxima.area.x - linha.area.x).abs() < 24.0;
+                    && proxima.area.largura > 220.0_f64.max(linha.area.largura * 1.2)
+                    && (proxima.area.x - linha.area.x).abs() < 120.0;
                 if cara_de_paragrafo {
                     continue;
                 }
@@ -94,7 +132,15 @@ pub fn campos_e_caixinhas_com_padroes(
         // da esquerda) e qualquer texto na mesma altura à direita
         // (valor já preenchido, rótulo da outra coluna, caixinha
         // de opção na mesma linha).
-        let x = linha.area.direita() + 6.0;
+        let x = if valor_fundido.is_some() {
+            // Valor começa depois do "Rótulo: " na mesma
+            // linha; estima pela proporção de caracteres.
+            let total = texto.chars().count().max(1) as f64;
+            let antes = rotulo.chars().count() as f64 + 2.0;
+            linha.area.x + linha.area.largura * (antes / total)
+        } else {
+            linha.area.direita() + 6.0
+        };
         let mut limite = largura_pagina - MARGEM_DIREITA;
         if let Some(c) = &colunas
             && let Some(indice) = c.indice_coluna(&linha.area)
@@ -103,6 +149,7 @@ pub fn campos_e_caixinhas_com_padroes(
             limite = limite.min(limite_coluna);
         }
         let mut opcao_na_linha = false;
+        let mut valor_direita = false;
         for outra in linhas {
             if outra.area.x < linha.area.direita() + 4.0 {
                 continue;
@@ -112,28 +159,45 @@ pub fn campos_e_caixinhas_com_padroes(
             if (centro - meu_centro).abs() < linha.area.altura.max(10.0) * 0.75 {
                 if eh_caixinha(outra.texto.trim()).is_some() {
                     opcao_na_linha = true;
+                    limite = limite.min(outra.area.x - 8.0);
+                } else if !outra.texto.trim().ends_with(':') {
+                    valor_direita = true;
+                } else if outra.texto.trim().ends_with(':') {
+                    // Rótulo da outra coluna limita; valor já
+                    // preenchido à direita não encolhe o campo
+                    // até sumir (ficha relia 3 de 6) — ele volta
+                    // como valor do campo na detecção completa.
+                    limite = limite.min(outra.area.x - 8.0);
                 }
-                limite = limite.min(outra.area.x - 8.0);
             }
         }
         if opcao_na_linha || limite - x < 36.0 {
             continue;
+        }
+        if valor_direita && valor_fundido.is_none() {
+            com_valor_direita.push(rotulo.clone());
         }
         campos.push(Campo {
             pagina,
             pagina_original: pagina,
             rotulo,
             area: Retangulo::new(x, linha.area.y - 2.0, limite - x, linha.tamanho + 2.0),
-            texto: String::new(),
-            texto_original: String::new(),
+            texto: valor_fundido.clone().unwrap_or_default(),
+            texto_original: valor_fundido.clone().unwrap_or_default(),
             formato: Formatacao {
                 tamanho: linha.tamanho.clamp(6.0, 72.0),
                 ..formato_padrao.clone()
             },
             deslocamento: (0.0, 0.0),
             apagado: false,
-            valor_no_fluxo: false,
+            valor_no_fluxo: valor_fundido.is_some(),
         });
+    }
+    // Rótulo com valor já ao lado, sozinho na página e sem
+    // outros campos, é texto ("Nome: Fulano" do desenho
+    // ambíguo), não campo. Formulário tem vários rótulos.
+    if campos.len() < 2 {
+        campos.retain(|c| !com_valor_direita.contains(&c.rotulo));
     }
     for campo in &mut campos {
         campo.ajustar_tamanho_ao_campo();
@@ -261,8 +325,31 @@ fn alinhamento_do_bloco(
     let espalha_esq = espalha(&mut margens.iter().map(|l| l.0));
     let espalha_dir = espalha(&mut margens.iter().map(|l| l.1));
     let espalha_centro = espalha(&mut margens.iter().map(|l| (l.0 + l.1) / 2.0));
-    if espalha_centro <= (largura_bloco * 0.01).max(4.0) && espalha_esq > 3.0 && espalha_dir > 3.0 {
+    // Caligrafia: tinta irregular espalha o centro medido
+    // mais que fonte comum (verso dos Poemas saía esquerda
+    // num bloco e centro no gêmeo). Centro continua sendo
+    // o eixo mais alinhado dos três, com folga proporcional.
+    if espalha_centro <= (largura_bloco * 0.03).max(10.0)
+        && espalha_esq > espalha_centro * 1.5
+        && espalha_dir > espalha_centro * 1.5
+    {
         return Alinhamento::Centro;
+    }
+    // Verso centrado na folha com tinta irregular: centro
+    // do bloco perto do centro da folha, respiro dos dois
+    // lados e centro mais alinhado que as bordas.
+    if largura_pagina > 0.0 {
+        let menor_esq = margens.iter().map(|l| l.0).fold(f64::MAX, f64::min);
+        let maior_dir = margens.iter().map(|l| l.1).fold(f64::MIN, f64::max);
+        let centro_bloco = (menor_esq + maior_dir) / 2.0;
+        if (centro_bloco - largura_pagina / 2.0).abs() <= largura_pagina * 0.04
+            && menor_esq > largura_pagina * 0.08
+            && largura_pagina - maior_dir > largura_pagina * 0.08
+            && espalha_centro < espalha_esq
+            && espalha_centro < espalha_dir
+        {
+            return Alinhamento::Centro;
+        }
     }
     // Direita de verdade não encosta na margem esquerda do
     // conteúdo; encostando, é justificado/esquerda.
@@ -466,8 +553,16 @@ pub fn blocos_com_padroes_largura(
                     if !b.texto_original.ends_with('\n') {
                         b.texto_original.push('\n');
                     }
-                } else if !b.texto_original.ends_with(' ') {
-                    b.texto_original.push(' ');
+                } else {
+                    if !b.texto_original.ends_with(' ') {
+                        b.texto_original.push(' ');
+                    }
+                    // Onde a linha original quebrava: mover/
+                    // editar redesenha nas mesmas linhas.
+                    let pos = b.texto_original.chars().count() - 1;
+                    if !b.quebras_originais.contains(&pos) {
+                        b.quebras_originais.push(pos);
+                    }
                 }
                 b.texto_original.push_str(linha.texto.trim());
                 b.texto = b.texto_original.clone();
@@ -505,6 +600,9 @@ pub fn blocos_com_padroes_largura(
                     largura_extra: 0.0,
                     ordem_desenho: usize::MAX,
                     largura_pagina: largura_estimada,
+                    quebras_originais: Vec::new(),
+                    ancoras_linhas: Vec::new(),
+                    marcado: false,
                 });
                 metas.push((
                     linha.area.x,
@@ -599,6 +697,9 @@ pub fn blocos_com_padroes_largura(
                 largura_extra: 0.0,
                 ordem_desenho: usize::MAX,
                 largura_pagina: largura_estimada,
+                quebras_originais: Vec::new(),
+                ancoras_linhas: Vec::new(),
+                marcado: false,
             });
         }
     }

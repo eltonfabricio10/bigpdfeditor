@@ -104,7 +104,10 @@ pub(super) fn ligar_editores_botoes(app: &Compartilhado, widgets: &Tela, botoes:
                     {
                         a.retrato();
                         if let Some(bloco) = a.estado.blocos.get_mut(i) {
-                            bloco.texto = texto;
+                            bloco.texto = bigpdfeditor::modelo::aplicar_case_original(
+                                &bloco.texto_original,
+                                &texto,
+                            );
                         }
                     }
                     drop(a);

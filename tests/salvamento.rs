@@ -706,6 +706,9 @@ fn original_descartar_e_falha_do_escritor_deixam_original_intacto() {
             largura_extra: 0.0,
             ordem_desenho: usize::MAX,
             largura_pagina: 0.0,
+            quebras_originais: Vec::new(),
+            ancoras_linhas: Vec::new(),
+            marcado: false,
         }],
         ..Estado::default()
     };

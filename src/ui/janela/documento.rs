@@ -208,12 +208,19 @@ fn abrir_documento_vista(
                 } else {
                     textos.pdf_aberto
                 };
+                let mensagem = preencher(
+                    modelo,
+                    &[("nome", &nome), ("paginas", &paginas.to_string())],
+                );
                 status(
                     widgets,
-                    &preencher(
-                        modelo,
-                        &[("nome", &nome), ("paginas", &paginas.to_string())],
-                    ),
+                    &(if paginas == 1 {
+                        mensagem
+                            .replace("1 páginas", "1 página")
+                            .replace("1 pages", "1 page")
+                    } else {
+                        mensagem
+                    }),
                 );
             }
             true
@@ -281,7 +288,6 @@ pub(in super::super) fn detectar_pagina_em(
         origem,
         rotacao,
         tamanho_origem,
-        linhas,
         trechos,
         largura,
         imagens_motor,
@@ -312,13 +318,11 @@ pub(in super::super) fn detectar_pagina_em(
         // fonte real de cada um; a detecção nossa de campo
         // desenhado/caixinha/dois-pontos roda por cima disso.
         let trechos = documento.trechos(origem);
-        let linhas = bigpdfeditor::pdfium::linhas_de_trechos(&trechos);
         (
             pagina,
             origem,
             rotacao,
             documento.tamanho_pagina(origem),
-            linhas,
             trechos,
             documento.tamanho_pagina(origem).0,
             documento.imagens(origem),
@@ -327,6 +331,24 @@ pub(in super::super) fn detectar_pagina_em(
             a.senha.as_ref().map(|s| s.copia()),
         )
     };
+    // Marcadores da cópia atual antes das linhas: bloco
+    // redesenhado sobre a vizinha não a apaga como cobertura
+    // antiga (mesmo começo, largura ±25%). A mesma leitura
+    // aplica os marcadores nos blocos depois.
+    let marcadores = {
+        let senha_texto = senha
+            .as_ref()
+            .and_then(|b| std::str::from_utf8(b).ok().map(|s| s.to_string()));
+        caminho
+            .as_ref()
+            .map(|caminho| deteccao_pdf::marcadores_pagina(caminho, senha_texto.as_deref(), origem))
+            .unwrap_or_default()
+    };
+    let marcados: Vec<(String, Option<Retangulo>)> = marcadores
+        .iter()
+        .map(|m| (m.texto.clone(), m.area))
+        .collect();
+    let linhas = bigpdfeditor::pdfium::linhas_de_trechos_marcados(&trechos, &marcados);
     // Memória de padrões: aprende com a repetição desta
     // página (só o tipo do padrão, sem conteúdo) e já
     // reaproveita na detecção dela e dos próximos arquivos.
@@ -345,6 +367,7 @@ pub(in super::super) fn detectar_pagina_em(
     {
         app.borrow_mut().detectando.insert(pagina);
         let padroes = padroes.clone();
+        let marcadores = marcadores.clone();
         let (envia, recebe) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
             let mut senha = senha;
@@ -364,6 +387,7 @@ pub(in super::super) fn detectar_pagina_em(
                 &padroes,
             );
             bigpdfeditor::pdfium::aplicar_fonte_real(&mut blocos, &trechos);
+            deteccao_pdf::aplicar_marcadores(&mut blocos, &marcadores, origem);
             bigpdfeditor::pdfium::ajustar_caixinhas(&mut detectados.caixinhas, &trechos);
             transformar_deteccao(
                 &mut detectados,
@@ -440,6 +464,7 @@ pub(in super::super) fn detectar_pagina_em(
                 &padroes,
             );
             bigpdfeditor::pdfium::aplicar_fonte_real(&mut blocos, &trechos);
+            deteccao_pdf::aplicar_marcadores(&mut blocos, &marcadores, origem);
             bigpdfeditor::pdfium::ajustar_caixinhas(&mut detectados.caixinhas, &trechos);
             transformar_deteccao(
                 &mut detectados,

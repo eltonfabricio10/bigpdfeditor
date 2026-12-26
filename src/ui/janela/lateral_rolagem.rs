@@ -231,9 +231,17 @@ pub(in super::super) fn desfazer(app: &Compartilhado, widgets: &Tela) {
     } {
         let paginas_antes = a.estado.paginas.clone();
         a.estado = anterior;
+        // Desfez tudo: alterado limpa.
+        if !a.historico.pode_desfazer() {
+            a.alterado = false;
+        }
         // Tela voltou a diferir do arquivo no disco.
         a.original_desatualizado = true;
         a.selecao = Selecao::Nenhuma;
+        a.selecao_area = None;
+        a.cortando = None;
+        a.inserindo_caixa_texto = false;
+        a.inserindo_forma = None;
         a.superficies_imagem.clear();
         a.superficies_imagem_ordem.clear();
         if a.estado.paginas != paginas_antes {
@@ -269,6 +277,10 @@ pub(in super::super) fn refazer(app: &Compartilhado, widgets: &Tela) {
         a.estado = proximo;
         a.original_desatualizado = true;
         a.selecao = Selecao::Nenhuma;
+        a.selecao_area = None;
+        a.cortando = None;
+        a.inserindo_caixa_texto = false;
+        a.inserindo_forma = None;
         a.superficies_imagem.clear();
         a.superficies_imagem_ordem.clear();
         if a.estado.paginas != paginas_antes {
@@ -304,6 +316,15 @@ pub(in super::super) fn ir_para_pagina(app: &Compartilhado, widgets: &Tela, dest
             return;
         }
         let nova = destino.clamp(0, total as i64 - 1) as usize;
+        if nova != a.pagina {
+            // Seleção de área/corte/inserção armada não
+            // atravessa página (apagava/inseria no lugar
+            // errado).
+            a.selecao_area = None;
+            a.cortando = None;
+            a.inserindo_caixa_texto = false;
+            a.inserindo_forma = None;
+        }
         a.pagina = nova;
         a.retrato_pendente = false;
         (nova, a.origem_pagina(nova).1)

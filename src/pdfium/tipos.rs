@@ -238,6 +238,9 @@ impl Trecho {
             largura_extra: 0.0,
             ordem_desenho: usize::MAX,
             largura_pagina: 0.0,
+            quebras_originais: Vec::new(),
+            ancoras_linhas: Vec::new(),
+            marcado: false,
         }
     }
 }
@@ -255,6 +258,39 @@ impl Trecho {
 /// dentro da faixa, ordem por x e corte só no vão que é
 /// célula/coluna de verdade.
 pub fn linhas_de_trechos(trechos: &[Trecho]) -> Vec<LinhaTexto> {
+    linhas_de_trechos_marcados(trechos, &[])
+}
+
+/// Igual, sabendo os marcadores /BPE da página (texto e
+/// área do bloco redesenhado na cópia atual): trecho de
+/// bloco marcado por cima da vizinha não a apaga como se
+/// fosse cobertura antiga — mesmo começo e largura
+/// parecida (±25%) é justamente o bloco movido exatamente
+/// sobre ela. Cópia antiga por cobertura não tem marcador
+/// e continua escondendo o original sob o branco.
+pub fn linhas_de_trechos_marcados(
+    trechos: &[Trecho],
+    marcados: &[(String, Option<Retangulo>)],
+) -> Vec<LinhaTexto> {
+    let normalizar = |texto: &str| texto.split_whitespace().collect::<Vec<_>>().join(" ");
+    let marcado = |trecho: &Trecho| {
+        let texto = normalizar(&trecho.texto);
+        !texto.is_empty()
+            && marcados.iter().any(|(texto_marcador, area)| {
+                let dentro = area.is_none_or(|area| {
+                    let centro_x = trecho.area.x + trecho.area.largura / 2.0;
+                    let centro_y = trecho.area.y + trecho.area.altura / 2.0;
+                    centro_x >= area.x - 2.0
+                        && centro_x <= area.direita() + 2.0
+                        && centro_y >= area.y - 2.0
+                        && centro_y <= area.baixo() + 2.0
+                });
+                dentro
+                    && texto_marcador
+                        .lines()
+                        .any(|linha| normalizar(linha).contains(&texto))
+            })
+    };
     // Cópia já salva por cobertura (versões antigas) guarda
     // texto original escondido sob branco + texto novo por
     // cima: reabrir detectava os dois sobrepostos. Trecho
@@ -264,6 +300,7 @@ pub fn linhas_de_trechos(trechos: &[Trecho]) -> Vec<LinhaTexto> {
     let coberto = |i: usize, t: &Trecho| {
         trechos.iter().enumerate().skip(i + 1).any(|(_, outro)| {
             if outro.invisivel
+                || marcado(outro)
                 || outro.texto.trim().is_empty()
                 || outro.area.largura <= 0.0
                 || outro.area.altura <= 0.0
@@ -276,16 +313,29 @@ pub fn linhas_de_trechos(trechos: &[Trecho]) -> Vec<LinhaTexto> {
             let centro_o = outro.area.y + outro.area.altura / 2.0;
             if altura_menor < altura_maior * 0.6
                 || (centro_t - centro_o).abs() > altura_maior * 0.35
+                // Número curto dentro da caixinha não cobre
+                // a linha "[ ] Elétrica" inteira.
+                || outro.area.largura < t.area.largura * 0.6
             {
                 return false;
             }
             let sobre = t.area.sobreposicao(&outro.area);
             let menor =
                 (t.area.largura * t.area.altura).min(outro.area.largura * outro.area.altura);
-            let maior =
-                (t.area.largura * t.area.altura).max(outro.area.largura * outro.area.altura);
-            sobre >= menor * 0.65
-                && (sobre >= maior * 0.5 || (t.area.x - outro.area.x).abs() <= altura_maior * 0.5)
+            // Some o mesmo texto por baixo (sombra/
+            // duplicado) e o original de cópia antiga por
+            // cobertura: mesmo começo, mesma altura e
+            // largura quase igual, texto novo por cima.
+            // Texto diferente em outro lugar/tamanho é
+            // vizinha de verdade — bloco movido sobre ela
+            // ("Questão" sobre "Alternativa", ", abra" sobre
+            // "Aparecida" letra a letra) não apaga quem está
+            // embaixo ao reabrir.
+            let mesmo_texto = t.texto.trim() == outro.texto.trim();
+            let cobertura = (t.area.x - outro.area.x).abs() <= 1.5
+                && (t.area.largura - outro.area.largura).abs()
+                    <= t.area.largura.max(outro.area.largura) * 0.25;
+            (mesmo_texto || cobertura) && sobre >= menor * 0.65
         })
     };
     // Objeto vazio logo depois de um glifo é espaço do
@@ -321,6 +371,63 @@ pub fn linhas_de_trechos(trechos: &[Trecho]) -> Vec<LinhaTexto> {
             trecho
         })
         .collect();
+    // Número/X desenhado dentro da caixinha é trecho curto
+    // contido no trecho da linha ("[ ] Elétrica" + "1" no
+    // vão): concatenar na ordem do x jogava o número pro
+    // fim do rótulo ("Elétrica 1") e ele virava parte do
+    // rótulo. Insere na posição da marca: "[1 ] Elétrica".
+    let mut uteis_donos = uteis_donos;
+    let mut consumidos: Vec<usize> = Vec::new();
+    for i in 0..uteis_donos.len() {
+        let curto = uteis_donos[i].texto.trim().to_string();
+        let eh_marca = !curto.is_empty()
+            && curto.chars().count() <= 2
+            && curto
+                .chars()
+                .all(|c| c.is_ascii_digit() || c == 'x' || c == 'X');
+        if !eh_marca {
+            continue;
+        }
+        let centro = uteis_donos[i].area.x + uteis_donos[i].area.largura / 2.0;
+        let centro_y = uteis_donos[i].area.y + uteis_donos[i].area.altura / 2.0;
+        let dono = uteis_donos.iter().position(|o| {
+            o.texto.chars().count() > 3
+                && (o.texto.contains('[') || o.texto.contains('('))
+                && centro >= o.area.x
+                && centro <= o.area.direita()
+                && centro_y >= o.area.y - 2.0
+                && centro_y <= o.area.baixo() + 2.0
+        });
+        let Some(dono) = dono else { continue };
+        if dono == i {
+            continue;
+        }
+        let texto_dono = uteis_donos[dono].texto.clone();
+        // Posição estimada do centro dentro do texto dono,
+        // presa entre abre e fecha da marca mais perto.
+        let fracao = ((centro - uteis_donos[dono].area.x)
+            / uteis_donos[dono].area.largura.max(1.0))
+        .clamp(0.0, 1.0);
+        let estimado = (fracao * texto_dono.chars().count() as f64).round() as usize;
+        let chars: Vec<char> = texto_dono.chars().collect();
+        let abre = chars
+            .iter()
+            .enumerate()
+            .filter(|(_, c)| **c == '[' || **c == '(')
+            .min_by_key(|(pos, _)| pos.abs_diff(estimado))
+            .map(|(pos, _)| pos);
+        let Some(abre) = abre else { continue };
+        let fecha = if chars[abre] == '[' { ']' } else { ')' };
+        if !chars[abre..].contains(&fecha) {
+            continue;
+        }
+        let insercao: usize = chars[..=abre].iter().map(|c| c.len_utf8()).sum();
+        uteis_donos[dono].texto.insert_str(insercao, &curto);
+        consumidos.push(i);
+    }
+    for i in consumidos.into_iter().rev() {
+        uteis_donos.remove(i);
+    }
     let mut uteis: Vec<&Trecho> = uteis_donos.iter().collect();
     let tamanho_de = |t: &Trecho| {
         if t.tamanho > 0.0 {
@@ -354,8 +461,11 @@ pub fn linhas_de_trechos(trechos: &[Trecho]) -> Vec<LinhaTexto> {
             let sobreposicao = (trecho.area.baixo().min(referencia.area.baixo())
                 - trecho.area.y.max(referencia.area.y))
             .max(0.0);
-            (centro - centro_ref).abs() <= tamanho.max(tamanho_de(referencia)) * 0.55
-                || sobreposicao > trecho.area.altura.min(referencia.area.altura) * 0.4
+            // Entrelinha apertada da caligrafia (passo = 1
+            // corpo): centro da linha vizinha a 0,7 corpo
+            // fundia as duas linhas numa só ao reabrir.
+            (centro - centro_ref).abs() <= tamanho.max(tamanho_de(referencia)) * 0.45
+                || sobreposicao > trecho.area.altura.min(referencia.area.altura) * 0.55
         });
         match destino {
             Some(faixa) => faixa.push(trecho),
@@ -402,21 +512,45 @@ pub fn linhas_de_trechos(trechos: &[Trecho]) -> Vec<LinhaTexto> {
 
     let mut linhas: Vec<LinhaTexto> = Vec::new();
     for (indice_faixa, faixa) in faixas.iter().enumerate() {
-        // Segmentos da faixa separados por célula/coluna.
-        let mut segmentos: Vec<Vec<&Trecho>> = vec![Vec::new()];
-        for par in faixa.windows(2) {
-            segmentos.last_mut().unwrap().push(par[0]);
-            let vao = par[1].area.x - par[0].area.direita();
-            let corpo = tamanho_de(par[0]).max(tamanho_de(par[1]));
-            let rotulo = par[0].texto.trim().ends_with(':');
-            if vao > corpo * 2.4
-                || (vao > corpo * 0.95 && (rotulo || repete(indice_faixa, par[0].area.direita())))
-            {
-                segmentos.push(Vec::new());
+        // Camadas da faixa: trecho que nasce bem dentro do
+        // anterior é outra camada sobreposta (bloco movido
+        // sobre a vizinha letra a letra), não continuação —
+        // ordenar só por x intercalava os dois e picava a
+        // vizinha ("A" + ", abra..." + "parecida"). Cada
+        // camada vira suas linhas; vizinha relê inteira.
+        let mut camadas: Vec<Vec<&Trecho>> = Vec::new();
+        for trecho in faixa {
+            let destino = camadas.iter_mut().find(|camada| {
+                let ultimo = camada.last().unwrap();
+                let corpo = tamanho_de(ultimo).max(tamanho_de(trecho));
+                trecho.area.x
+                    >= ultimo.area.direita() - (corpo * 0.5).min(ultimo.area.largura * 0.5)
+            });
+            match destino {
+                Some(camada) => camada.push(trecho),
+                None => camadas.push(vec![trecho]),
             }
         }
-        if let Some(ultimo) = faixa.last() {
-            segmentos.last_mut().unwrap().push(ultimo);
+        // Segmentos de cada camada separados por célula/coluna.
+        let mut segmentos: Vec<Vec<&Trecho>> = Vec::new();
+        for camada in &camadas {
+            let mut segmentos_camada: Vec<Vec<&Trecho>> = vec![Vec::new()];
+            for par in camada.windows(2) {
+                segmentos_camada.last_mut().unwrap().push(par[0]);
+                let vao = par[1].area.x - par[0].area.direita();
+                let corpo = tamanho_de(par[0]).max(tamanho_de(par[1]));
+                let rotulo = par[0].texto.trim().ends_with(':');
+                if vao > corpo * 2.4
+                    || (vao > corpo * 0.95
+                        && (rotulo || repete(indice_faixa, par[0].area.direita())))
+                {
+                    segmentos_camada.push(Vec::new());
+                }
+            }
+            if let Some(ultimo) = camada.last() {
+                segmentos_camada.last_mut().unwrap().push(ultimo);
+            }
+            segmentos.extend(segmentos_camada);
         }
         for segmento in segmentos {
             if segmento.is_empty() {
@@ -496,7 +630,25 @@ pub fn linhas_de_trechos(trechos: &[Trecho]) -> Vec<LinhaTexto> {
                         .trim_start()
                         .starts_with([',', '.', ';', ':', '!', '?', '%', ')', ']', '}'])
                         || anterior.texto.trim_end().ends_with(['(', '[', '{']);
-                    let separa = if espaco_confiavel
+                    // Mesmo run redesenhado (letra nova na
+                    // equivalente com nome/peso do original):
+                    // fronteira de objeto não é espaço —
+                    // "CURRÍCULO a"/"Criança x" ao reabrir.
+                    // Espaço de verdade tem vão de tinta.
+                    let nome_run = |nome: &str| {
+                        nome.chars()
+                            .filter(|c| c.is_alphanumeric())
+                            .flat_map(|c| c.to_lowercase())
+                            .collect::<String>()
+                    };
+                    let mesmo_run = nome_run(&anterior.fonte.nome) == nome_run(&trecho.fonte.nome)
+                        && (anterior.tamanho - trecho.tamanho).abs() < 0.5
+                        && anterior.cor == trecho.cor;
+                    let letra_nova = anterior.texto.trim().chars().count() <= 1
+                        || trecho.texto.trim().chars().count() <= 1;
+                    let separa = if mesmo_run && letra_nova && palavras && !espaco_confiavel {
+                        vao > corpo * 0.05 && !gruda
+                    } else if espaco_confiavel
                         && anterior.texto.ends_with(char::is_whitespace)
                         && !gruda
                     {

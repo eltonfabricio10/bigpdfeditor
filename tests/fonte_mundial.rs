@@ -714,6 +714,9 @@ fn bloco_acentos_subset_extraivel() {
         largura_extra: 0.0,
         ordem_desenho: usize::MAX,
         largura_pagina: 0.0,
+        quebras_originais: Vec::new(),
+        ancoras_linhas: Vec::new(),
+        marcado: false,
     });
     let relatorio = pdf_copia::salvar_copia(&original, &copia, &estado).unwrap();
     eprintln!("fontes do bloco: {:?}", relatorio.fontes);

@@ -84,7 +84,15 @@ pub(in super::super) fn colar_area_transferencia(app: &Compartilhado, widgets: &
             Ok(Some(texto)) if !texto.trim().is_empty() => {
                 flush_editor(&app, &widgets);
                 let mut a = app.borrow_mut();
-                if !a.pode_preencher() && !a.pode_modificar() {
+                // Colar respeita a permissão do alvo/mesa:
+                // campo é preencher, bloco/caixa é modificar.
+                let permitido = match a.selecao {
+                    Selecao::Campo(_) => a.pode_preencher(),
+                    Selecao::Bloco(_) => a.pode_modificar(),
+                    _ if a.mesa == Mesa::Editar => a.pode_modificar(),
+                    _ => a.pode_preencher(),
+                };
+                if !permitido {
                     let aviso = a.textos().pdf_nao_permite_alteracao;
                     drop(a);
                     status(&widgets, aviso);
@@ -220,13 +228,29 @@ pub(in super::super) fn apagar_selecao(app: &Compartilhado, widgets: &Tela) {
     if sel.vazia() {
         return;
     }
-    if !a.pode_modificar() && !a.pode_preencher() {
+    // Apagar seleção respeita a permissão de cada categoria:
+    // bloco/forma/original é modificar, campo/caixinha é
+    // preencher. Sem a permissão da categoria presente,
+    // nada apaga (não apaga metade calado).
+    let precisa_modificar =
+        !sel.blocos.is_empty() || !sel.formas.is_empty() || !sel.originais.is_empty();
+    let precisa_preencher = !sel.campos.is_empty() || !sel.caixinhas.is_empty();
+    if (precisa_modificar && !a.pode_modificar())
+        || (precisa_preencher && !a.pode_preencher())
+        || (!a.pode_modificar() && !a.pode_preencher())
+    {
         let aviso = a.textos().pdf_nao_permite_alteracao;
         drop(a);
         status(widgets, aviso);
         return;
     }
     a.registrar();
+    for &i in &sel.caixinhas {
+        if let Some(caixa) = a.estado.caixinhas.get_mut(i) {
+            caixa.marcada = false;
+            caixa.texto.clear();
+        }
+    }
     // Caixa inserida sai da lista; bloco do documento vira
     // lápide (cópia omite, desfazer volta) mas a área some
     // de vez da tela — igual ao Excluir bloco.

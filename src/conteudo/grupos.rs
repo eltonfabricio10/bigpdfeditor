@@ -456,3 +456,143 @@ fn cobertura_opaca(doc: &Document, xobjects: &Dictionary, recurso: &str) -> f64 
 
 mod agrupamento;
 pub use agrupamento::*;
+
+/// Marcador de bloco redesenhado gravado na cópia
+/// (`/BPE <<...>> BDC ... EMC`): texto exato com Enter,
+/// âncoras, área e alinhamento. Reabrir relê o bloco
+/// separado do vizinho sobreposto e com a quebra
+/// preservada; pela geometria sozinha os dois fundiam.
+#[derive(Clone, Debug)]
+pub struct MarcadorBloco {
+    pub texto: String,
+    pub ancoras: Vec<(f64, f64)>,
+    pub area: Option<Retangulo>,
+    pub tamanho: f64,
+    pub espacamento_linhas: f64,
+    pub alinhamento: i64,
+}
+
+/// Marcadores da página, na ordem do fluxo. Área/âncoras
+/// já em coordenadas de tela (caixa da página aplicada).
+pub fn marcadores_da_pagina(doc: &Document, pagina_id: ObjectId) -> Vec<MarcadorBloco> {
+    let Ok(bytes) = bytes_conteudo_pagina(doc, pagina_id) else {
+        return Vec::new();
+    };
+    let Ok(conteudo) = Content::decode(&bytes) else {
+        return Vec::new();
+    };
+    let caixa = caixa_pagina(doc, pagina_id);
+    let numero = |o: &Object| match o {
+        Object::Integer(n) => *n as f64,
+        Object::Real(v) => *v,
+        _ => 0.0,
+    };
+    let mut marcadores = Vec::new();
+    for (indice, op) in conteudo.operations.iter().enumerate() {
+        if op.operator != "BDC" {
+            continue;
+        }
+        // Marcador sem texto desenhado dentro é resto de
+        // redesenho anterior (grupo omitido, BDC/EMC
+        // estruturais ficaram): não cria bloco fantasma
+        // na posição velha a cada geração.
+        let mut profundidade = 1usize;
+        let mut tem_texto = false;
+        for seguinte in &conteudo.operations[indice + 1..] {
+            match seguinte.operator.as_str() {
+                "BDC" | "BMC" => profundidade += 1,
+                "EMC" => {
+                    profundidade -= 1;
+                    if profundidade == 0 {
+                        break;
+                    }
+                }
+                "Tj" | "TJ" | "'" | "\"" => tem_texto = true,
+                _ => {}
+            }
+        }
+        if !tem_texto {
+            continue;
+        }
+        let Some(nome) = op.operands.first().and_then(|o| o.as_name().ok()) else {
+            continue;
+        };
+        if nome != b"BPE" {
+            continue;
+        }
+        let Some(propriedades) = op.operands.get(1).and_then(|o| o.as_dict().ok()) else {
+            continue;
+        };
+        let texto = propriedades
+            .get(b"BPETexto")
+            .ok()
+            .and_then(|o| match o {
+                Object::String(bytes, _) => Some(bytes.clone()),
+                _ => None,
+            })
+            .map(|bytes| {
+                let unidades: Vec<u16> = bytes
+                    .as_chunks::<2>()
+                    .0
+                    .iter()
+                    .map(|par| u16::from_be_bytes(*par))
+                    .collect();
+                let texto = String::from_utf16_lossy(&unidades);
+                texto.trim_start_matches('\u{feff}').to_string()
+            })
+            .unwrap_or_default();
+        if texto.trim().is_empty() {
+            continue;
+        }
+        let ancoras = propriedades
+            .get(b"BPEAncoras")
+            .ok()
+            .and_then(|o| o.as_array().ok().cloned())
+            .map(|itens| {
+                itens
+                    .as_chunks::<2>()
+                    .0
+                    .iter()
+                    .map(|par| {
+                        let ponto = caixa.para_tela(Retangulo::new(
+                            numero(&par[0]),
+                            numero(&par[1]),
+                            0.0,
+                            0.0,
+                        ));
+                        (ponto.x, ponto.y)
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        let area = propriedades
+            .get(b"BPEArea")
+            .ok()
+            .and_then(|o| o.as_array().ok().cloned())
+            .filter(|itens| itens.len() == 4)
+            .map(|itens| {
+                caixa.para_tela(Retangulo::new(
+                    numero(&itens[0]),
+                    numero(&itens[1]),
+                    numero(&itens[2]),
+                    numero(&itens[3]),
+                ))
+            });
+        marcadores.push(MarcadorBloco {
+            texto,
+            ancoras,
+            area,
+            tamanho: propriedades.get(b"BPETamanho").map(numero).unwrap_or(0.0),
+            espacamento_linhas: propriedades
+                .get(b"BPEEspacamento")
+                .map(numero)
+                .unwrap_or(0.0),
+            alinhamento: propriedades
+                .get(b"BPEAlinhamento")
+                .ok()
+                .and_then(|o| o.as_i64().ok())
+                .unwrap_or(0),
+        });
+    }
+    marcadores
+}

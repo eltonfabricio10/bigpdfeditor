@@ -353,6 +353,30 @@ pub(super) fn inserir_pixels(
     {
         {
             let mut a = app.borrow_mut();
+            // Substituir imagem original exige modificar;
+            // imagem nova/colocada é preenchimento. Colar
+            // imagem sem permissão não entra.
+            let substitui_original = match a.selecao {
+                Selecao::ImagemOriginal(_) => true,
+                Selecao::Imagem(i) => a
+                    .estado
+                    .imagens
+                    .get(i)
+                    .map(|img| img.original.is_some())
+                    .unwrap_or(false),
+                _ => false,
+            };
+            let permitido = if substitui_original {
+                a.pode_modificar()
+            } else {
+                a.pode_preencher() || a.pode_modificar()
+            };
+            if !permitido {
+                let aviso = a.textos().pdf_nao_permite_alteracao;
+                drop(a);
+                status(widgets, aviso);
+                return;
+            }
             a.registrar();
             // Se uma imagem estava selecionada, esta substitui ela.
             let (area, cobrir, cobrir_pagina, original, substituir) = match a.selecao {
@@ -441,6 +465,28 @@ pub(super) fn inserir_pixels(
 
 pub(super) fn apagar_imagem(app: &Compartilhado, widgets: &Tela) {
     let mut a = app.borrow_mut();
+    let permitido = match a.selecao {
+        Selecao::ImagemOriginal(_) => a.pode_modificar(),
+        Selecao::Imagem(i) => {
+            if a.estado
+                .imagens
+                .get(i)
+                .map(|img| img.original.is_some())
+                .unwrap_or(false)
+            {
+                a.pode_modificar()
+            } else {
+                a.pode_preencher() || a.pode_modificar()
+            }
+        }
+        _ => true,
+    };
+    if !permitido {
+        let aviso = a.textos().pdf_nao_permite_alteracao;
+        drop(a);
+        status(widgets, aviso);
+        return;
+    }
     match a.selecao {
         Selecao::Imagem(_) | Selecao::ImagemOriginal(_) => a.registrar(),
         _ => {

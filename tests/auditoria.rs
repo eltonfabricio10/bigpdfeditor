@@ -311,6 +311,9 @@ fn fluxo_ilegivell_nao_apaga_pagina_ao_editar() {
         largura_extra: 0.0,
         ordem_desenho: usize::MAX,
         largura_pagina: 0.0,
+        quebras_originais: Vec::new(),
+        ancoras_linhas: Vec::new(),
+        marcado: false,
     });
     let copia = pasta.join("copia.pdf");
     assert!(pdf_copia::salvar_copia(&original, &copia, &estado).is_err());
@@ -379,6 +382,9 @@ fn corrigir_letra_sem_mudar_linhas_nao_empurra_resto() {
         largura_extra: 0.0,
         ordem_desenho: usize::MAX,
         largura_pagina: 0.0,
+        quebras_originais: Vec::new(),
+        ancoras_linhas: Vec::new(),
+        marcado: false,
     });
     let copia = pasta.join("copia.pdf");
     pdf_copia::salvar_copia(&original, &copia, &estado).unwrap();
@@ -515,6 +521,9 @@ fn copia_da_copia_bloco_editado_nao_duplica_original() {
         largura_extra: 0.0,
         ordem_desenho: usize::MAX,
         largura_pagina: 0.0,
+        quebras_originais: Vec::new(),
+        ancoras_linhas: Vec::new(),
+        marcado: false,
     };
     let mut estado = Estado::default();
     estado.blocos.push(bloco(
@@ -562,6 +571,9 @@ fn bloco_excluido_some_da_copia_sem_fantasma() {
         largura_extra: 0.0,
         ordem_desenho: usize::MAX,
         largura_pagina: 0.0,
+        quebras_originais: Vec::new(),
+        ancoras_linhas: Vec::new(),
+        marcado: false,
     });
     let copia = pasta.join("copia.pdf");
     pdf_copia::salvar_copia(&original, &copia, &estado).unwrap();
@@ -595,6 +607,9 @@ fn bloco_apagado_area_some_e_editor_vazio_mantem_altura() {
         largura_extra: 0.0,
         ordem_desenho: usize::MAX,
         largura_pagina: 0.0,
+        quebras_originais: Vec::new(),
+        ancoras_linhas: Vec::new(),
+        marcado: false,
     };
     assert!(bloco.apagado(), "lápide tem que ser apagado");
     bloco.texto = "Declaro que sim.".into();
@@ -639,6 +654,9 @@ fn objetos_entre_paginas_sem_duplicar_na_copia() {
         largura_extra: 0.0,
         ordem_desenho: usize::MAX,
         largura_pagina: 0.0,
+        quebras_originais: Vec::new(),
+        ancoras_linhas: Vec::new(),
+        marcado: false,
     });
     estado.campos.push(Campo {
         pagina: 1,

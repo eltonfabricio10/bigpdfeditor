@@ -367,7 +367,8 @@ pub(in super::super::super) fn flush_editor(app: &Compartilhado, widgets: &Tela)
         {
             a.retrato();
             if let Some(bloco) = a.estado.blocos.get_mut(i) {
-                bloco.texto = texto;
+                bloco.texto =
+                    bigpdfeditor::modelo::aplicar_case_original(&bloco.texto_original, &texto);
                 bloco.trechos = trechos_editor;
             }
             a.retrato_pendente = false;

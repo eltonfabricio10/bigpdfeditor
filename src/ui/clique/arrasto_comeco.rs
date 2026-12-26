@@ -215,6 +215,26 @@ pub(in super::super) fn itens_no_retangulo(
             formas.push(i);
         }
     }
+    // Caixinhas dentro do retângulo (mesa Preencher):
+    // fora da seleção, apagar seleção não as alcançava.
+    let caixinhas = if editar {
+        Vec::new()
+    } else {
+        a.estado
+            .caixinhas
+            .iter()
+            .enumerate()
+            .filter(|(_, caixa)| {
+                caixa.pagina == pagina
+                    && caixa
+                        .area
+                        .deslocado(0.0, deslocamento_em(a, pagina, caixa.area.y))
+                        .sobreposicao(&ret)
+                        > 0.0
+            })
+            .map(|(i, _)| i)
+            .collect()
+    };
     super::super::janela::SelecaoArea {
         pagina,
         retangulo: ret,
@@ -223,6 +243,7 @@ pub(in super::super) fn itens_no_retangulo(
         imagens,
         originais,
         formas,
+        caixinhas,
     }
 }
 
@@ -343,8 +364,24 @@ pub(in super::super) fn comecar_arrasto(
     // numa alça dela. Antes, imagem selecionada uma vez
     // prendia todo clique seguinte sobre texto embaixo
     // dela — "só imagem pega, texto morto".
-    let imagem_do_ponto =
-        alvos.imagem_mandando() || super::sobre_alca_selecionada(&a, pagina, x, y);
+    let imagem_permitida = match a.selecao {
+        Selecao::ImagemOriginal(_) => a.pode_modificar(),
+        Selecao::Imagem(i) => {
+            if a.estado
+                .imagens
+                .get(i)
+                .map(|img| img.original.is_some())
+                .unwrap_or(false)
+            {
+                a.pode_modificar()
+            } else {
+                a.pode_preencher() || a.pode_modificar()
+            }
+        }
+        _ => a.pode_preencher() || a.pode_modificar(),
+    };
+    let imagem_do_ponto = imagem_permitida
+        && (alvos.imagem_mandando() || super::sobre_alca_selecionada(&a, pagina, x, y));
     let area_imagem = if imagem_do_ponto {
         match a.selecao {
             Selecao::Imagem(i) => a
@@ -415,6 +452,8 @@ pub(in super::super) fn comecar_arrasto(
         }
     }
     if !forma_bloqueada
+        && a.pode_modificar()
+        && a.mesa == super::super::janela::Mesa::Editar
         && let Selecao::Forma(i) = a.selecao
         && let Some(forma) = a.estado.formas.get(i)
         && forma.pagina == pagina
@@ -447,6 +486,9 @@ pub(in super::super) fn comecar_arrasto(
         && sel.pagina == pagina
         && sel.retangulo.contem(x, y)
         && !sel.vazia()
+        && (sel.blocos.is_empty() && sel.formas.is_empty() && sel.originais.is_empty()
+            || a.pode_modificar())
+        && (sel.campos.is_empty() && sel.caixinhas.is_empty() || a.pode_preencher())
     {
         let mut arrasto = arrasto_base(
             super::super::janela::TipoArrasto::MoverSelecao,
@@ -483,8 +525,9 @@ pub(in super::super) fn comecar_arrasto(
         a.arrasto = Some(arrasto);
         return true;
     }
-    // Linha de margem (grupo Layout): só pega no traço dela.
-    if a.mostrar_margens {
+    // Linha de margem (grupo Layout): só pega no traço dela,
+    // na mesa Editar e com permissão de modificar.
+    if a.mostrar_margens && a.mesa == super::super::janela::Mesa::Editar && a.pode_modificar() {
         let tamanho = a.tamanhos.get(pagina).copied().unwrap_or((595.0, 842.0));
         if let Some(qual) =
             margem_sob_cursor(a.estado.margens, tamanho, x, y, 5.0 / a.zoom.max(0.1))
@@ -510,6 +553,8 @@ pub(in super::super) fn comecar_arrasto(
     // Alça de largura do bloco selecionado (1 clique
     // seleciona, arrastar a lateral estica/diminui).
     if let Selecao::Bloco(i) = a.selecao
+        && a.mesa == super::super::janela::Mesa::Editar
+        && a.pode_modificar()
         && !a.editando_bloco
         && let Some(bloco) = a.estado.blocos.get(i)
         && bloco.pagina == pagina
@@ -538,22 +583,32 @@ pub(in super::super) fn comecar_arrasto(
     }
     // Parágrafo sob o cursor: arrastar move o bloco inteiro.
     let deslocamentos = deslocamentos_blocos(&a);
-    let bloco_sob = super::bloco_no_ponto(&a, pagina, x, y);
-    // Campo ganha do parágrafo no clique ambíguo (mesa única).
-    let campo_sob = a
-        .estado
-        .campos
-        .iter()
-        .enumerate()
-        .find(|(_, campo)| {
-            if campo.pagina != pagina {
-                return false;
-            }
-            let desloc = deslocamento_em(&a, pagina, campo.area.y);
-            campo.area.deslocado(0.0, desloc).contem(x, y)
-                || campo.area_texto().deslocado(0.0, desloc).contem(x, y)
-        })
-        .map(|(i, _)| i);
+    // Arrasto respeita mesa e permissão, igual ao clique:
+    // campo só na Preencher com pode_preencher, bloco só
+    // na Editar com pode_modificar.
+    let editar_mesa = a.mesa == super::super::janela::Mesa::Editar;
+    let bloco_sob = if editar_mesa && a.pode_modificar() {
+        super::bloco_no_ponto(&a, pagina, x, y)
+    } else {
+        None
+    };
+    let campo_sob = if !editar_mesa && a.pode_preencher() {
+        a.estado
+            .campos
+            .iter()
+            .enumerate()
+            .find(|(_, campo)| {
+                if campo.pagina != pagina {
+                    return false;
+                }
+                let desloc = deslocamento_em(&a, pagina, campo.area.y);
+                campo.area.deslocado(0.0, desloc).contem(x, y)
+                    || campo.area_texto().deslocado(0.0, desloc).contem(x, y)
+            })
+            .map(|(i, _)| i)
+    } else {
+        None
+    };
     if let Some(i) = campo_sob {
         let campo = &a.estado.campos[i];
         let area = campo
@@ -601,152 +656,5 @@ pub(in super::super) fn comecar_arrasto(
     true
 }
 
-/// Encaixe tipo Canva ao mover (pedido do Elton): guias e
-/// snapping leve no centro e bordas da folha, nas margens
-/// e nas bordas/centros dos vizinhos (blocos, campos,
-/// imagens, formas). Encaixa a borda ou o centro do item
-/// arrastado na linha mais perto dentro da tolerância;
-/// passou dela, solta — sem prender. Devolve (x, y) e
-/// acende a guia na linha encaixada.
-pub(in super::super) fn encaixar(a: &mut App, pagina: usize, area: Retangulo) -> (f64, f64) {
-    let (largura_pag, altura_pag) = a.tamanhos.get(pagina).copied().unwrap_or((595.0, 842.0));
-    let margens = a.estado.margens;
-    let tolerancia = 6.0 / a.zoom.max(0.25);
-    // Vizinhos da página, menos o próprio item arrastado e
-    // os da seleção por área (andam junto).
-    let na_selecao = |tipo: u8, i: usize| {
-        a.selecao_area.as_ref().is_some_and(|sel| match tipo {
-            0 => sel.blocos.contains(&i),
-            1 => sel.campos.contains(&i),
-            2 => sel.imagens.contains(&i),
-            _ => sel.formas.contains(&i),
-        })
-    };
-    let mut vizinhos: Vec<Retangulo> = Vec::new();
-    for (i, bloco) in a.estado.blocos.iter().enumerate() {
-        if bloco.pagina == pagina
-            && !bloco.apagado()
-            && a.selecao != Selecao::Bloco(i)
-            && !na_selecao(0, i)
-        {
-            vizinhos.push(reflow::area_bloco(bloco));
-        }
-    }
-    for (i, campo) in a.estado.campos.iter().enumerate() {
-        if campo.pagina == pagina
-            && !campo.apagado
-            && a.selecao != Selecao::Campo(i)
-            && !na_selecao(1, i)
-        {
-            vizinhos.push(campo.area_texto());
-        }
-    }
-    for (i, imagem) in a.estado.imagens.iter().enumerate() {
-        if imagem.pagina == pagina
-            && !imagem.apagada
-            && a.selecao != Selecao::Imagem(i)
-            && !na_selecao(2, i)
-        {
-            vizinhos.push(imagem.area);
-        }
-    }
-    for (i, forma) in a.estado.formas.iter().enumerate() {
-        if forma.pagina == pagina
-            && !forma.apagada
-            && a.selecao != Selecao::Forma(i)
-            && !na_selecao(3, i)
-        {
-            vizinhos.push(forma.area);
-        }
-    }
-    // Prioridade 0 = vizinho (realocar mantendo o
-    // alinhamento do bloco anterior/parágrafo é o uso
-    // real), 1 = folha/margem. No eixo X ancora borda
-    // esquerda, centro e direita; no Y topo, centro, base
-    // da última linha e pé — linha de base do vizinho
-    // ≈ pé da tinta menos a descida (~20% da altura da
-    // linha única; em bloco de várias linhas a última
-    // linha manda).
-    let mut linhas_x: Vec<(f64, u8)> = vec![
-        (0.0, 1),
-        (largura_pag / 2.0, 1),
-        (largura_pag, 1),
-        (margens.esquerda, 1),
-        (largura_pag - margens.direita, 1),
-    ];
-    let mut linhas_y: Vec<(f64, u8)> = vec![
-        (0.0, 1),
-        (altura_pag / 2.0, 1),
-        (altura_pag, 1),
-        (margens.cima, 1),
-        (altura_pag - margens.baixo, 1),
-    ];
-    for vizinho in &vizinhos {
-        linhas_x.extend([
-            (vizinho.x, 0),
-            (vizinho.x + vizinho.largura / 2.0, 0),
-            (vizinho.direita(), 0),
-        ]);
-        linhas_y.extend([
-            (vizinho.y, 0),
-            (vizinho.y + vizinho.altura / 2.0, 0),
-            (vizinho.baixo() - vizinho.altura.min(24.0) * 0.2, 0),
-            (vizinho.baixo(), 0),
-        ]);
-    }
-    let (x, guia_x) = encaixar_eixo(
-        area.x,
-        &[0.0, area.largura / 2.0, area.largura],
-        &linhas_x,
-        tolerancia,
-    );
-    let (y, guia_y) = encaixar_eixo(
-        area.y,
-        &[
-            0.0,
-            area.altura / 2.0,
-            area.altura - area.altura.min(24.0) * 0.2,
-            area.altura,
-        ],
-        &linhas_y,
-        tolerancia,
-    );
-    a.guia = if guia_x.is_some() || guia_y.is_some() {
-        Some((pagina, guia_x, guia_y))
-    } else {
-        None
-    };
-    (x.max(0.0), y.max(0.0))
-}
-
-/// Um eixo do encaixe: âncoras do item (na ordem de
-/// prioridade — esquerda/topo, centro, direita/base) na
-/// linha mais perto; vizinho (prioridade 0) ganha da folha
-/// no empate. Pura e testável.
-pub(in super::super) fn encaixar_eixo(
-    pos: f64,
-    ancoras: &[f64],
-    linhas: &[(f64, u8)],
-    tolerancia: f64,
-) -> (f64, Option<f64>) {
-    let mut melhor: Option<(f64, f64, f64)> = None; // (pontuação, nova pos, linha)
-    for (linha, prioridade) in linhas {
-        for (indice, ancora) in ancoras.iter().enumerate() {
-            let nova = linha - ancora;
-            let diferenca = (nova - pos).abs();
-            if diferenca > tolerancia {
-                continue;
-            }
-            // Perto manda; no quase-empate, vizinho e âncora
-            // prioritária (esquerda) vencem.
-            let pontuacao = diferenca + f64::from(*prioridade) * 0.75 + indice as f64 * 0.5;
-            if melhor.is_none_or(|(p, _, _)| pontuacao < p) {
-                melhor = Some((pontuacao, nova, *linha));
-            }
-        }
-    }
-    match melhor {
-        Some((_, nova, linha)) => (nova, Some(linha)),
-        None => (pos, None),
-    }
-}
+mod encaixe;
+pub(in super::super) use encaixe::{encaixar, encaixar_eixo};

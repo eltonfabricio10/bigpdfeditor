@@ -123,6 +123,21 @@ pub(super) fn herdar_no_doc(
                 && let Some(original) =
                     crate::fonte::analisar_original(doc, recursos_grupo.unwrap_or(&recursos), nome)
             {
+                // Espaço só como ajuste TJ: o ajuste já
+                // entrou no espaçamento de palavras; desconta
+                // a largura do glifo de espaço da fonte, que
+                // a medida/redesenho soma por cima (no subset
+                // dos Poemas ela é zero; noutra fonte, contar
+                // os dois alargava cada espaço).
+                if grupo.espaco_sem_glifo
+                    && bloco.formato.alinhamento != crate::modelo::Alinhamento::Justificado
+                    && let Some(largura_espaco) =
+                        original.larguras().and_then(|l| l.get(&' ').copied())
+                {
+                    bloco.formato.espacamento_palavras -= largura_espaco
+                        * bloco.formato.tamanho
+                        * bloco.formato.escala_horizontal.clamp(0.1, 4.0);
+                }
                 bloco.formato.familia = original.familia;
                 bloco.formato.negrito = original.negrito;
                 bloco.formato.italico = original.italico;
@@ -137,6 +152,64 @@ pub(super) fn herdar_no_doc(
             }
             bloco.formato.nome_fonte = None;
             bloco.formato_original = bloco.formato.clone();
+        }
+        // Âncora de cada linha original (origem/base dos
+        // grupos de texto dentro da área): redesenhar nela
+        // mantém tinta e base no lugar, sem depender de
+        // avanço/tinta caligráficos. Só guarda quando o nº
+        // de faixas casa com o nº de linhas reconhecidas —
+        // faixa a mais/menos é vizinho ou trecho solto, e
+        // âncora errada desloca mais que a conta genérica.
+        {
+            let linhas_originais = (bloco.texto_original.matches('\n').count() + 1)
+                .max(bloco.quebras_originais.len() + 1);
+            let mut faixas: Vec<(f64, f64)> = Vec::new();
+            for (grupo, _) in todos
+                .iter()
+                .filter(|(g, _)| g.tipo == Tipo::Texto && !g.invisivel)
+            {
+                let Some(area) = grupo.area else { continue };
+                let centro_x = area.x + area.largura / 2.0;
+                let centro_y = area.y + area.altura / 2.0;
+                if centro_x < bloco.area.x - 4.0
+                    || centro_x > bloco.area.direita() + 4.0
+                    || centro_y < bloco.area.y - 2.0
+                    || centro_y > bloco.area.baixo() + 2.0
+                    || grupo.tamanho_fonte <= 0.0
+                {
+                    continue;
+                }
+                // Base da linha: topo do grupo nasce 0,85 do
+                // tamanho acima dela (conta do conteudo).
+                let base = area.y + grupo.tamanho_fonte * 0.85;
+                if let Some(faixa) = faixas
+                    .iter_mut()
+                    .find(|(_, b)| (base - *b).abs() < bloco.formato.tamanho.max(1.0) * 0.4)
+                {
+                    faixa.0 = faixa.0.min(area.x);
+                } else {
+                    faixas.push((area.x, base));
+                }
+            }
+            faixas.sort_by(|a, b| a.1.total_cmp(&b.1));
+            if faixas.len() == linhas_originais && !faixas.is_empty() {
+                // Entrelinha pelo passo real das bases: pela
+                // altura da tinta a caligrafia estimava passo
+                // curto (B5 dos Poemas: 32 contra 42 reais) e
+                // a segunda linha subia ao redesenhar.
+                if faixas.len() > 1 && bloco.formato.tamanho > 0.0 {
+                    let mut passos: Vec<f64> =
+                        faixas.windows(2).map(|par| par[1].1 - par[0].1).collect();
+                    passos.sort_by(f64::total_cmp);
+                    let passo = passos[passos.len() / 2];
+                    if passo > 0.0 {
+                        let espacamento = (passo / (bloco.formato.tamanho * 1.25)).clamp(0.35, 1.8);
+                        bloco.formato.espacamento_linhas = espacamento;
+                        bloco.formato_original.espacamento_linhas = espacamento;
+                    }
+                }
+                bloco.ancoras_linhas = faixas;
+            }
         }
         // Trechos com estilo próprio (negrito/itálico no meio):
         // abrir pra editar não achata. Percorre os grupos do

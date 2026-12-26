@@ -246,6 +246,28 @@ pub struct Campo {
     pub valor_no_fluxo: bool,
 }
 
+/// Padrão caixa alta/smallcaps do bloco original: só
+/// letras maiúsculas (ENHORA, EXPERIENCIA). Digitar
+/// minúscula vira maiúscula do mesmo tamanho/peso/fonte;
+/// case misto normal (lista) não força nada.
+pub fn padrao_caixa_alta(texto_original: &str) -> bool {
+    let letras: Vec<char> = texto_original
+        .chars()
+        .filter(|c| c.is_alphabetic())
+        .collect();
+    letras.len() >= 3 && letras.iter().all(|c| c.is_uppercase())
+}
+
+/// Aplica o padrão caixa alta ao texto digitado, se o
+/// original era caixa alta/smallcaps.
+pub fn aplicar_case_original(texto_original: &str, texto: &str) -> String {
+    if padrao_caixa_alta(texto_original) {
+        texto.chars().flat_map(|c| c.to_uppercase()).collect()
+    } else {
+        texto.to_string()
+    }
+}
+
 impl Campo {
     /// Área onde o texto preenchido aparece (original +
     /// deslocamento do arrasto).
@@ -327,6 +349,10 @@ pub struct Caixinha {
     /// X já desenhado no documento (cópia reaberta): não
     /// desenhar outro por cima; desmarcar cobre só o X.
     pub marcada_original: bool,
+    /// Número já desenhado no documento (cópia numerada
+    /// reaberta): não desenhar outro por cima; trocar/
+    /// apagar cobre o antigo.
+    pub texto_original: String,
 }
 
 /// Caixa do X da caixinha: grande e proporcional, como
@@ -448,6 +474,23 @@ pub struct Bloco {
     /// caber na folha antes de quebrar (título centrado
     /// curto digitado quebrava na caixa estreita).
     pub largura_pagina: f64,
+    /// Índices (em caracteres) dos espaços onde a linha
+    /// original quebrava. Mover/editar um fio redesenha nas
+    /// mesmas linhas — refluir redistribuía as palavras do
+    /// verso/parágrafo e mudava largura/centro (D/E/M).
+    pub quebras_originais: Vec<usize>,
+    /// Âncora de cada linha original: (origem x, base y)
+    /// como desenhada no documento, herdada dos grupos de
+    /// texto. Redesenhar ancorado nela mantém tinta/base
+    /// no lugar — centrar pelo avanço caligráfico (espaço
+    /// sem glifo, tinta fora do avanço) deslocava o título
+    /// dos Poemas +20pt e descia a base +5pt a cada edição.
+    /// Vazio = sem âncora conhecida (conta genérica).
+    pub ancoras_linhas: Vec<(f64, f64)>,
+    /// Bloco relido do marcador gravado na cópia (texto e
+    /// quebra exatos): segmentação por estilo não pica ele
+    /// de novo com o vizinho sobreposto dentro da área.
+    pub marcado: bool,
 }
 
 impl Bloco {
@@ -499,6 +542,9 @@ impl Bloco {
             largura_extra: 0.0,
             ordem_desenho: usize::MAX,
             largura_pagina: 0.0,
+            quebras_originais: Vec::new(),
+            ancoras_linhas: Vec::new(),
+            marcado: false,
         }
     }
 
@@ -534,6 +580,9 @@ impl Bloco {
             largura_extra: 0.0,
             ordem_desenho: usize::MAX,
             largura_pagina: tamanho_pagina.0,
+            quebras_originais: Vec::new(),
+            ancoras_linhas: Vec::new(),
+            marcado: false,
         }
     }
 

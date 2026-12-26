@@ -25,15 +25,17 @@ pub struct Embutida {
     pub info: InfoEmbutida,
 }
 
-/// Nome da fonte no PDF (`BaseFont`/`FontName`), com o estilo
-/// no sufixo: `BIGPDF+DejaVuSerif-Bold`, `-Italic`,
-/// `-BoldItalic` (regular sem sufixo). É desse nome que o
-/// PDFium relê peso/itálico ao reabrir a cópia — sem o sufixo,
-/// a fonte escolhida em negrito voltava como regular e a
-/// lateral desligava os toggles. Sufixo que o nome já carrega
-/// (`LiberationSerif-Bold`, `DejaVuSerif-BoldOblique`) sai
-/// antes, pra não duplicar nem ficar o nome do arquivo.
-pub(super) fn nome_base_pdf(nome: &str, subset: bool, negrito: bool, italico: bool) -> String {
+/// Igual, com o peso real no sufixo (`-ExtraBold`, `-Black`,
+/// `-SemiBold`...): gravar só `-Bold` fazia o bloco
+/// ExtraBold reabrir com peso 700 e a letra nova perder o
+/// peso do resto. Nome gravado é o reconhecido ao reabrir.
+pub(super) fn nome_base_pdf_peso(
+    nome: &str,
+    subset: bool,
+    negrito: bool,
+    italico: bool,
+    peso: Option<u16>,
+) -> String {
     let mut limpo: String = nome
         .chars()
         .filter(|c| c.is_ascii_alphanumeric() || *c == '-')
@@ -41,11 +43,23 @@ pub(super) fn nome_base_pdf(nome: &str, subset: bool, negrito: bool, italico: bo
     loop {
         let mut tirou = false;
         for estilo in [
+            "ExtraBoldItalic",
+            "SemiBoldItalic",
             "BoldItalic",
             "BoldOblique",
+            "ExtraBold",
+            "SemiBold",
+            "DemiBold",
+            "UltraBold",
+            "ExtraLight",
             "Italic",
             "Oblique",
             "Regular",
+            "Medium",
+            "Black",
+            "Heavy",
+            "Light",
+            "Thin",
             "Bold",
         ] {
             let sufixo = format!("-{estilo}");
@@ -63,11 +77,22 @@ pub(super) fn nome_base_pdf(nome: &str, subset: bool, negrito: bool, italico: bo
     } else {
         limpo
     };
-    let sufixo = match (negrito, italico) {
-        (true, true) => "-BoldItalic",
-        (true, false) => "-Bold",
-        (false, true) => "-Italic",
-        (false, false) => "",
+    let peso_efetivo = peso.unwrap_or(if negrito { 700 } else { 400 });
+    let base_sufixo = match peso_efetivo {
+        850..=1000 => "Black",
+        750..=849 => "ExtraBold",
+        650..=749 => "Bold",
+        550..=649 => "SemiBold",
+        450..=549 => "Medium",
+        0..=250 => "ExtraLight",
+        251..=350 => "Light",
+        _ => "",
+    };
+    let sufixo = match (base_sufixo.is_empty(), italico) {
+        (true, true) => "-Italic".to_string(),
+        (true, false) => String::new(),
+        (false, true) => format!("-{base_sufixo}Italic"),
+        (false, false) => format!("-{base_sufixo}"),
     };
     if subset {
         // Etiqueta de subset: 6 maiúsculas + '+' (spec do PDF).
@@ -75,6 +100,7 @@ pub(super) fn nome_base_pdf(nome: &str, subset: bool, negrito: bool, italico: bo
     } else {
         format!("{limpo}{sufixo}")
     }
+    // (sufixo já montado acima)
 }
 
 /// Embute `fonte` com só os `glifos` usados (subset; inteira
@@ -90,6 +116,25 @@ pub fn embutir_glifos(
     tounicode: &BTreeMap<u16, String>,
     negrito: bool,
     italico: bool,
+) -> Option<Embutida> {
+    embutir_glifos_nomeada(doc, fonte, glifos, tounicode, negrito, italico, None, None)
+}
+
+/// Igual, gravando `nome_gravado`/`peso_gravado` no PDF em
+/// vez do nome da equivalente: letra nova fora do subset
+/// sai na equivalente mas com o nome/peso do original, e ao
+/// reabrir o bloco continua um só (não pica por fonte) com
+/// o peso reconhecido de antes.
+#[allow(clippy::too_many_arguments)]
+pub fn embutir_glifos_nomeada(
+    doc: &mut Document,
+    fonte: &FonteSistema,
+    glifos: &BTreeSet<u16>,
+    tounicode: &BTreeMap<u16, String>,
+    negrito: bool,
+    italico: bool,
+    nome_gravado: Option<&str>,
+    peso_gravado: Option<u16>,
 ) -> Option<Embutida> {
     let mut glifos = glifos.clone();
     glifos.insert(0);
@@ -120,7 +165,7 @@ pub fn embutir_glifos(
             fonte.indice(),
             &glifos,
             &pares_cmap,
-            &fonte.nome,
+            nome_gravado.unwrap_or(&fonte.nome),
             negrito,
             italico,
         )
@@ -164,7 +209,13 @@ pub fn embutir_glifos(
     };
     let tipo = resultado.tipo();
     let bytes_embutidos = resultado.bytes().to_vec();
-    let nome_base = nome_base_pdf(&fonte.nome, info.subset, negrito, italico);
+    let nome_base = nome_base_pdf_peso(
+        nome_gravado.unwrap_or(&fonte.nome),
+        info.subset,
+        negrito,
+        italico,
+        peso_gravado.or(Some(fonte.peso())),
+    );
     let escala = 1000.0 / fonte.unidades_em;
 
     // Arquivo da fonte (subset ou inteira, comprimido).
@@ -206,14 +257,19 @@ pub fn embutir_glifos(
     );
     descritor.set("Ascent", Object::Real(fonte.ascendente as f64 * escala));
     descritor.set("Descent", Object::Real(fonte.descendente as f64 * escala));
-    descritor.set("CapHeight", Object::Integer(700));
     descritor.set("StemV", Object::Integer(80));
     // Peso declarado: sem ele o PDFium relê a cópia como 400
     // mesmo com `-Bold` no nome e OS/2 em 700 no subset.
     descritor.set(
         "FontWeight",
-        Object::Integer(if negrito { 700 } else { 400 }),
+        Object::Integer(i64::from(peso_gravado.unwrap_or_else(|| fonte.peso()))),
     );
+    if fonte.altura_x() > 0.0 {
+        descritor.set("XHeight", Object::Real(fonte.altura_x() * 1000.0));
+    }
+    if fonte.altura_caixa() > 0.0 {
+        descritor.set("CapHeight", Object::Real(fonte.altura_caixa() * 1000.0));
+    }
     descritor.set(
         match tipo {
             TipoFonte::Glyf => "FontFile2",
@@ -401,6 +457,62 @@ pub fn embutir_formatacao_detalhado(
         codificador: Codificador::Glifos(Arc::new(fonte.com_codigos(codigos))),
         larguras: None,
         descricao: embutida.descricao.clone(),
+        engrossar: 0.0,
     };
     Some((embutida.id, pronta, embutida.info))
+}
+
+/// Embute uma fonte já escolhida (semelhante/exata) só com
+/// os glifos do texto, gravando nome/peso do original e
+/// engrossando no desenho se ela é mais leve que o peso
+/// alvo (déficit de 100+ vira contorno proporcional).
+pub fn embutir_fonte_escolhida(
+    doc: &mut Document,
+    fonte: &FonteSistema,
+    texto_usado: &str,
+    nome_gravado: Option<&str>,
+    peso_alvo: Option<u16>,
+) -> Option<(ObjectId, FontePronta)> {
+    let (glifos, pares) = subset_fonte::pares_do_texto(texto_usado, fonte.mapa());
+    let cobre = texto_usado
+        .chars()
+        .filter(|c| !c.is_control())
+        .all(|c| fonte.glifo(c).is_some());
+    if !cobre {
+        return None;
+    }
+    let tounicode: BTreeMap<u16, String> =
+        pares.iter().map(|(c, gid)| (*gid, c.to_string())).collect();
+    let embutida = embutir_glifos_nomeada(
+        doc,
+        fonte,
+        &glifos,
+        &tounicode,
+        fonte.negrito(),
+        fonte.italico(),
+        nome_gravado,
+        peso_alvo,
+    )?;
+    let codigos: HashMap<char, u16> = pares
+        .iter()
+        .filter_map(|(c, gid)| embutida.mapa_glifo.get(gid).map(|codigo| (*c, *codigo)))
+        .collect();
+    let deficit = peso_alvo
+        .map(|alvo| f64::from(alvo) - f64::from(fonte.peso()))
+        .unwrap_or(0.0);
+    let engrossar = if deficit >= 100.0 {
+        (deficit / 100.0 * 0.011).clamp(0.0, 0.035)
+    } else {
+        0.0
+    };
+    Some((
+        embutida.id,
+        FontePronta {
+            apelido: String::new(),
+            codificador: Codificador::Glifos(Arc::new(fonte.com_codigos(codigos))),
+            larguras: None,
+            descricao: embutida.descricao.clone(),
+            engrossar,
+        },
+    ))
 }

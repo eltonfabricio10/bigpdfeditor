@@ -353,6 +353,7 @@ pub fn embutir_mundial(
         })),
         larguras: None,
         descricao: descricoes.first().cloned().unwrap_or_default(),
+        engrossar: 0.0,
     };
     Some(MundialEmbutido {
         pronta,

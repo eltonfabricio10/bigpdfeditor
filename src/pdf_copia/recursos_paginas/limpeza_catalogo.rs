@@ -363,11 +363,50 @@ pub(super) fn limpar_fluxo_form(
                     && sobrepoe(&area)
                 {
                     let centro = (area.x + area.largura / 2.0, area.y + area.altura / 2.0);
-                    let removivel = areas_form.iter().any(|alvo| {
-                        alvo.expandido(4.0).contem(centro.0, centro.1)
-                            || area.sobreposicao(alvo) >= area.area() * 0.5
+                    let (mut razao_grupo, mut razao_alvo) = (0.0f64, 0.0f64);
+                    for alvo in &areas_form {
+                        let sobre = area.sobreposicao(alvo);
+                        if area.area() > 0.0 {
+                            razao_grupo = razao_grupo.max(sobre / area.area());
+                        }
+                        if alvo.area() > 0.0 {
+                            razao_alvo = razao_alvo.max(sobre / alvo.area());
+                        }
+                    }
+                    // Dono pela BASE da linha: a caixa do
+                    // grupo (base −0,85 corpo, altura 1,15)
+                    // desloca da caixa da tinta, e a linha
+                    // vizinha sobrepunha a área até mais que
+                    // a dona (caligrafia dos Poemas). Base do
+                    // dono cai do topo da tinta até 0,25 corpo
+                    // abaixo do pé (caligrafia: base perto do
+                    // topo medido); vizinha fica fora.
+                    let base_grupo = area.y + area.altura * (0.85 / 1.15);
+                    let tamanho_grupo = grupo.tamanho_fonte.max(1.0);
+                    let base_dona = areas_form.iter().any(|alvo| {
+                        base_grupo >= alvo.y - tamanho_grupo * 0.15
+                            && base_grupo <= alvo.baixo() + tamanho_grupo * 0.25
+                            && centro.0 >= alvo.x - tamanho_grupo
+                            && centro.0 <= alvo.direita() + tamanho_grupo
                     });
+                    let removivel = base_dona
+                        || areas_form
+                            .iter()
+                            .any(|alvo| alvo.expandido(4.0).contem(centro.0, centro.1))
+                            && razao_grupo >= 0.5;
                     if !removivel {
+                        // Linha vizinha (base fora da faixa) ou
+                        // tinta encostando na borda: mantém o
+                        // grupo, não é atravessamento — salvar
+                        // os Poemas p3 falhava inteiro por isso.
+                        let base_vizinha = areas_form.iter().all(|alvo| {
+                            base_grupo < alvo.y - tamanho_grupo * 0.15
+                                || base_grupo > alvo.baixo() + tamanho_grupo * 0.25
+                        });
+                        if base_vizinha || (razao_grupo < 0.15 && razao_alvo < 0.25) {
+                            ops_finais.extend(grupo.ops.iter().cloned());
+                            continue;
+                        }
                         return Err(
                             "texto dentro de formulário atravessa a área editada".to_string()
                         );

@@ -67,10 +67,12 @@ pub(super) fn reconstruir_pagina(
     let mut editado_info: Vec<Editado> = Vec::new();
     for &i in editados {
         let bloco = &estado.blocos[i];
-        let recurso_original = grupos
-            .iter()
-            .find(|g| g.tipo == Tipo::Texto && grupo_da_area(g, &bloco.area))
-            .and_then(|g| g.recurso.clone())
+        // Grupo do bloco = maior sobreposição com estilo
+        // igual, não o primeiro tocando a área: vizinho
+        // negrito encostado ("Aparecida" antes de ", abra")
+        // era escolhido, o estilo não conferia e mover só a
+        // posição trocava Garamond por Liberation Serif.
+        let recurso_original = melhor_recurso_grupo(doc, recursos, grupos, bloco, None)
             // Texto em Form XObject: grupo não traz recurso,
             // mas a herança da detecção guardou o nome.
             // Sem ele a caligrafia virava sans inteira ao
@@ -115,8 +117,8 @@ pub(super) fn reconstruir_pagina(
             };
         }
         let escala = reflow::escala_trechos(bloco, &bloco.formato);
-        let linhas = reflow::quebrar_paragrafo_medido(
-            &bloco.texto,
+        let linhas = reflow::linhas_do_bloco(
+            bloco,
             reflow::largura_bloco_com(bloco, &|t, f| fonte.largura(t, f)),
             &bloco.formato,
             &|t| fonte.largura(t, &bloco.formato) * escala,
@@ -144,15 +146,13 @@ pub(super) fn reconstruir_pagina(
                 formato.italico = trecho.italico;
                 // Recurso original com o estilo do trecho,
                 // dentro da área do bloco.
-                let recurso_trecho = grupos
-                    .iter()
-                    .filter(|g| g.tipo == Tipo::Texto && grupo_da_area(g, &bloco.area))
-                    .find_map(|g| {
-                        let nome = g.recurso.as_deref()?;
-                        let original = crate::fonte::analisar_original(doc, recursos, nome)?;
-                        (original.negrito == trecho.negrito && original.italico == trecho.italico)
-                            .then(|| nome.to_string())
-                    });
+                let recurso_trecho = melhor_recurso_grupo(
+                    doc,
+                    recursos,
+                    grupos,
+                    bloco,
+                    Some((trecho.negrito, trecho.italico)),
+                );
                 let texto_trecho: String = bloco
                     .texto
                     .chars()
@@ -197,10 +197,9 @@ pub(super) fn reconstruir_pagina(
         let desloc = deslocamento_antes(estado, &editado_info, bloco.area.y, Some(info.indice));
         let altura_linha = bloco.formato.altura_linha();
         let mut base = Tela::new(altura_pag);
+        let mut area_desenho: Option<Retangulo> = None;
+        let linhas_originais = reflow::linhas_texto_original(bloco);
         for (n, linha) in info.linhas.iter().enumerate() {
-            let y = bloco.area.y + bloco.deslocamento.1 + desloc + n as f64 * altura_linha;
-            let (pagina_extra, y_destino) =
-                destino_item(y, altura_linha, topo_visivel, fundo_visivel, MARGEM_BAIXO);
             let ultima = n + 1 == info.linhas.len();
             let recuo = if linha.primeira {
                 bloco
@@ -284,6 +283,88 @@ pub(super) fn reconstruir_pagina(
                 linha.texto.matches(' ').count(),
                 ultima,
             );
+            // Âncora na tinta/base originais: mover/editar um
+            // fio redesenha onde o original estava (+ o
+            // deslocamento), não centrado pelo avanço dentro
+            // da caixa — avanço caligráfico não é a tinta e
+            // o título dos Poemas andava +20/+5pt por edição.
+            let largura_original = linhas_originais
+                .get(n)
+                .map(|t| info.fonte.largura(t, &bloco.formato_original))
+                .unwrap_or(largura_total);
+            // Centro/direita pela tinta na linha única:
+            // respiro do caractere das pontas na fonte que
+            // o desenha (equivalente pro novo fora do
+            // subset); ponta igual à original herda o
+            // respiro medido na área reconhecida.
+            let tinta = if matches!(
+                bloco.formato.alinhamento,
+                crate::modelo::Alinhamento::Centro | crate::modelo::Alinhamento::Direita
+            ) && linhas_originais.len() == 1
+                && n == 0
+                && !bloco.ancoras_linhas.is_empty()
+            {
+                let respiro_original = bloco.area.x - bloco.ancoras_linhas[0].0;
+                let direito_original =
+                    bloco.ancoras_linhas[0].0 + largura_original - bloco.area.direita();
+                let original = &linhas_originais[0];
+                let esquerdo = segmentos.first().and_then(|(texto, formato, run_novo, _)| {
+                    fonte_de(formato, *run_novo)
+                        .respiros(texto, formato)
+                        .map(|r| r.0)
+                        .or_else(|| {
+                            (texto.chars().next() == original.chars().next())
+                                .then_some(respiro_original)
+                        })
+                });
+                let direito = segmentos.last().and_then(|(texto, formato, run_novo, _)| {
+                    fonte_de(formato, *run_novo)
+                        .respiros(texto, formato)
+                        .map(|r| r.1)
+                        .or_else(|| {
+                            (texto.chars().last() == original.chars().last())
+                                .then_some(direito_original)
+                        })
+                });
+                match (esquerdo, direito) {
+                    (Some(esquerdo), Some(direito)) => Some((
+                        bloco.area.largura,
+                        respiro_original,
+                        largura_total - esquerdo - direito,
+                        esquerdo,
+                    )),
+                    _ => None,
+                }
+            } else {
+                None
+            };
+            let ancora =
+                reflow::ancora_linha_tinta(bloco, n, largura_total, largura_original, tinta);
+            let (x_linha, y) = match ancora {
+                Some((x, base_y)) => (x, base_y + desloc - bloco.formato.tamanho * 0.75),
+                None => (
+                    geo_x + recuo + dx,
+                    bloco.area.y + bloco.deslocamento.1 + desloc + n as f64 * altura_linha,
+                ),
+            };
+            let (pagina_extra, y_destino) =
+                destino_item(y, altura_linha, topo_visivel, fundo_visivel, MARGEM_BAIXO);
+            if pagina_extra == 0 && !linha.texto.trim().is_empty() {
+                let caixa = caixa_tinta(bloco, x_linha, y, largura_total);
+                area_desenho = Some(match area_desenho {
+                    None => caixa,
+                    Some(a) => {
+                        let x = a.x.min(caixa.x);
+                        let y = a.y.min(caixa.y);
+                        Retangulo::new(
+                            x,
+                            y,
+                            a.direita().max(caixa.direita()) - x,
+                            a.baixo().max(caixa.baixo()) - y,
+                        )
+                    }
+                });
+            }
             let mut desloc_x = 0.0;
             for (texto, formato, run_novo, elevacao) in &segmentos {
                 let fonte_segmento = fonte_de(formato, *run_novo);
@@ -291,7 +372,7 @@ pub(super) fn reconstruir_pagina(
                 formato_desenho.alinhamento = crate::modelo::Alinhamento::Esquerda;
                 formato_desenho.espacamento_palavras += extra_espaco;
                 let desenho = LinhaDesenho {
-                    x: geo_x + recuo + dx + desloc_x,
+                    x: x_linha + desloc_x,
                     y_topo: y_destino,
                     largura: geo_largura - recuo - dx - desloc_x,
                     linha: texto,
@@ -315,7 +396,7 @@ pub(super) fn reconstruir_pagina(
                     + extra_espaco * texto.matches(' ').count() as f64;
             }
         }
-        base.ops
+        envolver_marcador(bloco, area_desenho, base.ops)
     };
 
     if reconstruir {
@@ -331,8 +412,41 @@ pub(super) fn reconstruir_pagina(
         // fim, depois do conteúdo original (linha não corta).
         let mut ops_imagens_por_cima: Vec<Operation> = Vec::new();
         let mut deslocador = Deslocador::novo();
-
+        // Marcador /BPE vigente em cada grupo: bloco
+        // multilinha redesenhado tem BDC só no primeiro
+        // grupo e EMC no último; os do meio são do bloco
+        // marcado mesmo sem carregar o BDC.
+        let mut marcador_grupo: Vec<Option<String>> = Vec::with_capacity(grupos.len());
+        let mut pilha: Vec<Option<String>> = Vec::new();
         for grupo in grupos {
+            let mut do_grupo = pilha.iter().rev().find_map(|m| m.clone());
+            let mut viu_texto = false;
+            for op in &grupo.ops {
+                match op.operator.as_str() {
+                    "BDC" | "BMC" => {
+                        let marcador = texto_marcador_op(op);
+                        if marcador.is_some() {
+                            do_grupo = marcador.clone();
+                        }
+                        pilha.push(marcador);
+                    }
+                    "EMC" => {
+                        pilha.pop();
+                        // EMC colado no começo do grupo
+                        // seguinte fecha o marcador anterior:
+                        // o texto deste grupo já é de fora.
+                        if !viu_texto {
+                            do_grupo = pilha.iter().rev().find_map(|m| m.clone());
+                        }
+                    }
+                    "Tj" | "TJ" | "'" | "\"" => viu_texto = true,
+                    _ => {}
+                }
+            }
+            marcador_grupo.push(do_grupo);
+        }
+
+        for (indice_grupo, grupo) in grupos.iter().enumerate() {
             // Linha do documento que virou elemento mexido/
             // apagado: o desenho original sai; a forma
             // redesenha por cima no lugar novo.
@@ -371,6 +485,14 @@ pub(super) fn reconstruir_pagina(
                     && grupo.tipo == Tipo::Texto
                     && grupo_da_area(grupo, &bloco.area)
                     && grupo_estilo_do_bloco(doc, recursos, grupo, bloco)
+                    // Bloco relido do marcador só é dono do
+                    // grupo do próprio marcador: vizinha de
+                    // mesmo estilo dentro da caixa dele
+                    // ("Alternativa" sob "Questão" movida)
+                    // não some na geração seguinte.
+                    && (!bloco.marcado
+                        || marcador_grupo[indice_grupo].as_deref()
+                            == Some(bloco.texto_original.as_str()))
             });
             if let Some(info) = dono {
                 if !inseriu_redesenho.contains(&info.indice) {
@@ -651,36 +773,5 @@ pub(super) fn reconstruir_pagina(
         tela,
         ops_base,
         editado_info,
-    }
-}
-
-/// O grupo de texto é do estilo original do bloco?
-/// Negrito/itálico da fonte do recurso, cor e tamanho
-/// conferem com o formato original. Sem recurso legível,
-/// vale o comportamento antigo (área manda) pra não
-/// sobrar fantasma.
-fn grupo_estilo_do_bloco(
-    doc: &Document,
-    recursos: &Dictionary,
-    grupo: &Grupo,
-    bloco: &crate::modelo::Bloco,
-) -> bool {
-    let original = &bloco.formato_original;
-    if grupo.tamanho_fonte > 0.0 && (grupo.tamanho_fonte - original.tamanho).abs() > 0.6 {
-        return false;
-    }
-    if let Some(cor) = grupo.cor
-        && cor != original.cor
-    {
-        return false;
-    }
-    let Some(nome) = grupo.recurso.as_deref() else {
-        return true;
-    };
-    let estilo =
-        crate::fonte::analisar_original(doc, recursos, nome).map(|o| (o.negrito, o.italico));
-    match estilo {
-        Some((negrito, italico)) => negrito == original.negrito && italico == original.italico,
-        None => true,
     }
 }

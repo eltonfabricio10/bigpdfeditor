@@ -38,6 +38,9 @@ fn bloco(pagina: usize, original: &str, texto: &str) -> Bloco {
         largura_extra: 0.0,
         ordem_desenho: usize::MAX,
         largura_pagina: 0.0,
+        quebras_originais: Vec::new(),
+        ancoras_linhas: Vec::new(),
+        marcado: false,
     }
 }
 

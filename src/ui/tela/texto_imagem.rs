@@ -9,6 +9,57 @@ use bigpdfeditor::reflow;
 use gtk4::cairo;
 use std::collections::HashMap;
 
+/// Retângulo de moldura/hover/seleção com cantos
+/// arredondados (sem cortar letra: raio pequeno, preso à
+/// altura da caixa).
+pub(in super::super) fn retangulo_arredondado(
+    contexto: &cairo::Context,
+    x: f64,
+    y: f64,
+    largura: f64,
+    altura: f64,
+    zoom: f64,
+) {
+    let raio = (5.0 / zoom.max(0.1))
+        .min(largura / 2.0)
+        .min(altura / 2.0)
+        .max(0.0);
+    if raio < 0.5 {
+        contexto.rectangle(x, y, largura, altura);
+        return;
+    }
+    contexto.new_sub_path();
+    contexto.arc(
+        x + largura - raio,
+        y + raio,
+        raio,
+        -std::f64::consts::FRAC_PI_2,
+        0.0,
+    );
+    contexto.arc(
+        x + largura - raio,
+        y + altura - raio,
+        raio,
+        0.0,
+        std::f64::consts::FRAC_PI_2,
+    );
+    contexto.arc(
+        x + raio,
+        y + altura - raio,
+        raio,
+        std::f64::consts::FRAC_PI_2,
+        std::f64::consts::PI,
+    );
+    contexto.arc(
+        x + raio,
+        y + raio,
+        raio,
+        std::f64::consts::PI,
+        1.5 * std::f64::consts::PI,
+    );
+    contexto.close_path();
+}
+
 pub(in super::super) fn desenhar_alcas(contexto: &cairo::Context, area: Retangulo, zoom: f64) {
     let lado = 9.0 / zoom.max(0.1);
     let pontos = [
@@ -121,13 +172,14 @@ pub(in super::super) fn desenhar_texto_bloco(
         f.nome_fonte = formato_medida.nome_fonte.clone();
         reflow::largura_texto(t, &f)
     };
-    let linhas = reflow::quebrar_paragrafo_medido(
-        &bloco.texto,
+    let linhas = reflow::linhas_do_bloco(
+        bloco,
         reflow::largura_bloco_com(bloco, &medir_tela),
         &formato_medida,
         &|t| reflow::largura_texto(t, &formato_medida) * escala,
     );
     let total = linhas.len();
+    let linhas_originais = reflow::linhas_texto_original(bloco);
     for (i, linha) in linhas.iter().enumerate() {
         let y =
             bloco.area.y + bloco.deslocamento.1 + desloc + i as f64 * bloco.formato.altura_linha();
@@ -168,6 +220,101 @@ pub(in super::super) fn desenhar_texto_bloco(
             linha.texto.matches(' ').count(),
             i + 1 == total,
         );
+        // Mesma âncora da cópia: prévia na tinta/base
+        // originais, sem pular ao clicar/mover.
+        let largura_original = linhas_originais
+            .get(i)
+            .map(|t| reflow::largura_texto(t, &formato_medida) * escala)
+            .unwrap_or(largura_total);
+        // Centro/direita pela tinta, igual à cópia:
+        // caractere novo fora do subset desenha na reserva,
+        // cujo avanço não é a tinta ("!" deslocava o centro
+        // na prévia e pulava ao salvar).
+        let tinta = if matches!(
+            bloco.formato.alinhamento,
+            Alinhamento::Centro | Alinhamento::Direita
+        ) && linhas_originais.len() == 1
+            && i == 0
+            && !bloco.ancoras_linhas.is_empty()
+        {
+            let respiro_original = bloco.area.x - bloco.ancoras_linhas[0].0;
+            let direito_original =
+                bloco.ancoras_linhas[0].0 + largura_original - bloco.area.direita();
+            let original = &linhas_originais[0];
+            let respiro = |c: char, formato: &Formatacao| {
+                let sem_glifo = fonte_tela.is_some_and(|nome| {
+                    reflow::fonte_registrada_publica(nome)
+                        .is_some_and(|fonte| fonte.glifo(c).is_none())
+                });
+                let _ = contexto.save();
+                contexto.select_font_face(
+                    if sem_glifo {
+                        formato.familia.nome_tela()
+                    } else {
+                        fonte_tela.unwrap_or_else(|| formato.nome_tela_fonte())
+                    },
+                    if formato.italico && !estilo_face.1 {
+                        cairo::FontSlant::Italic
+                    } else {
+                        cairo::FontSlant::Normal
+                    },
+                    if formato.negrito && !estilo_face.0 {
+                        cairo::FontWeight::Bold
+                    } else {
+                        cairo::FontWeight::Normal
+                    },
+                );
+                contexto.set_font_matrix(cairo::Matrix::new(
+                    formato.tamanho * formato.escala_horizontal.clamp(0.1, 4.0),
+                    0.0,
+                    0.0,
+                    formato.tamanho,
+                    0.0,
+                    0.0,
+                ));
+                let extents = contexto.text_extents(&c.to_string()).ok();
+                let _ = contexto.restore();
+                extents.map(|e| (e.x_bearing(), e.x_advance() - e.x_bearing() - e.width()))
+            };
+            let esquerdo = segmentos.first().and_then(|(texto, formato, _, _)| {
+                if texto.chars().next() == original.chars().next() {
+                    Some(respiro_original)
+                } else {
+                    texto
+                        .chars()
+                        .next()
+                        .and_then(|c| respiro(c, formato))
+                        .map(|r| r.0)
+                }
+            });
+            let direito = segmentos.last().and_then(|(texto, formato, _, _)| {
+                if texto.chars().last() == original.chars().last() {
+                    Some(direito_original)
+                } else {
+                    texto
+                        .chars()
+                        .last()
+                        .and_then(|c| respiro(c, formato))
+                        .map(|r| r.1)
+                }
+            });
+            match (esquerdo, direito) {
+                (Some(esquerdo), Some(direito)) => Some((
+                    bloco.area.largura,
+                    respiro_original,
+                    largura_total - esquerdo - direito,
+                    esquerdo,
+                )),
+                _ => None,
+            }
+        } else {
+            None
+        };
+        let (x_linha, y_linha) =
+            match reflow::ancora_linha_tinta(bloco, i, largura_total, largura_original, tinta) {
+                Some((x, base_y)) => (x, base_y + desloc - bloco.formato.tamanho * 0.75),
+                None => (geo_x + recuo + dx, y),
+            };
         let mut desloc_x = 0.0;
         for (texto, formato, _, elevacao) in &segmentos {
             let mut formato_desenho = formato.clone();
@@ -175,8 +322,8 @@ pub(in super::super) fn desenhar_texto_bloco(
             formato_desenho.espacamento_palavras += extra_espaco;
             desloc_x += desenhar_linha_texto_fonte_base(
                 contexto,
-                geo_x + recuo + dx + desloc_x,
-                y - elevacao,
+                x_linha + desloc_x,
+                y_linha - elevacao,
                 geo_largura - recuo - dx - desloc_x,
                 texto,
                 &formato_desenho,
@@ -219,7 +366,8 @@ fn mostrar_espacado_fonte(
             .unwrap_or(0.0);
     }
     let mut cx = x;
-    for c in linha.chars() {
+    let caracteres: Vec<char> = linha.chars().collect();
+    for (i, &c) in caracteres.iter().enumerate() {
         let texto = c.to_string();
         if sem_glifo(c) {
             // Reserva é a família genérica: nome_tela_fonte
@@ -267,8 +415,16 @@ fn mostrar_espacado_fonte(
                 0.0,
             ));
         }
+        // Kern/espaçamento de letras só entre letras da
+        // palavra, igual ao redesenho da cópia (TJ): depois
+        // do espaço e no fim da linha não aperta.
+        let entre_letras = c != ' ' && caracteres.get(i + 1).is_some_and(|proximo| *proximo != ' ');
         cx += avanco
-            + formato.espacamento_letras
+            + if entre_letras {
+                formato.espacamento_letras
+            } else {
+                0.0
+            }
             + if c == ' ' {
                 formato.espacamento_palavras
             } else {

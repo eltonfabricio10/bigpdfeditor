@@ -26,6 +26,7 @@ mod valor_fluxo;
 mod vetorial;
 use vetorial::*;
 mod heranca;
+mod marcador;
 pub use heranca::*;
 
 /// Desenho vetorial original da página (borda de tabela, linha,
@@ -123,7 +124,7 @@ pub fn detectar_com_senha(
         linhas,
         largura_pagina,
         formato_padrao,
-        &mut [],
+        &mut Vec::new(),
     )
 }
 
@@ -137,7 +138,7 @@ pub fn detectar_completo(
     linhas: &[LinhaTexto],
     largura_pagina: f64,
     formato_padrao: Formatacao,
-    blocos: &mut [crate::modelo::Bloco],
+    blocos: &mut Vec<crate::modelo::Bloco>,
 ) -> Detectados {
     detectar_completo_com_padroes(
         caminho,
@@ -152,7 +153,8 @@ pub fn detectar_completo(
 }
 
 /// Igual, reaproveitando padrões aprendidos de outros arquivos.
-#[allow(clippy::too_many_arguments)]
+// &mut Vec porque o marcador pode picar/juntar blocos.
+#[allow(clippy::too_many_arguments, clippy::ptr_arg)]
 pub fn detectar_completo_com_padroes(
     caminho: &Path,
     senha: Option<&str>,
@@ -160,7 +162,7 @@ pub fn detectar_completo_com_padroes(
     linhas: &[LinhaTexto],
     largura_pagina: f64,
     formato_padrao: Formatacao,
-    blocos: &mut [crate::modelo::Bloco],
+    blocos: &mut Vec<crate::modelo::Bloco>,
     padroes: &MemoriaPadroes,
 ) -> Detectados {
     let (mut campos, mut caixinhas) = crate::deteccao::campos_e_caixinhas_com_padroes(
@@ -276,6 +278,25 @@ pub fn detectar_completo_com_padroes(
     deteccao::ordenar_por_coluna(&mut campos, colunas.as_ref(), |c| c.area);
     deteccao::ordenar_por_coluna(&mut caixinhas, colunas.as_ref(), |c| c.area);
     valor_fluxo::reconhecer(&mut campos, &mut caixinhas, linhas, &grupos, largura_pagina);
+    // Preenchimento herda a fonte do documento (bloco mais
+    // perto na página), não Helvetica sempre.
+    for campo in &mut campos {
+        if campo.formato.nome_fonte.is_none() {
+            let centro = campo.area.y + campo.area.altura / 2.0;
+            if let Some(bloco) = blocos
+                .iter()
+                .filter(|b| b.pagina == pagina && b.fonte_original.is_some())
+                .min_by(|a, b| {
+                    let da = (a.area.y + a.area.altura / 2.0 - centro).abs();
+                    let db = (b.area.y + b.area.altura / 2.0 - centro).abs();
+                    da.total_cmp(&db)
+                })
+            {
+                campo.formato.nome_fonte = bloco.fonte_original.clone();
+                campo.formato.familia = bloco.formato.familia;
+            }
+        }
+    }
     // Imagens pelo objeto e desenho vetorial, da mesma carga
     // (antes a interface carregava o PDF mais duas vezes).
     let imagens = conteudo::imagens_da_pagina(&doc, pagina_id, pagina);
@@ -484,6 +505,7 @@ fn acroform(
                 texto: String::new(),
                 largura_vao: 0.0,
                 marcada_original: false,
+                texto_original: String::new(),
             }),
             Some("Tx") | None => campos.push(Campo {
                 pagina,
@@ -738,3 +760,5 @@ fn rotulo_vizinho(
     }
     melhor.filter(|m| m.pontos >= 45)
 }
+
+pub use marcador::{aplicar_marcadores, aplicar_marcadores_pagina, marcadores_pagina};

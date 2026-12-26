@@ -240,10 +240,18 @@ pub fn largura_texto(texto: &str, formato: &Formatacao) -> f64 {
     // sem isso a quebra de linha do título com tracking ou
     // condensado media outra largura que a da folha.
     let natural = largura_natural(texto, formato);
-    let caracteres = texto.chars().count() as f64;
     let espacos = texto.matches(' ').count() as f64;
+    // Kern/espaçamento de letras mora entre letras da
+    // palavra, não depois do espaço nem no fim da linha:
+    // contar por caractere media a linha mais estreita
+    // que a tinta (caligrafia dos Poemas).
+    let pares = texto
+        .chars()
+        .zip(texto.chars().skip(1))
+        .filter(|(a, b)| *a != ' ' && *b != ' ')
+        .count() as f64;
     natural * formato.escala_horizontal.clamp(0.1, 4.0)
-        + formato.espacamento_letras * caracteres
+        + formato.espacamento_letras * pares
         + formato.espacamento_palavras * espacos
 }
 
@@ -577,6 +585,52 @@ pub fn escala_trechos_com(
     }
 }
 
+/// Linhas do bloco respeitando as quebras originais quando
+/// o texto ainda é o original (mover) ou só ganhou/perdeu
+/// um fio nas pontas (digitar x no fim do verso): redesenha
+/// nas mesmas linhas, sem redistribuir palavras. Editou de
+/// verdade no meio ou mudou a largura (alça), refluí normal.
+pub fn linhas_do_bloco(
+    bloco: &Bloco,
+    largura: f64,
+    formato: &Formatacao,
+    medir: &dyn Fn(&str) -> f64,
+) -> Vec<LinhaQuebrada> {
+    let aplicavel = !bloco.quebras_originais.is_empty()
+        && bloco.largura_extra == 0.0
+        && (bloco.texto == bloco.texto_original
+            || bloco.texto.starts_with(&bloco.texto_original)
+            || bloco.texto_original.starts_with(&bloco.texto));
+    if !aplicavel {
+        return quebrar_paragrafo_medido(&bloco.texto, largura, formato, medir);
+    }
+    let chars: Vec<char> = bloco.texto.chars().collect();
+    let mut linhas = Vec::new();
+    let mut inicio = 0usize;
+    let mut cortes: Vec<usize> = bloco
+        .quebras_originais
+        .iter()
+        .copied()
+        .filter(|pos| *pos > inicio && *pos < chars.len())
+        .collect();
+    cortes.push(chars.len());
+    for corte in cortes {
+        // Enter explícito dentro do trecho também quebra.
+        let trecho: String = chars[inicio..corte].iter().collect();
+        let mut desloc = inicio;
+        for parte in trecho.split('\n') {
+            linhas.push(LinhaQuebrada {
+                texto: parte.to_string(),
+                primeira: linhas.is_empty(),
+                inicio: desloc,
+            });
+            desloc += parte.chars().count() + 1;
+        }
+        inicio = corte + 1;
+    }
+    linhas
+}
+
 pub fn quebrar_paragrafo(texto: &str, largura: f64, formato: &Formatacao) -> Vec<LinhaQuebrada> {
     quebrar_paragrafo_medido(texto, largura, formato, &|t| largura_texto(t, formato))
 }
@@ -607,187 +661,9 @@ pub fn quebrar_medido(
         .collect()
 }
 
-fn quebrar_interno(
-    texto: &str,
-    largura: f64,
-    formato: &Formatacao,
-    medir: &dyn Fn(&str) -> f64,
-) -> Vec<LinhaQuebrada> {
-    // Margem de segurança pra nunca vazar da margem no PDF final.
-    // A primeira linha de cada parágrafo perde o recuo da largura.
-    let recuo = formato
-        .recuo_primeira_linha
-        .clamp(0.0, (largura * 0.8).max(0.0));
-    let limite_de = |primeira: bool| {
-        let util = if primeira { largura - recuo } else { largura };
-        // Justificado enche a largura inteira por desenho:
-        // margem de segurança aqui requebrava a linha cheia
-        // original ao reabrir a cópia (Socorro - virava
-        // Socorro / - SPX). Natural cabendo, o esticão só
-        // distribui o resto.
-        if formato.alinhamento == crate::modelo::Alinhamento::Justificado {
-            util.max(formato.tamanho)
-        } else {
-            (util * 0.98).max(formato.tamanho)
-        }
-    };
-    let largura_espaco = medir(" ");
-    let mut linhas = Vec::new();
-    // Sem \r (o comum), quebra direto no texto original.
-    let normalizado: std::borrow::Cow<'_, str> = if texto.contains('\r') {
-        texto.replace("\r\n", "\n").replace('\r', "\n").into()
-    } else {
-        texto.into()
-    };
-    let mut desloc_paragrafo = 0usize;
-    for paragrafo in normalizado.split('\n') {
-        let inicio_paragrafo = desloc_paragrafo;
-        desloc_paragrafo += paragrafo.chars().count() + 1;
-        if paragrafo.is_empty() {
-            linhas.push(LinhaQuebrada {
-                texto: String::new(),
-                primeira: true,
-                inicio: inicio_paragrafo,
-            });
-            continue;
-        }
-        let mut primeira = true;
-        let mut atual = String::new();
-        let mut atual_inicio = inicio_paragrafo;
-        let mut largura_atual = 0.0;
-        let mut pos_palavra = inicio_paragrafo;
-        for palavra in paragrafo.split([' ', '\t', '\u{00a0}']) {
-            let inicio_palavra = pos_palavra;
-            pos_palavra += palavra.chars().count() + 1;
-            if palavra.is_empty() {
-                continue;
-            }
-            // Palavra gigante: corta em pedaços que cabem.
-            let mut resto = palavra;
-            loop {
-                // Palavra gigante: medir o resto inteiro a cada
-                // pedaço viraria O(n²). Corta direto.
-                if resto.chars().take(4097).count() > 4096 {
-                    if !atual.is_empty() {
-                        linhas.push(LinhaQuebrada {
-                            texto: std::mem::take(&mut atual),
-                            primeira,
-                            inicio: atual_inicio,
-                        });
-                        primeira = false;
-                        largura_atual = 0.0;
-                    }
-                    let corte =
-                        maior_pedaco_medido(resto, limite_de(primeira), formato.tamanho, medir);
-                    let (pedaco, sobra) = resto.split_at(corte);
-                    linhas.push(LinhaQuebrada {
-                        texto: pedaco.to_string(),
-                        primeira,
-                        inicio: inicio_palavra,
-                    });
-                    primeira = false;
-                    resto = sobra;
-                    if resto.is_empty() {
-                        break;
-                    }
-                    continue;
-                }
-                let largura_resto = medir(resto);
-                let extra = if atual.is_empty() {
-                    largura_resto
-                } else {
-                    largura_espaco + largura_resto
-                };
-                if largura_atual + extra <= limite_de(primeira) {
-                    if atual.is_empty() {
-                        atual_inicio = inicio_palavra;
-                    } else {
-                        atual.push(' ');
-                    }
-                    atual.push_str(resto);
-                    largura_atual += extra;
-                    break;
-                }
-                if !atual.is_empty() {
-                    linhas.push(LinhaQuebrada {
-                        texto: std::mem::take(&mut atual),
-                        primeira,
-                        inicio: atual_inicio,
-                    });
-                    primeira = false;
-                    largura_atual = 0.0;
-                    continue;
-                }
-                // Nem sozinha cabe: corta o maior pedaço possível.
-                let corte = maior_pedaco_medido(resto, limite_de(primeira), formato.tamanho, medir);
-                let (pedaco, sobra) = resto.split_at(corte);
-                linhas.push(LinhaQuebrada {
-                    texto: pedaco.to_string(),
-                    primeira,
-                    inicio: inicio_palavra,
-                });
-                primeira = false;
-                resto = sobra;
-                if resto.is_empty() {
-                    break;
-                }
-            }
-        }
-        linhas.push(LinhaQuebrada {
-            texto: atual,
-            primeira,
-            inicio: atual_inicio,
-        });
-    }
-    if linhas.is_empty() {
-        linhas.push(LinhaQuebrada {
-            texto: String::new(),
-            primeira: true,
-            inicio: 0,
-        });
-    }
-    linhas
-}
+mod quebra;
+use quebra::quebrar_interno;
 
-fn maior_pedaco_medido(
-    palavra: &str,
-    limite: f64,
-    tamanho: f64,
-    medir: &dyn Fn(&str) -> f64,
-) -> usize {
-    // Busca binária só no começo da palavra: nenhum caractere é
-    // mais estreito que ~0,2 do tamanho, então o pedaço que cabe
-    // tem teto de caracteres conhecido. Palavra colada enorme não
-    // vira O(n²).
-    let teto_chars = ((limite / (tamanho.max(1.0) * 0.2)).ceil() as usize + 2).max(1);
-    let limites: Vec<usize> = palavra
-        .char_indices()
-        .take(teto_chars)
-        .map(|(i, c)| i + c.len_utf8())
-        .collect();
-    if limites.is_empty() {
-        return 0;
-    }
-    if limites.len() < teto_chars && medir(palavra) <= limite {
-        return palavra.len();
-    }
-    let (mut baixo, mut alto) = (0usize, limites.len());
-    while baixo < alto {
-        let meio = (baixo + alto).div_ceil(2);
-        if medir(&palavra[..limites[meio - 1]]) <= limite {
-            baixo = meio;
-        } else {
-            alto = meio - 1;
-        }
-    }
-    if baixo == 0 {
-        limites[0]
-    } else {
-        limites[baixo - 1]
-    }
-}
-
-/// Altura que o texto ocupa quebrado nessa largura.
 pub fn altura(texto: &str, largura: f64, formato: &Formatacao) -> f64 {
     quebrar_paragrafo(texto, largura, formato).len() as f64 * formato.altura_linha()
 }

@@ -131,6 +131,9 @@ fn heranca_formato_e_trecho_cor_tamanho() {
         largura_extra: 0.0,
         ordem_desenho: usize::MAX,
         largura_pagina: 0.0,
+        quebras_originais: Vec::new(),
+        ancoras_linhas: Vec::new(),
+        marcado: false,
     };
     deteccao_pdf::herdar_fontes(&caminho, 0, std::slice::from_mut(&mut bloco));
     assert!((bloco.formato.espacamento_letras - 3.0 * 0.65).abs() < 0.01);
@@ -194,7 +197,8 @@ fn segmentos_e_largura_com_estilo_proprio() {
         },
     );
     let com_estilo = reflow::largura_texto("EXPERIENCIA", &formato);
-    assert!((com_estilo - (natural * 0.65 + 3.0 * 11.0)).abs() < 0.01);
+    // Kern/tracking conta entre letras da palavra: 10 pares.
+    assert!((com_estilo - (natural * 0.65 + 3.0 * 10.0)).abs() < 0.01);
 }
 
 #[test]
@@ -231,6 +235,9 @@ fn copia_mantem_tc_tz_do_titulo() {
         largura_extra: 0.0,
         ordem_desenho: usize::MAX,
         largura_pagina: 0.0,
+        quebras_originais: Vec::new(),
+        ancoras_linhas: Vec::new(),
+        marcado: false,
     });
     bigpdfeditor::pdf_copia::salvar_copia(&original, &copia, &estado).unwrap();
     let grupos = grupos(&copia);

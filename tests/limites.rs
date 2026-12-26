@@ -63,6 +63,9 @@ fn vetorial_abaixo_fica_parado() {
         largura_extra: 0.0,
         ordem_desenho: usize::MAX,
         largura_pagina: 0.0,
+        quebras_originais: Vec::new(),
+        ancoras_linhas: Vec::new(),
+        marcado: false,
     });
     pdf_copia::salvar_copia(&original, &copia, &estado).unwrap();
 
@@ -124,6 +127,9 @@ fn vetorial_estoura_pra_pagina_nova_sem_duplicar() {
         largura_extra: 0.0,
         ordem_desenho: usize::MAX,
         largura_pagina: 0.0,
+        quebras_originais: Vec::new(),
+        ancoras_linhas: Vec::new(),
+        marcado: false,
     });
     let relatorio = pdf_copia::salvar_copia(&original, &copia, &estado).unwrap();
     assert!(relatorio.paginas_novas >= 1);
@@ -182,6 +188,9 @@ fn fonte_original_embutida_e_reutilizada() {
         largura_extra: 0.0,
         ordem_desenho: usize::MAX,
         largura_pagina: 0.0,
+        quebras_originais: Vec::new(),
+        ancoras_linhas: Vec::new(),
+        marcado: false,
     });
     let relatorio = pdf_copia::salvar_copia(&original, &copia, &estado).unwrap();
     assert!(
@@ -227,6 +236,9 @@ fn fonte_do_sistema_e_embutida_quando_precisa() {
         largura_extra: 0.0,
         ordem_desenho: usize::MAX,
         largura_pagina: 0.0,
+        quebras_originais: Vec::new(),
+        ancoras_linhas: Vec::new(),
+        marcado: false,
     });
     let relatorio = pdf_copia::salvar_copia(&original, &copia, &estado).unwrap();
     assert!(

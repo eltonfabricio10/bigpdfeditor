@@ -25,9 +25,19 @@ use std::path::PathBuf;
 /// não bloqueia. Vale pra cópia e pro original.
 fn contexto_salvar(app: &Compartilhado) -> (Option<PathBuf>, bool, bool) {
     let a = app.borrow();
+    // Forma só selecionada (linha convertida sem mexer) e
+    // imagem colocada nova são preenchimento; forma
+    // inserida/mexida/apagada e imagem original mexida
+    // exigem modificar. Campo excluído/margem não contam.
     let precisa_modificar = a.estado.blocos.iter().any(|b| b.foi_editado())
-        || !a.estado.formas.is_empty()
-        || !a.estado.imagens.is_empty()
+        || a.estado
+            .formas
+            .iter()
+            .any(|f| f.original.is_none() || f.original_mexida() || f.apagada)
+        || a.estado
+            .imagens
+            .iter()
+            .any(|i| i.original.is_some() || i.substituir)
         || a.estado.paginas_alteradas(a.tamanhos_originais.len());
     let pode = match &a.documento {
         Some(doc) if precisa_modificar => doc.pode_modificar,
@@ -40,8 +50,14 @@ fn contexto_salvar(app: &Compartilhado) -> (Option<PathBuf>, bool, bool) {
 /// Modo pelo que o salvamento de fato faz.
 fn modo_do_estado(estado: &Estado) -> Modo {
     if estado.blocos.iter().any(|b| b.foi_editado())
-        || !estado.formas.is_empty()
-        || !estado.imagens.is_empty()
+        || estado
+            .formas
+            .iter()
+            .any(|f| f.original.is_none() || f.original_mexida() || f.apagada)
+        || estado
+            .imagens
+            .iter()
+            .any(|i| i.original.is_some() || i.substituir)
         || !estado.paginas.is_empty()
     {
         Modo::Editar

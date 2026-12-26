@@ -28,16 +28,7 @@ pub(super) fn eh_caixinha(texto: &str) -> Option<(&str, bool, &str, (usize, usiz
         };
         if fecha != '\0' {
             let resto = &texto[abre.len_utf8()..];
-            let espacos = resto.len() - resto.trim_start_matches(' ').len();
-            let depois = &resto[espacos..];
-            let (conteudo, marcada) = if espacos > 0 {
-                (espacos, false)
-            } else if depois.starts_with(['x', 'X']) {
-                (1, true)
-            } else {
-                (0, false)
-            };
-            if resto[conteudo..].starts_with(fecha) {
+            if let Some((conteudo, marcada, _)) = conteudo_marca(resto, fecha) {
                 let fim = abre.len_utf8() + conteudo + fecha.len_utf8();
                 return Some((
                     texto[fim..].trim(),
@@ -47,6 +38,43 @@ pub(super) fn eh_caixinha(texto: &str) -> Option<(&str, bool, &str, (usize, usiz
                 ));
             }
         }
+    }
+    None
+}
+
+/// Conteúdo entre abre/fecha da marca: espaços (vazia),
+/// "x"/"X" (marcada) ou número curto desenhado DENTRO da
+/// caixinha ("[1] Elétrica" da cópia numerada reaberta).
+/// Número no fim do rótulo ("[] Opção 2") é do rótulo,
+/// nunca valor da caixinha. Devolve (comprimento do
+/// conteúdo, marcada, texto da caixinha).
+fn conteudo_marca(dentro: &str, fecha: char) -> Option<(usize, bool, String)> {
+    let espacos = dentro.len() - dentro.trim_start_matches(' ').len();
+    if espacos > 0 && espacos <= 6 && dentro[espacos..].starts_with(fecha) {
+        return Some((espacos, false, String::new()));
+    }
+    // "[1 ]"/"[X ]": número/X desenhado no vão, com o
+    // espaço original da marca depois dele.
+    let resto_marca = |inicio: usize| {
+        let resto = &dentro[inicio..];
+        let espacos = resto.len() - resto.trim_start_matches(' ').len();
+        (inicio + espacos, resto[espacos..].starts_with(fecha))
+    };
+    if dentro.starts_with(['x', 'X']) {
+        let (conteudo, fecha_ok) = resto_marca(1);
+        if fecha_ok {
+            return Some((conteudo, true, String::new()));
+        }
+    }
+    let digitos: String = dentro.chars().take_while(|c| c.is_ascii_digit()).collect();
+    if !digitos.is_empty() && digitos.len() <= 2 {
+        let (conteudo, fecha_ok) = resto_marca(digitos.len());
+        if fecha_ok {
+            return Some((conteudo, false, digitos));
+        }
+    }
+    if dentro.starts_with(fecha) {
+        return Some((0, false, String::new()));
     }
     None
 }
@@ -130,12 +158,14 @@ pub(super) fn area_caixinha_texto(
 pub(super) fn caixinhas_na_linha(
     linha: &LinhaTexto,
     colada_ok: bool,
-) -> Vec<(String, bool, Retangulo, f64)> {
+) -> Vec<(String, bool, Retangulo, f64, String)> {
     let texto = linha.texto.trim();
     // Deslocamento do trim inicial dentro da área da linha é
     // desprezível (espaços); a calibração pela largura total
     // em area_caixinha_texto absorve.
-    let mut achadas: Vec<(usize, usize, bool, (usize, usize))> = Vec::new();
+    // (início, fim, marcada, vão, texto dentro da caixinha)
+    #[allow(clippy::type_complexity)]
+    let mut achadas: Vec<(usize, usize, bool, (usize, usize), String)> = Vec::new();
     let bytes = texto.as_bytes();
     let mut i = 0;
     while i < texto.len() {
@@ -148,24 +178,16 @@ pub(super) fn caixinhas_na_linha(
         let colada = colada_ok && (ch == '(' || ch == '[');
         if antes_ok && ['☐', '□', '▢', '○', '☑', '☒', '☓'].contains(&ch) {
             let marcada = ['☑', '☒', '☓'].contains(&ch);
-            achadas.push((i, i + ch.len_utf8(), marcada, (0, 1)));
+            achadas.push((i, i + ch.len_utf8(), marcada, (0, 1), String::new()));
             i += ch.len_utf8();
             continue;
         }
         if (antes_ok || colada) && (ch == '(' || ch == '[') {
             let fecha = if ch == '(' { ')' } else { ']' };
             let dentro = &resto[ch.len_utf8()..];
-            let espacos = dentro.len() - dentro.trim_start_matches(' ').len();
-            let (conteudo, marcada) = if espacos > 0 && espacos <= 6 {
-                (espacos, false)
-            } else if dentro.starts_with(['x', 'X']) {
-                (1, true)
-            } else {
-                (0, false)
-            };
-            if dentro[conteudo..].starts_with(fecha) {
+            if let Some((conteudo, marcada, texto_caixa)) = conteudo_marca(dentro, fecha) {
                 let fim = i + ch.len_utf8() + conteudo + fecha.len_utf8();
-                achadas.push((i, fim, marcada, (1, 1 + conteudo.max(1))));
+                achadas.push((i, fim, marcada, (1, 1 + conteudo.max(1)), texto_caixa));
                 i = fim;
                 continue;
             }
@@ -175,7 +197,8 @@ pub(super) fn caixinhas_na_linha(
     achadas
         .iter()
         .enumerate()
-        .map(|(n, &(inicio, fim, marcada, vao))| {
+        .map(|(n, (inicio, fim, marcada, vao, texto_caixa))| {
+            let (inicio, fim, marcada, vao) = (*inicio, *fim, *marcada, *vao);
             let proxima = achadas.get(n + 1).map(|a| a.0).unwrap_or(texto.len());
             let depois = texto[fim..proxima].trim().trim_end_matches([';', ',']);
             let rotulo = if !depois.is_empty() {
@@ -186,6 +209,10 @@ pub(super) fn caixinhas_na_linha(
             };
             let (area, largura_vao) =
                 area_caixinha_texto(linha, &texto[..inicio], &texto[inicio..fim], vao);
+            // Número só conta desenhado dentro da caixinha
+            // ("[1] Elétrica"); no fim do rótulo ("[] Opção
+            // 2") é parte do rótulo e fica nele.
+            let texto_caixa = texto_caixa.clone();
             (
                 if rotulo.is_empty() {
                     "Opção".to_string()
@@ -195,6 +222,7 @@ pub(super) fn caixinhas_na_linha(
                 marcada,
                 area,
                 largura_vao,
+                texto_caixa,
             )
         })
         .collect()
@@ -224,15 +252,7 @@ pub(super) fn rotulos_caixinha(linha: &LinhaTexto) -> Vec<(String, Retangulo)> {
         if antes_ok && (ch == '(' || ch == '[') {
             let fecha = if ch == '(' { ')' } else { ']' };
             let dentro = &resto[ch.len_utf8()..];
-            let espacos = dentro.len() - dentro.trim_start_matches(' ').len();
-            let conteudo = if espacos > 0 && espacos <= 6 {
-                espacos
-            } else if dentro.starts_with(['x', 'X']) {
-                1
-            } else {
-                0
-            };
-            if dentro[conteudo..].starts_with(fecha) {
+            if let Some((conteudo, _, _)) = conteudo_marca(dentro, fecha) {
                 let fim = i + ch.len_utf8() + conteudo + fecha.len_utf8();
                 fins.push((fim, i));
                 i = fim;

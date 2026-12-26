@@ -33,6 +33,7 @@ use leitura::{
 pub use tipos::{
     AreaImagem, Bitmap, CampoFormulario, CorRgba, EdicaoTrecho, ErroTroca, Faltantes, FonteTrecho,
     Permissoes, TipoCampo, Trecho, ajustar_caixinhas, aplicar_fonte_real, linhas_de_trechos,
+    linhas_de_trechos_marcados,
 };
 
 use std::ffi::c_void;

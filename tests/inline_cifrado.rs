@@ -509,6 +509,9 @@ fn inline_fica_com_bloco_editado_e_overlay_preserva() {
             largura_extra: 0.0,
             ordem_desenho: usize::MAX,
             largura_pagina: 0.0,
+            quebras_originais: Vec::new(),
+            ancoras_linhas: Vec::new(),
+            marcado: false,
         }],
         ..Estado::default()
     };
@@ -624,6 +627,9 @@ fn estado_editar() -> Estado {
                     largura_extra: 0.0,
                     ordem_desenho: usize::MAX,
                     largura_pagina: 0.0,
+                    quebras_originais: Vec::new(),
+                    ancoras_linhas: Vec::new(),
+                    marcado: false,
         }],
         ..Estado::default()
     }
@@ -1609,6 +1615,9 @@ fn inline_fica_quando_bloco_cresce() {
             largura_extra: 0.0,
             ordem_desenho: usize::MAX,
             largura_pagina: 0.0,
+            quebras_originais: Vec::new(),
+            ancoras_linhas: Vec::new(),
+            marcado: false,
         }],
         ..Estado::default()
     };

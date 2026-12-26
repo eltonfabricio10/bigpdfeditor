@@ -101,6 +101,7 @@ impl Fontes {
                 codificador: Codificador::WinAnsi,
                 larguras: None,
                 descricao: format!("padrao|{nome_pdf}"),
+                engrossar: 0.0,
             },
         );
         self.cache.insert(chave, pronta.clone());
@@ -242,10 +243,17 @@ impl Fontes {
         }
         // Fonte escolhida pelo nome manda: não reutiliza a
         // original por cima da escolha dele.
+        let original_analisado = if bloco.formato.nome_fonte.is_none() {
+            recurso_original.and_then(|nome| {
+                fonte::analisar_original(doc, recursos, nome)
+                    .or_else(|| fonte::analisar_original_em_qualquer_recurso(doc, nome))
+            })
+        } else {
+            None
+        };
         if bloco.formato.nome_fonte.is_none()
             && let Some(nome) = recurso_original
-            && let Some(original) = fonte::analisar_original(doc, recursos, nome)
-                .or_else(|| fonte::analisar_original_em_qualquer_recurso(doc, nome))
+            && let Some(original) = &original_analisado
         {
             let mesmo_estilo = original.familia == bloco.formato.familia
                 && original.negrito == bloco.formato.negrito
@@ -283,6 +291,21 @@ impl Fontes {
                 return pronta;
             }
         }
+        // Sem família exata instalada: a semelhante pontuada
+        // pelas larguras/peso do original, não a genérica da
+        // classe (Garamond/caligrafia/ExtraBold caíam nela).
+        if bloco.formato.nome_fonte.is_none()
+            && let Some(pronta) = self.semelhante(
+                doc,
+                bloco,
+                &bloco.formato.clone(),
+                &bloco.texto.clone(),
+                original_analisado.as_ref(),
+            )
+            && pronta.codificador.cobre(&bloco.texto)
+        {
+            return pronta;
+        }
         if let Some(pronta) = self.embutida(doc, &bloco.formato)
             && pronta.codificador.cobre(&bloco.texto)
         {
@@ -295,6 +318,63 @@ impl Fontes {
             return pronta;
         }
         self.padrao(doc, &bloco.formato)
+    }
+
+    /// Equivalente semelhante pontuada (larguras/peso/classe
+    /// do original), gravada com nome/peso do original pra
+    /// reabrir reconhecendo o mesmo bloco e peso. Sem
+    /// candidata, `None` e quem chama cai na genérica.
+    pub(crate) fn semelhante(
+        &mut self,
+        doc: &mut Document,
+        bloco: &crate::modelo::Bloco,
+        formato: &Formatacao,
+        texto: &str,
+        original: Option<&fonte::FonteOriginal>,
+    ) -> Option<FontePronta> {
+        let nome_original = original
+            .map(|o| o.base_font.clone())
+            .or_else(|| bloco.fonte_original.clone())?;
+        let peso = original
+            .map(|o| o.peso)
+            .unwrap_or_else(|| fonte::inferir_peso(&nome_original, formato.negrito));
+        let hash = {
+            use std::hash::{Hash, Hasher};
+            let mut h = std::collections::hash_map::DefaultHasher::new();
+            texto.hash(&mut h);
+            nome_original.hash(&mut h);
+            formato.negrito.hash(&mut h);
+            formato.italico.hash(&mut h);
+            h.finish()
+        };
+        let chave = format!("semelhante-{hash:x}");
+        if let Some(pronta) = self.cache.get(&chave) {
+            return Some(pronta.clone());
+        }
+        let alvo = crate::fonte_sistema::AlvoSemelhante {
+            familia: formato.familia,
+            negrito: formato.negrito,
+            italico: formato.italico,
+            peso,
+            altura_x: original.and_then(|o| o.altura_x),
+            larguras: original.and_then(|o| o.larguras()),
+            nome_original: &nome_original,
+            texto,
+        };
+        let (candidata, pontos) = crate::fonte_sistema::localizar_semelhante(&alvo)?;
+        let nome_gravado = crate::fonte_tela::nome_limpo(&nome_original);
+        let (id, mut pronta) = crate::fonte_sistema::embutir_fonte_escolhida(
+            doc,
+            &candidata,
+            texto,
+            Some(&nome_gravado),
+            Some(peso),
+        )?;
+        pronta.descricao = format!("{}|semelhante{pontos:.2}", pronta.descricao);
+        let apelido = self.novo_apelido();
+        let pronta = self.registrar(apelido, id, pronta);
+        self.cache.insert(chave, pronta.clone());
+        Some(pronta)
     }
 
     /// Fonte pra trecho com estilo próprio: mesma família,
@@ -339,6 +419,18 @@ impl Fontes {
                 return pronta;
             }
         }
+        if formato.nome_fonte.is_none() {
+            let original_trecho = recurso_original.and_then(|nome| {
+                fonte::analisar_original(doc, recursos, nome)
+                    .or_else(|| fonte::analisar_original_em_qualquer_recurso(doc, nome))
+            });
+            if let Some(pronta) =
+                self.semelhante(doc, bloco, formato, texto_trecho, original_trecho.as_ref())
+                && pronta.codificador.cobre(texto_trecho)
+            {
+                return pronta;
+            }
+        }
         if let Some(pronta) = self.embutida(doc, formato)
             && pronta.codificador.cobre(&copia.texto)
         {
@@ -371,6 +463,40 @@ impl Fontes {
             && pronta.codificador.cobre(texto)
         {
             return pronta;
+        }
+        // Fonte do documento não instalada (Garamond do
+        // formulário): semelhante pontuada pelo nome/classe,
+        // não Helvetica seca.
+        if !crate::texto_mundial::precisa_shaping(texto)
+            && let Some(nome) = formato.nome_fonte.as_deref()
+            && !matches!(
+                crate::fonte_tela::nome_limpo(nome).to_lowercase().as_str(),
+                "helvetica" | "times" | "timesnewroman" | "courier" | "symbol" | "zapfdingbats"
+            )
+        {
+            let alvo = crate::fonte_sistema::AlvoSemelhante {
+                familia: formato.familia,
+                negrito: formato.negrito,
+                italico: formato.italico,
+                peso: if formato.negrito { 700 } else { 400 },
+                altura_x: None,
+                larguras: None,
+                nome_original: nome,
+                texto,
+            };
+            if let Some((candidata, pontos)) = crate::fonte_sistema::localizar_semelhante(&alvo)
+                && let Some((id, mut pronta)) = crate::fonte_sistema::embutir_fonte_escolhida(
+                    doc,
+                    &candidata,
+                    texto,
+                    Some(&crate::fonte_tela::nome_limpo(nome)),
+                    Some(alvo.peso),
+                )
+            {
+                pronta.descricao = format!("{}|semelhante{pontos:.2}", pronta.descricao);
+                let apelido = self.novo_apelido();
+                return self.registrar(apelido, id, pronta);
+            }
         }
         if let Some(pronta) = self.mundial(doc, formato)
             && pronta.codificador.cobre(texto)
