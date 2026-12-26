@@ -456,7 +456,19 @@ fn alcas_largura_bloco(x: f64, largura: f64, altura: f64, zoom: f64) -> (f64, [f
 
 #[cfg(test)]
 mod tests {
-    use super::{alcas_largura_bloco, retangulo_encaixado};
+    use super::{alcas_largura_bloco, raio_canto_moldura, retangulo_encaixado};
+
+    #[test]
+    fn canto_da_moldura_e_so_um_arredondado_leve() {
+        // Pedido do Elton: era muito redondo, é só um pouco
+        // no canto — 2px de tela em qualquer zoom, sem
+        // virar pílula em bloco baixo.
+        for zoom in [0.5, 1.0, 1.5, 3.0] {
+            let raio = raio_canto_moldura(210.0, 14.0, zoom);
+            assert!((raio * zoom - 2.0).abs() < 1e-9, "raio {raio} zoom {zoom}");
+        }
+        assert!(raio_canto_moldura(210.0, 3.0, 1.0) <= 1.5);
+    }
 
     #[test]
     fn alcas_do_bloco_nao_cobrem_as_letras_das_pontas() {

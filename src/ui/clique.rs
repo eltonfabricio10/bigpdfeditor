@@ -4,7 +4,7 @@
 
 use super::janela::{
     App, Compartilhado, Mesa, Selecao, Tela, atualizar, cursor_no_clique, flush_editor,
-    focar_selecao, focar_selecao_rolando, origem_visual, status,
+    focar_selecao, focar_selecao_rolando, status,
 };
 
 use super::tela::{deslocamento_em, deslocamentos_blocos};
@@ -52,11 +52,22 @@ pub(super) fn editando_no_ponto(app: &Compartilhado, widgets: &Tela, x: f64, y: 
     if !editor.is_visible() {
         return false;
     }
-    let Some((ex, ey)) = origem_editor_area(app, widgets, editor) else {
+    let Some((ex, ey)) = origem_editor_area(widgets, editor) else {
         return false;
     };
     let alocacao = editor.allocation();
-    x >= ex && x < ex + alocacao.width() as f64 && y >= ey && y < ey + alocacao.height() as f64
+    ponto_no_editor(
+        x,
+        y,
+        (ex, ey),
+        (alocacao.width() as f64, alocacao.height() as f64),
+    )
+}
+
+/// Ponto do gesto (coordenadas da área, já com o centro
+/// da folha e a rolagem) dentro da caixa visual do editor.
+fn ponto_no_editor(x: f64, y: f64, origem: (f64, f64), tamanho: (f64, f64)) -> bool {
+    x >= origem.0 && x < origem.0 + tamanho.0 && y >= origem.1 && y < origem.1 + tamanho.1
 }
 
 /// Posição do cursor (em caracteres) a partir do
@@ -76,33 +87,29 @@ pub(super) fn posicao_do_clique(texto: &str, indice: i32, trailing: i32) -> i32 
 /// no editor aberto. A camada dos editores não recebe
 /// ponteiro (senão cobre a folha), então quem traduz
 /// clique/arrasto em cursor/seleção é a folha.
-/// Origem do editor em coordenadas da área da folha.
-/// `translate_coordinates` conta o centro da folha duas
-/// vezes (a posição na camada já nasce com ele): a seleção
-/// caía ~centro px à esquerda do clique e selecionar texto
-/// editando era difícil/errado. Desconta a origem visual.
-fn origem_editor_area(
-    app: &Compartilhado,
-    widgets: &Tela,
-    editor: &gtk4::Widget,
-) -> Option<(f64, f64)> {
-    let (ex, ey) = editor.translate_coordinates(&widgets.area, 0.0, 0.0)?;
-    let (ox, oy) = origem_visual(app, widgets);
-    Some((ex - ox, ey - oy))
+/// Origem visual do editor em coordenadas da área da
+/// folha — as mesmas coordenadas que o gesto entrega
+/// (centro da folha e rolagem já dentro). Descontar a
+/// origem visual aqui deslocava a caixa pelo centro:
+/// com a folha centrada, o ponto dentro da edição caía
+/// "fora" dela e arrastar movia o bloco em vez de
+/// selecionar o texto (relato do Elton).
+fn origem_editor_area(widgets: &Tela, editor: &gtk4::Widget) -> Option<(f64, f64)> {
+    editor.translate_coordinates(&widgets.area, 0.0, 0.0)
 }
 
 fn posicao_no_editor(app: &Compartilhado, widgets: &Tela, x: f64, y: f64) -> Option<i32> {
     let a = app.borrow();
     if a.editando_bloco && matches!(a.selecao, Selecao::Bloco(_)) {
         drop(a);
-        let (ex, ey) = origem_editor_area(app, widgets, widgets.texto.upcast_ref())?;
+        let (ex, ey) = origem_editor_area(widgets, widgets.texto.upcast_ref())?;
         let iter = widgets
             .texto
             .iter_at_location((x - ex).max(0.0) as i32, (y - ey).max(0.0) as i32)?;
         Some(iter.offset())
     } else if a.editando_campo && matches!(a.selecao, Selecao::Campo(_)) {
         drop(a);
-        let (ex, _) = origem_editor_area(app, widgets, widgets.entrada.upcast_ref())?;
+        let (ex, _) = origem_editor_area(widgets, widgets.entrada.upcast_ref())?;
         let texto = widgets.entrada.text().to_string();
         let layout = widgets.entrada.create_pango_layout(Some(&texto));
         if let Some(attrs) = widgets.entrada.attributes() {
@@ -282,7 +289,30 @@ pub(super) use hover_geometria::*;
 
 #[cfg(test)]
 mod tests {
-    use super::posicao_do_clique;
+    use super::{ponto_no_editor, posicao_do_clique};
+
+    #[test]
+    fn arrastar_dentro_da_edicao_com_folha_centrada_seleciona() {
+        // Folha centrada: editor visual em x=360..640 (centro
+        // de ~190px já dentro). O ponto do gesto no meio do
+        // texto tem que contar como dentro da edição —
+        // descontar o centro de novo jogava a caixa pra
+        // 170..450 e o arrasto movia o bloco.
+        assert!(ponto_no_editor(500.0, 255.0, (360.0, 245.0), (280.0, 20.0)));
+        assert!(ponto_no_editor(639.0, 264.0, (360.0, 245.0), (280.0, 20.0)));
+        assert!(!ponto_no_editor(
+            359.0,
+            255.0,
+            (360.0, 245.0),
+            (280.0, 20.0)
+        ));
+        assert!(!ponto_no_editor(
+            500.0,
+            266.0,
+            (360.0, 245.0),
+            (280.0, 20.0)
+        ));
+    }
 
     #[test]
     fn cursor_onde_clicar_sem_andar_pra_tras() {

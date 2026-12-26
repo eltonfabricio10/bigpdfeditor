@@ -9,9 +9,18 @@ use bigpdfeditor::reflow;
 use gtk4::cairo;
 use std::collections::HashMap;
 
+/// Raio do canto da moldura: só um arredondado leve na
+/// tela (2px em qualquer zoom), preso à caixa pra nunca
+/// virar pílula nem cortar letra em bloco baixo.
+pub(in super::super) fn raio_canto_moldura(largura: f64, altura: f64, zoom: f64) -> f64 {
+    (2.0 / zoom.max(0.1))
+        .min(largura / 2.0)
+        .min(altura / 2.0)
+        .max(0.0)
+}
+
 /// Retângulo de moldura/hover/seleção com cantos
-/// arredondados (sem cortar letra: raio pequeno, preso à
-/// altura da caixa).
+/// levemente arredondados.
 pub(in super::super) fn retangulo_arredondado(
     contexto: &cairo::Context,
     x: f64,
@@ -20,10 +29,7 @@ pub(in super::super) fn retangulo_arredondado(
     altura: f64,
     zoom: f64,
 ) {
-    let raio = (5.0 / zoom.max(0.1))
-        .min(largura / 2.0)
-        .min(altura / 2.0)
-        .max(0.0);
+    let raio = raio_canto_moldura(largura, altura, zoom);
     if raio < 0.5 {
         contexto.rectangle(x, y, largura, altura);
         return;
