@@ -521,7 +521,10 @@ pub(in super::super::super) fn posicionar_editores(app: &Compartilhado, widgets:
             widgets.texto.set_left_margin(0);
             widgets.texto.set_pixels_below_lines(abaixo_px);
             widgets.texto.set_pixels_inside_wrap(abaixo_px);
-            widgets.texto.set_indent(recuo_px);
+            // Recuo vai por tag só no primeiro parágrafo
+            // (ver aplicar_recuo_editor): indent da vista
+            // recuava toda linha da abertura com quebra dura.
+            widgets.texto.set_indent(0);
             widgets.texto.set_justification(justificacao);
             let buffer = widgets.texto.buffer();
             let (inicio, fim) = buffer.bounds();
@@ -540,6 +543,7 @@ pub(in super::super::super) fn posicionar_editores(app: &Compartilhado, widgets:
                 zoom,
                 tamanho_base,
             );
+            aplicar_recuo_editor(&buffer, recuo_px);
             aplicar_tamanho_absoluto(&buffer, tamanho_px);
             aplicar_espacamento_editor(&buffer, espacamento.0 * zoom, espacamento.1 * zoom);
             aplicar_justificado_editor(

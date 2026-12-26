@@ -230,9 +230,9 @@ fn pedaco_nao_engole_texto_sobreposto_sem_glifo() {
         marcado: false,
     }];
     bigpdfeditor::pdfium::aplicar_fonte_real(&mut blocos, &trechos);
-    // Regra do bloco inteiro (2026-12-26): não pica mais
-    // por estilo; o bloco fica um só, texto intacto, e o
-    // small-caps mora em trechos de estilo dentro dele.
+    // Sem cobertura total dos glifos (os 9 não casam), a
+    // partição por estilo não acontece: bloco um só,
+    // texto intacto, small-caps em trechos dentro dele.
     assert_eq!(blocos.len(), 1, "{blocos:?}");
     assert_eq!(blocos[0].texto, texto);
 }

@@ -1,9 +1,8 @@
-//! Tudo dividido por bloco (decisão do Elton, 2026-12-26,
-//! substituindo a segmentação homogênea de 2026-12-25):
-//! parágrafo/item é um bloco só, negrito no meio mora em
-//! trecho de estilo dentro dele, sem picar em fragmentos
-//! sobrepostos. PDF real da Aula 29 provou a bagunça da
-//! regra antiga: bloco-mãe + fragmentos na mesma área.
+//! Bloco a bloco por estilo (decisão do Elton,
+//! 2026-12-26, depois da v1.0.39): normal, negrito,
+//! tamanho, peso e tipo separam bloco, como partição sem
+//! sobreposição — sem bloco-mãe duplicando fragmento, a
+//! bagunça antiga da Aula 29.
 
 use bigpdfeditor::modelo::*;
 use bigpdfeditor::pdfium::{self, Documento};
@@ -20,7 +19,7 @@ fn pasta(nome: &str) -> PathBuf {
 }
 
 /// Blocos como a interface monta: trechos → linhas → blocos
-/// → detecção completa → fonte real (sem picar por estilo).
+/// → detecção completa → fonte real (partição por estilo).
 fn blocos_ui(caminho: &std::path::Path, pagina: usize) -> Vec<Bloco> {
     let documento = Documento::abrir(caminho, None).unwrap();
     let trechos = documento.trechos(pagina).unwrap();
@@ -53,7 +52,7 @@ fn texto_copia(caminho: &std::path::Path) -> String {
 }
 
 #[test]
-fn lista_mista_cada_item_um_bloco_com_negrito_dentro() {
+fn lista_mista_bloco_a_bloco_por_estilo() {
     if !pdfium::disponivel() {
         return;
     }
@@ -61,8 +60,9 @@ fn lista_mista_cada_item_um_bloco_com_negrito_dentro() {
     let original = pasta.join("lista.pdf");
     pdf_teste::criar_lista_negrito(&original).unwrap();
     let blocos = blocos_ui(&original, 0);
-    // Cada item numerado é um bloco; nenhum bloco funde
-    // dois itens nem pica o negrito pra fora.
+    // Bloco a bloco por estilo (Elton, 2026-12-26): item
+    // numerado começa em bloco próprio, negrito é bloco
+    // próprio e nenhum bloco funde dois itens.
     let itens: Vec<&Bloco> = blocos
         .iter()
         .filter(|b| {
@@ -78,10 +78,13 @@ fn lista_mista_cada_item_um_bloco_com_negrito_dentro() {
             item.texto
         );
     }
-    // Negrito mora em trecho de estilo dentro do bloco.
+    // Negrito é bloco próprio, com o estilo no formato —
+    // não trecho dentro de bloco-mãe.
     assert!(
-        blocos.iter().any(|b| b.trechos.iter().any(|t| t.negrito)),
-        "negrito sumiu dos trechos: {blocos:?}"
+        blocos
+            .iter()
+            .any(|b| b.formato.negrito && b.trechos.is_empty()),
+        "negrito não virou bloco próprio: {blocos:?}"
     );
     // Nenhum bloco sobreposto forte (fragmento dentro de
     // bloco-mãe era a bagunça da Aula 29).

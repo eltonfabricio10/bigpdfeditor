@@ -224,7 +224,7 @@ pub(in super::super) fn desenhar_texto_bloco(
             geo_largura - recuo,
             largura_total,
             linha.texto.matches(' ').count(),
-            i + 1 == total,
+            i + 1 == total && !reflow::justificado_continua(bloco),
         );
         // Mesma âncora da cópia: prévia na tinta/base
         // originais, sem pular ao clicar/mover.

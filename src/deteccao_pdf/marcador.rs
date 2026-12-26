@@ -56,6 +56,57 @@ pub(super) fn aplicar_marcadores_lista(
             bloco.marcado = true;
             continue;
         }
+        // Marcador antigo de parágrafo inteiro (cópia da
+        // época do bloco inteiro com trechos dentro): se a
+        // partição por estilo já representa o texto dele em
+        // segmentos vizinhos, o marcador não desfaz a
+        // partição nem apaga o estilo de cada segmento.
+        {
+            let mut contidos: Vec<&Bloco> = blocos
+                .iter()
+                .filter(|b| {
+                    b.pagina == pagina
+                        && sobrepoe_marcador(b)
+                        && normalizar(&b.texto).chars().count() > 2
+                        && texto_norm.contains(&normalizar(&b.texto))
+                })
+                .collect();
+            contidos.sort_by(|a, b| {
+                a.area
+                    .y
+                    .total_cmp(&b.area.y)
+                    .then(a.area.x.total_cmp(&b.area.x))
+            });
+            // Ordem de leitura por linha: segmento da mesma
+            // linha ordena por x, não pelo y da tinta.
+            contidos.sort_by(|a, b| {
+                let faixa = |bloco: &Bloco| (bloco.area.y / 10.0).round();
+                faixa(a)
+                    .total_cmp(&faixa(b))
+                    .then(a.area.x.total_cmp(&b.area.x))
+            });
+            // Só pula marcador sem Enter (parágrafo inteiro
+            // antigo) representado por segmentos de estilos
+            // diferentes: marcador com Enter é estrutura que
+            // o usuário fez e reúne como antes, e segmento
+            // do mesmo estilo partido por vão também.
+            let estilos_diferentes = contidos.windows(2).any(|par| {
+                par[0].formato.negrito != par[1].formato.negrito
+                    || par[0].formato.italico != par[1].formato.italico
+                    || (par[0].formato.tamanho - par[1].formato.tamanho).abs() > 0.5
+                    || par[0].fonte_original != par[1].fonte_original
+            });
+            if contidos.len() >= 2 && !marcador.texto.contains('\n') && estilos_diferentes {
+                let junto = contidos
+                    .iter()
+                    .map(|b| normalizar(&b.texto))
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                if junto == texto_norm {
+                    continue;
+                }
+            }
+        }
         // Modelo pro bloco do marcador: o bloco que contém
         // o texto dele, ou um pedaço dele, ou o vizinho
         // sobreposto (formato/fonte de onde ele estava).

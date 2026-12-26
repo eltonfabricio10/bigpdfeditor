@@ -91,6 +91,21 @@ pub fn posicao_linha(
     }
 }
 
+/// Linha justificada que continua (segmento de estilo de
+/// uma linha só, no meio do parágrafo justificado): a
+/// codificação é Justificado sem quebra original e sem
+/// Enter — detecção nunca classifica linha única comum
+/// como Justificado. Ela distribui os espaços internos
+/// até encostar no vizinho/margem, como linha cheia do
+/// parágrafo, e não como última linha. Editor, prévia e
+/// cópia usam esta mesma leitura.
+pub fn justificado_continua(bloco: &Bloco) -> bool {
+    bloco.formato.alinhamento == Alinhamento::Justificado
+        && bloco.quebras_originais.is_empty()
+        && !bloco.texto_original.contains('\n')
+        && linhas_originais_bloco(bloco) <= 1.0
+}
+
 /// Quebras em bloco vazio não empurram: apagar o parágrafo
 /// inteiro não arrasta o vizinho (empurrão condicional é
 /// só pra parágrafo reescrito com texto).

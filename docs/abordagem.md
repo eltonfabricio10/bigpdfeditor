@@ -13,23 +13,36 @@ recuo nem posição: as linhas e posições reconhecidas pelo
 motor são a verdade inicial, e reflow só depois que o usuário
 altera o texto, partindo das métricas originais.
 
-- **Tudo dividido por bloco** (Elton, 2026-12-26). A página
-  é dividida em blocos e o bloco é a unidade de
-  reconhecimento, seleção e edição: parágrafo é um bloco,
-  título outro, item de lista outro; rótulo e campo não se
-  fundem com o parágrafo vizinho; célula, legenda,
+- **Tudo dividido por bloco, bloco a bloco por estilo**
+  (Elton, 2026-12-26). A página é dividida em blocos e o
+  bloco é a unidade de reconhecimento, seleção e edição:
+  título é um bloco, item de lista outro; rótulo e campo
+  não se fundem com o parágrafo vizinho; célula, legenda,
   cabeçalho, rodapé e número de página são blocos próprios.
-  Clicar seleciona exatamente aquele bloco, sem arrastar o
-  vizinho e sem partir parágrafo em pedaços; abrir a edição
+  Dentro do parágrafo, **normal, negrito, tamanho, peso e
+  tipo de fonte separam bloco** — decisão do Elton depois
+  de testar o bloco inteiro com trechos dentro na v1.0.39
+  (“tava melhor bloco a bloco”): o parágrafo justificado
+  com recuo abria quebrado no editor. A divisão é
+  **partição sem sobreposição**: segmento é (linha,
+  estilo) contíguo, linhas inteiras vizinhas do mesmo
+  estilo fundem num bloco só, linha com outro estilo no
+  meio corta a fusão dos dois lados, e nenhum bloco contém
+  o outro — o defeito antigo (bloco-mãe mais fragmentos
+  sobrepostos, reescrever redesenhando por cima do
+  fragmento que ficava na folha) não volta. Sem cobertura
+  total dos glifos casados, não particiona: fica o bloco
+  inteiro com trechos dentro. Clicar seleciona exatamente
+  aquele bloco, sem arrastar o vizinho; abrir a edição
   mexe só no bloco clicado. Empurrão, quando seguro, move
-  blocos inteiros abaixo, nunca linha solta de outro bloco.
-  Estilo diferente dentro do bloco (negrito no meio do
-  parágrafo, small-caps no título) mora em trechos de
-  estilo dentro do bloco inteiro — nunca pica o bloco em
-  fragmentos sobrepostos. Ao abrir, o editor mostra as linhas originais do bloco
-  como quebra dura de exibição (`src/reflow/abertura.rs`):
-  nada requebra antes da primeira tecla, e a quebra de
-  exibição volta a espaço no modelo ao sincronizar.
+  blocos inteiros abaixo, nunca linha solta de outro
+  bloco — e segmento que cresce com vizinho ao lado na
+  mesma linha não empurra: avisa a sobreposição. Ao
+  abrir, o editor mostra as linhas originais do bloco
+  como quebra dura de exibição (`src/reflow/abertura.rs`),
+  com recuo só na primeira linha de verdade: nada
+  requebra antes da primeira tecla, e a quebra de exibição
+  volta a espaço no modelo ao sincronizar.
 - **Preencher é camada por cima.** Linha, caixinha, data,
   assinatura e dado guardado entram como elementos novos sobre
   a folha, sem apagar nem reescrever o conteúdo original.

@@ -1,6 +1,9 @@
-//! Fonte real por bloco: o bloco é a unidade (Elton,
-//! 2026-12-26, “tudo dividido por bloco”); estilo
-//! diferente dentro dele mora em trechos, sem picar.
+//! Segmentação por estilo: normal, negrito, tamanho,
+//! peso e tipo de fonte separam bloco (Elton,
+//! 2026-12-26, “tava melhor bloco a bloco”), como
+//! partição sem sobreposição — cada trecho pertence a
+//! exatamente um bloco, sem bloco-mãe duplicando
+//! fragmento.
 
 use super::Trecho;
 use crate::fonte_tela::nome_exibicao;
@@ -17,16 +20,21 @@ use crate::modelo::{Bloco, Formatacao, Retangulo};
 /// pela do sistema sem necessidade — e ela pode ser a
 /// substituta larga (Gabarito: `DejaVu Sans` pra
 /// `DejaVuSansCondensed`).
-/// Fonte real do PDFium por cima dos blocos detectados,
-/// SEM picar o bloco por estilo. A segmentação homogênea
-/// de 2026-12-25 foi substituída em 2026-12-26 pela regra
-/// do Elton “tudo dividido por bloco”, depois do PDF real
-/// da Aula 29: parágrafo justificado com palavras em
-/// negrito virava bloco-mãe mais fragmentos sobrepostos
-/// na mesma área, e reescrever redesenhava por cima do
-/// fragmento que ficava na folha — a bagunça ao abrir e
-/// editar. Negrito/cor/tamanho/elevação diferentes vivem
-/// em `Bloco::trechos`, dentro do bloco inteiro.
+/// Fonte real do PDFium por cima dos blocos detectados e
+/// segmentação por estilo (Elton, 2026-12-26, depois de
+/// testar o bloco inteiro com trechos dentro na v1.0.39:
+/// “tava melhor bloco a bloco, normal, negrito, tamanho,
+/// peso, tipo”). O parágrafo justificado com recuo abria
+/// quebrado no editor — palavra órfã na margem, linha
+/// recuada, justificação desmanchada. Agora cada estilo é
+/// um bloco, MAS como partição: segmento é (linha,
+/// estilo) contíguo, linhas inteiras vizinhas do mesmo
+/// estilo fundem num bloco só, e nenhum bloco contém o
+/// outro — o defeito antigo (bloco-mãe mais fragmentos
+/// sobrepostos, reescrever redesenhando por cima do
+/// fragmento que ficava na folha) não volta. Sem
+/// cobertura total dos glifos casados, não particiona:
+/// bloco inteiro com trechos, como antes.
 pub fn aplicar_fonte_real(blocos: &mut Vec<Bloco>, trechos: &[Trecho]) {
     let originais = std::mem::take(blocos);
     for mut bloco in originais {
@@ -59,6 +67,9 @@ struct GlifoCasado {
     area: Retangulo,
     chave: ChaveEstilo,
     formato: Formatacao,
+    /// Nome real da fonte deste glifo, pro bloco do
+    /// segmento mostrar/usar a fonte dele, não a dominante.
+    fonte_nome: String,
 }
 
 /// Nome da fonte pra chave homogênea: só letras/números
@@ -301,6 +312,7 @@ fn aplicar_e_segmentar(bloco: &mut Bloco, trechos: &[Trecho], saida: &mut Vec<Bl
                 espacamento: 0,
             },
             formato: formato_t,
+            fonte_nome: t.fonte.nome.clone(),
         });
     }
     // Espaçamento estimado: folga entre a tinta deste glifo
@@ -346,19 +358,22 @@ fn aplicar_e_segmentar(bloco: &mut Bloco, trechos: &[Trecho], saida: &mut Vec<Bl
             }
         }
     }
-    // Tudo dividido por bloco (Elton, 2026-12-26): o bloco
-    // é a unidade de reconhecimento, seleção e edição.
-    // Negrito/cor/tamanho no meio NÃO pica o parágrafo em
-    // pedaços sobrepostos — era isso que bagunçava a Aula
-    // 29 real: parágrafo justificado virava bloco-mãe mais
-    // fragmentos das palavras em negrito dentro da mesma
-    // área, clicar acertava fragmento e reescrever o
-    // bloco-mãe redesenhava por cima do fragmento que
-    // continuava na folha. Estilo diferente mora em
-    // `trechos` dentro do bloco inteiro, como o modelo
-    // já previa; a herança (lopdf) já os preenche, e aqui
-    // só completamos pelos glifos do motor quando ela não
-    // achou nada.
+    // Bloco a bloco por estilo (Elton, 2026-12-26): normal,
+    // negrito, tamanho, peso e tipo separam bloco, como
+    // partição sem sobreposição. Só particiona com
+    // cobertura total: glifo que não casou (sombra sem
+    // unicode do Gabarito, texto sobreposto) deixaria
+    // buraco ou fragmento errado — aí fica o bloco inteiro
+    // com trechos dentro, caminho já provado.
+    let chars_bloco: Vec<char> = bloco.texto.chars().collect();
+    let cobertura_total = chars_bloco
+        .iter()
+        .enumerate()
+        .all(|(i, c)| c.is_whitespace() || glifos.iter().any(|g| g.inicio <= i && i < g.fim));
+    let misturado = glifos.windows(2).any(|par| par[0].chave != par[1].chave);
+    if misturado && cobertura_total && particionar_por_estilo(bloco, &glifos, saida) {
+        return;
+    }
     if bloco.formato.alinhamento == crate::modelo::Alinhamento::Centro {
         // Verso centrado: quebra original é Enter, não
         // espaço — juntar com espaço fazia o verso refluir
@@ -423,4 +438,220 @@ fn aplicar_e_segmentar(bloco: &mut Bloco, trechos: &[Trecho], saida: &mut Vec<Bl
         bloco.trechos_originais = trechos;
     }
     saida.push(bloco.clone());
+}
+
+/// Partição por estilo sem sobreposição: segmento é
+/// (linha, estilo) contíguo em ordem de leitura; linhas
+/// inteiras vizinhas do mesmo estilo fundem num bloco só
+/// (parágrafo normal continua parágrafo), mas linha que
+/// tem outro estilo no meio corta a fusão dos dois lados
+/// — é isso que impede o retângulo do bloco normal de
+/// cobrir o negrito da linha do meio, a sobreposição
+/// antiga. Cada caractere pertence a exatamente um
+/// bloco; vizinhos são vizinhos, nunca um dentro do
+/// outro. Devolve `false` se não deu pra partir em mais
+/// de um bloco (quem chama mantém o bloco inteiro).
+fn particionar_por_estilo(bloco: &Bloco, glifos: &[GlifoCasado], saida: &mut Vec<Bloco>) -> bool {
+    use crate::modelo::Alinhamento;
+    if glifos.len() < 2 {
+        return false;
+    }
+    let tamanho = bloco.formato.tamanho.max(1.0);
+    // Linha de cada glifo, pela ordem de leitura já
+    // agrupada: centro desceu mais de meia linha, é linha
+    // nova. Small-caps da mesma linha não desce isso.
+    let mut linha_de: Vec<usize> = Vec::with_capacity(glifos.len());
+    let mut linha = 0usize;
+    for (i, glifo) in glifos.iter().enumerate() {
+        if i > 0 {
+            let anterior = &glifos[i - 1];
+            let dy = ((glifo.area.y + glifo.area.altura / 2.0)
+                - (anterior.area.y + anterior.area.altura / 2.0))
+                .abs();
+            if dy > tamanho * 0.6 {
+                linha += 1;
+            }
+        }
+        linha_de.push(linha);
+    }
+    let total_linhas = linha + 1;
+    // Segmentos (linha, estilo) contíguos.
+    let mut segmentos: Vec<Vec<usize>> = Vec::new();
+    for i in 0..glifos.len() {
+        let continua = segmentos
+            .last()
+            .and_then(|s: &Vec<usize>| s.last())
+            .is_some_and(|ultimo| {
+                glifos[*ultimo].chave == glifos[i].chave && linha_de[*ultimo] == linha_de[i]
+            });
+        if continua {
+            segmentos.last_mut().unwrap().push(i);
+        } else {
+            segmentos.push(vec![i]);
+        }
+    }
+    // Quantos segmentos cada linha tem: linha com um só é
+    // linha inteira daquele estilo.
+    let mut segmentos_por_linha = vec![0usize; total_linhas];
+    for segmento in &segmentos {
+        segmentos_por_linha[linha_de[segmento[0]]] += 1;
+    }
+    // Funde linhas inteiras vizinhas do mesmo estilo.
+    let mut grupos: Vec<Vec<usize>> = Vec::new();
+    for segmento in segmentos {
+        let funde = grupos.last().is_some_and(|grupo: &Vec<usize>| {
+            let ultimo = *grupo.last().unwrap();
+            let primeiro = segmento[0];
+            glifos[ultimo].chave == glifos[primeiro].chave
+                && linha_de[primeiro] == linha_de[ultimo] + 1
+                && segmentos_por_linha[linha_de[ultimo]] == 1
+                && segmentos_por_linha[linha_de[primeiro]] == 1
+                && glifos[primeiro].inicio <= glifos[ultimo].fim + 1
+        });
+        if funde {
+            grupos.last_mut().unwrap().extend(segmento);
+        } else {
+            grupos.push(segmento);
+        }
+    }
+    if grupos.len() < 2 {
+        return false;
+    }
+    let chars: Vec<char> = bloco.texto.chars().collect();
+    for grupo in &grupos {
+        let primeiro = &glifos[grupo[0]];
+        let ultimo = &glifos[*grupo.last().unwrap()];
+        let inicio = primeiro.inicio;
+        let fim = ultimo.fim.min(chars.len());
+        if inicio >= fim {
+            continue;
+        }
+        let mut texto_chars: Vec<char> = chars[inicio..fim].to_vec();
+        let linhas_grupo: Vec<usize> = {
+            let mut v: Vec<usize> = grupo.iter().map(|i| linha_de[*i]).collect();
+            v.dedup();
+            v
+        };
+        let multilinha = linhas_grupo.len() > 1;
+        let mut area = primeiro.area;
+        for i in &grupo[1..] {
+            let g = &glifos[*i];
+            let direita = area.direita().max(g.area.direita());
+            area.x = area.x.min(g.area.x);
+            area.largura = direita - area.x;
+            let baixo = area.baixo().max(g.area.baixo());
+            area.y = area.y.min(g.area.y);
+            area.altura = baixo - area.y;
+        }
+        let mut novo = bloco.clone();
+        novo.area = area;
+        // Verso centrado: quebra original é Enter, não
+        // espaço — juntar com espaço fazia o verso refluir
+        // pra linhas largas ao editar.
+        if bloco.formato.alinhamento == Alinhamento::Centro && multilinha {
+            for par in grupo.windows(2) {
+                if linha_de[par[0]] != linha_de[par[1]] {
+                    let pos = glifos[par[0]].fim.saturating_sub(inicio);
+                    if pos < texto_chars.len() && texto_chars[pos] == ' ' {
+                        texto_chars[pos] = '\n';
+                    }
+                }
+            }
+        }
+        let texto: String = texto_chars.into_iter().collect();
+        let texto = texto.trim().to_string();
+        if texto.is_empty() {
+            continue;
+        }
+        novo.texto_original = texto.clone();
+        novo.texto = texto;
+        novo.formato.familia = primeiro.formato.familia;
+        novo.formato.tamanho = primeiro.formato.tamanho;
+        novo.formato.cor = primeiro.formato.cor;
+        novo.formato.negrito = primeiro.formato.negrito;
+        novo.formato.italico = primeiro.formato.italico;
+        novo.formato.nome_fonte = None;
+        // Alinhamento/recuo do segmento, não do parágrafo:
+        // segmento parcial é esquerda com a posição já na
+        // área (herdar recuo dobrava o recuo; herdar centro
+        // deslocava pela geometria do pedaço). Linha de
+        // parágrafo justificado que continua guarda
+        // Justificado de uma linha só: é a codificação de
+        // “linha justificada que continua” — abertura,
+        // prévia e cópia distribuem os espaços internos
+        // até encostar no vizinho/margem, sem esticar a
+        // última linha do parágrafo.
+        let linha_unica = linhas_grupo[0];
+        let ultima_linha = linha_unica + 1 == total_linhas;
+        if multilinha {
+            novo.formato.alinhamento = bloco.formato.alinhamento;
+            novo.formato.recuo_primeira_linha = if linhas_grupo[0] == 0 {
+                bloco.formato.recuo_primeira_linha
+            } else {
+                0.0
+            };
+        } else if bloco.formato.alinhamento == Alinhamento::Justificado
+            && !ultima_linha
+            && novo.texto.contains(' ')
+        {
+            novo.formato.alinhamento = Alinhamento::Justificado;
+            novo.formato.recuo_primeira_linha = 0.0;
+        } else if bloco.formato.alinhamento == Alinhamento::Centro
+            && segmentos_por_linha[linha_unica] == 1
+            && area.largura >= bloco.area.largura * 0.6
+        {
+            novo.formato.alinhamento = Alinhamento::Centro;
+            novo.formato.recuo_primeira_linha = 0.0;
+        } else {
+            novo.formato.alinhamento = Alinhamento::Esquerda;
+            novo.formato.recuo_primeira_linha = 0.0;
+        }
+        novo.formato_original = novo.formato.clone();
+        novo.fonte_original = Some(nome_exibicao(&primeiro.fonte_nome));
+        // Recurso guardado era do estilo dominante; o do
+        // segmento a cópia acha pelo grupo na área dele.
+        novo.fonte_recurso = None;
+        novo.quebras_originais = if bloco.formato.alinhamento == Alinhamento::Centro {
+            Vec::new()
+        } else {
+            bloco
+                .quebras_originais
+                .iter()
+                .filter(|pos| **pos > inicio && **pos < fim)
+                .map(|pos| pos - inicio)
+                .collect()
+        };
+        novo.trechos.clear();
+        novo.trechos_originais.clear();
+        // Âncora por linha do segmento: origem é a tinta do
+        // primeiro glifo da linha dele; base é a da linha no
+        // parágrafo. Clonar as âncoras do parágrafo inteiro
+        // redesenhava o segmento na origem da lista.
+        let mut ancoras: Vec<(f64, f64)> = Vec::new();
+        for linha_grupo in &linhas_grupo {
+            let da_linha: Vec<&GlifoCasado> = grupo
+                .iter()
+                .filter(|i| linha_de[**i] == *linha_grupo)
+                .map(|i| &glifos[*i])
+                .collect();
+            let origem = da_linha.iter().map(|g| g.area.x).fold(f64::MAX, f64::min);
+            let baixo = da_linha
+                .iter()
+                .map(|g| g.area.baixo())
+                .fold(f64::MIN, f64::max);
+            let base = bloco
+                .ancoras_linhas
+                .iter()
+                .map(|(_, b)| *b)
+                .min_by(|a, b| (a - baixo).abs().total_cmp(&(b - baixo).abs()))
+                .filter(|b| (b - baixo).abs() <= tamanho)
+                .unwrap_or(baixo);
+            ancoras.push((origem, base));
+        }
+        novo.ancoras_linhas = ancoras;
+        novo.deslocamento = (0.0, 0.0);
+        novo.largura_extra = 0.0;
+        saida.push(novo);
+    }
+    true
 }

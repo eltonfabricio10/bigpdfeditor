@@ -195,6 +195,36 @@ pub(in super::super::super) fn aplicar_trechos_editor(
     }
 }
 
+/// Recuo só da primeira linha de verdade: o indent da
+/// vista vale pra primeira linha de CADA parágrafo, e a
+/// abertura com quebra dura faz cada linha original virar
+/// um parágrafo — todas ganhavam o recuo, a largura útil
+/// encolhia e a última palavra caía órfã na margem
+/// esquerda (foto do Elton, Aula 29). Tag de indent só no
+/// primeiro parágrafo; Enter novo não herda recuo.
+pub(in super::super::super) fn aplicar_recuo_editor(buffer: &gtk4::TextBuffer, recuo_px: i32) {
+    let tag = match buffer.tag_table().lookup("bpe-recuo") {
+        Some(tag) => tag,
+        None => {
+            let tag = gtk4::TextTag::new(Some("bpe-recuo"));
+            buffer.tag_table().add(&tag);
+            tag
+        }
+    };
+    tag.set_indent(recuo_px);
+    if recuo_px == 0 {
+        return;
+    }
+    let (inicio, fim) = buffer.bounds();
+    let texto = buffer.text(&inicio, &fim, false);
+    let primeiro_fim = texto.find('\n').map(|pos| texto[..pos].chars().count());
+    let ate = match primeiro_fim {
+        Some(n) => buffer.iter_at_offset(n as i32),
+        None => fim,
+    };
+    buffer.apply_tag(&tag, &inicio, &ate);
+}
+
 /// Tc/Tw herdados no editor de parágrafo via Pango:
 /// `letter-spacing` geral = Tc; nos espaços, Tc+Tw (Tw é o
 /// extra depois do espaço, igual ao PDF). Tags próprias,

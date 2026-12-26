@@ -508,10 +508,27 @@ pub(super) fn grupo_estilo_do_bloco(
     let Some(nome) = grupo.recurso.as_deref() else {
         return true;
     };
-    let estilo =
-        crate::fonte::analisar_original(doc, recursos, nome).map(|o| (o.negrito, o.italico));
-    match estilo {
-        Some((negrito, italico)) => negrito == original.negrito && italico == original.italico,
+    // Bloco a bloco por estilo: vizinho mesmo tamanho/cor/
+    // negrito mas outro tipo de fonte (Garamond-Bold ao
+    // lado de Helvetica-Bold) não é do bloco — reivindicá-lo
+    // apagava o vizinho na cópia. Tipo confere pelo nome de
+    // exibição da fonte do grupo contra a do bloco.
+    match crate::fonte::analisar_original(doc, recursos, nome) {
+        Some(original_fonte) => {
+            if let Some(esperada) = &bloco.fonte_original {
+                let do_grupo = crate::fonte_tela::nome_exibicao(&original_fonte.base_font);
+                let chave = |n: &str| {
+                    n.chars()
+                        .filter(|c| c.is_alphanumeric())
+                        .flat_map(|c| c.to_lowercase())
+                        .collect::<String>()
+                };
+                if chave(&do_grupo) != chave(esperada) {
+                    return false;
+                }
+            }
+            original_fonte.negrito == original.negrito && original_fonte.italico == original.italico
+        }
         None => true,
     }
 }

@@ -554,8 +554,8 @@ pub(in super::super) fn rolagem_ancorada(
 
 mod editor_texto;
 pub(in super::super) use editor_texto::{
-    aplicar_espacamento_editor, aplicar_justificado_editor, aplicar_tamanho_absoluto,
-    aplicar_trechos_editor, flush_editor, ler_trechos_editor, tag_editor,
+    aplicar_espacamento_editor, aplicar_justificado_editor, aplicar_recuo_editor,
+    aplicar_tamanho_absoluto, aplicar_trechos_editor, flush_editor, ler_trechos_editor, tag_editor,
 };
 
 // ---------------------------------------------------------------------

@@ -214,7 +214,9 @@ pub(super) fn reconstruir_pagina(
         let mut area_desenho: Option<Retangulo> = None;
         let linhas_originais = reflow::linhas_texto_original(bloco);
         for (n, linha) in info.linhas.iter().enumerate() {
-            let ultima = n + 1 == info.linhas.len();
+            // Segmento justificado de uma linha que continua
+            // distribui como linha cheia, não última.
+            let ultima = n + 1 == info.linhas.len() && !reflow::justificado_continua(bloco);
             let recuo = if linha.primeira {
                 bloco
                     .formato

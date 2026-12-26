@@ -147,7 +147,7 @@ pub fn distribuicao_justificada(
 ) -> Vec<(usize, f64)> {
     if bloco.formato.alinhamento != crate::modelo::Alinhamento::Justificado
         || bloco.texto != bloco.texto_original
-        || bloco.quebras_originais.is_empty()
+        || (bloco.quebras_originais.is_empty() && !justificado_continua(bloco))
         || !largura_editor.is_finite()
     {
         return Vec::new();
@@ -158,7 +158,10 @@ pub fn distribuicao_justificada(
     let mut inicio = 0usize;
     for (indice, linha) in linhas.iter().enumerate() {
         let fim = inicio + linha.chars().count();
-        if indice + 1 < linhas.len() {
+        // Segmento de estilo de uma linha justificada que
+        // continua distribui igual linha cheia; última
+        // linha de parágrafo não estica.
+        if indice + 1 < linhas.len() || justificado_continua(bloco) {
             let recuo = if indice == 0 {
                 bloco.formato.recuo_primeira_linha.max(0.0)
             } else {

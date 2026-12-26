@@ -213,10 +213,40 @@ pub fn decidir_empurra(
         decidir_empurra_interno(estado, indice, linhas_novas, tamanho_pagina, obstaculos);
     if let Some(bloco) = estado.blocos.get(indice) {
         let bruto = delta_bruto(bloco, linhas_novas);
-        decisao.sobrepoe_vizinho = decisao.delta < bruto - 0.5
-            && risco_sobreposicao(estado, indice, bruto, tamanho_pagina, obstaculos);
+        decisao.sobrepoe_vizinho = (decisao.delta < bruto - 0.5
+            && risco_sobreposicao(estado, indice, bruto, tamanho_pagina, obstaculos))
+            || risco_horizontal(estado, indice);
     }
     decisao
+}
+
+/// Segmento de estilo editado mais largo que a vaga dele
+/// expande pra direita (quebrar dentro da vaga jogava a
+/// palavra pra linha de baixo, sobre o item seguinte):
+/// se a expansão alcança o vizinho da mesma faixa, é
+/// sobreposição pra avisar, igual à de baixo. Mesma
+/// geometria expandida do editor/prévia/cópia.
+fn risco_horizontal(estado: &Estado, indice: usize) -> bool {
+    let Some(bloco) = estado.blocos.get(indice) else {
+        return false;
+    };
+    if !bloco.foi_editado() || bloco.eh_inserido() || bloco.texto.trim().is_empty() {
+        return false;
+    }
+    let (geo_x, geo_largura) = super::geometria_bloco(bloco);
+    let geo_direita = geo_x + geo_largura;
+    if geo_direita <= bloco.area.direita() + bloco.deslocamento.0 + 2.0 {
+        return false;
+    }
+    estado.blocos.iter().enumerate().any(|(i, outro)| {
+        i != indice
+            && outro.pagina_original == bloco.pagina_original
+            && !outro.apagado()
+            && outro.area.y < bloco.area.baixo() - 2.0
+            && outro.area.baixo() > bloco.area.y + 2.0
+            && outro.area.x >= bloco.area.direita() - 2.0
+            && outro.area.x < geo_direita - 2.0
+    })
 }
 
 fn decidir_empurra_interno(

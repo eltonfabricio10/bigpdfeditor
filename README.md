@@ -39,12 +39,17 @@ escopo congelado até Preencher e Editar firmarem — está em
   branco vira transparente) e dados guardados (nome, endereço,
   telefone…) sugeridos pelo rótulo do campo — sugestão visível,
   nunca preenchida escondido. Tudo guardado só no seu computador.
-- **Na mesa Editar, clicou no parágrafo — reescreve.** O parágrafo vira um bloco
-  único que quebra na margem e empurra o resto pra baixo (ou puxa
-  pra cima ao encolher); o que estoura continua em página nova e
-  palavra gigante quebra sem vazar. Enter só quebra a linha, sem
-  respiro extra. Clicar pra editar não muda tamanho, tipo nem cor
-  da letra — só muda se você mudar no painel.
+- **Na mesa Editar, clicou no texto — reescreve bloco a bloco.**
+  Normal, negrito, tamanho, peso e tipo de fonte são blocos
+  separados, vizinhos sem um cobrir o outro: clicar no negrito
+  edita só o negrito, clicar no normal edita só o normal, e abrir
+  a edição não bagunça quebra, recuo nem justificação. Bloco de
+  linhas inteiras quebra na margem e empurra o resto pra baixo
+  quando é seguro (ou puxa pra cima ao encolher); o que estoura
+  continua em página nova e palavra gigante quebra sem vazar.
+  Enter só quebra a linha, sem respiro extra. Clicar pra editar
+  não muda tamanho, tipo nem cor da letra — só muda se você mudar
+  no painel.
 - **Clicou na imagem — mexe.** Mover, redimensionar, apagar e
   substituir a imagem que já está no PDF, e inserir imagem nova.
   Dimensionar até a borda da página tem encaixe leve: encosta
