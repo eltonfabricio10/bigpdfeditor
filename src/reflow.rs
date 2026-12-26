@@ -590,6 +590,8 @@ pub fn escala_trechos_com(
 /// um fio nas pontas (digitar x no fim do verso): redesenha
 /// nas mesmas linhas, sem redistribuir palavras. Editou de
 /// verdade no meio ou mudou a largura (alça), refluí normal.
+/// Trecho que cresceu além da largura requebra dentro da
+/// caixa e a caixa estica em altura acompanhando.
 pub fn linhas_do_bloco(
     bloco: &Bloco,
     largura: f64,
@@ -619,11 +621,41 @@ pub fn linhas_do_bloco(
         let trecho: String = chars[inicio..corte].iter().collect();
         let mut desloc = inicio;
         for parte in trecho.split('\n') {
-            linhas.push(LinhaQuebrada {
-                texto: parte.to_string(),
-                primeira: linhas.is_empty(),
-                inicio: desloc,
-            });
+            // Trecho que cresceu além da caixa de verdade
+            // (acrescentar frase no fim da declaração da
+            // ficha): requebra dentro da largura, senão a
+            // linha vazava pra fora da moldura/alças e a
+            // caixa não esticava em altura — editor quebrava
+            // pra linha nova fora da borda, prévia/cópia
+            // desenhavam a linha longa estourando a margem.
+            // Um fio a mais (x no fim do verso) não requebra:
+            // mesma folga de 1,2 tamanho do resto da conta.
+            // Texto inalterado também não: verso medido na
+            // fonte da tela mais largo que a área continua
+            // nas linhas do documento (Poemas).
+            let cresceu = bloco.texto.chars().count() > bloco.texto_original.chars().count()
+                || bloco.formato != bloco.formato_original;
+            if cresceu && medir(parte) > largura + formato.tamanho * 1.2 && parte.contains(' ') {
+                let mut formato_trecho = formato.clone();
+                if !linhas.is_empty() {
+                    // Recuo é só da primeira linha do bloco,
+                    // não da primeira do trecho requebrado.
+                    formato_trecho.recuo_primeira_linha = 0.0;
+                }
+                for quebrada in quebrar_paragrafo_medido(parte, largura, &formato_trecho, medir) {
+                    linhas.push(LinhaQuebrada {
+                        texto: quebrada.texto,
+                        primeira: linhas.is_empty(),
+                        inicio: desloc + quebrada.inicio,
+                    });
+                }
+            } else {
+                linhas.push(LinhaQuebrada {
+                    texto: parte.to_string(),
+                    primeira: linhas.is_empty(),
+                    inicio: desloc,
+                });
+            }
             desloc += parte.chars().count() + 1;
         }
         inicio = corte + 1;
