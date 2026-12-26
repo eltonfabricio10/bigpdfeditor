@@ -40,59 +40,146 @@ pub fn texto_abertura_editor(bloco: &Bloco) -> String {
     chars.into_iter().collect()
 }
 
-/// Texto do modelo a partir do buffer do editor: as
-/// quebras duras da abertura voltam a espaço, menos onde o
-/// usuário mexeu (Enter que ele digitou fica). Sem isto, a
-/// primeira tecla gravava `\n` em cada quebra original e o
-/// parágrafo virava pedaços que não refluem entre si.
-pub fn texto_do_editor(bloco: &Bloco, buffer: &str) -> String {
-    let abertura = texto_abertura_editor(bloco);
-    if abertura == bloco.texto {
-        return buffer.to_string();
-    }
-    if buffer == abertura {
-        return bloco.texto.clone();
-    }
-    // Região alterada entre abertura e buffer: prefixo e
-    // sufixo comuns ficam; quebra da abertura fora da
-    // região é exibição (volta a espaço), dentro é do
-    // usuário (fica).
-    let a: Vec<char> = abertura.chars().collect();
-    let b: Vec<char> = buffer.chars().collect();
+/// Dois caracteres são o mesmo ponto do texto: iguais, a
+/// quebra dura de exibição no lugar do espaço do modelo, ou
+/// só caixa diferente (bloco em caixa alta: o modelo grava
+/// maiúscula, o buffer guarda o que ele digitou).
+fn mesmo_ponto(modelo: char, buffer: char) -> bool {
+    modelo == buffer
+        || (modelo == ' ' && buffer == '\n')
+        || modelo.to_lowercase().eq(buffer.to_lowercase())
+}
+
+/// Prefixo e sufixo comuns entre modelo e buffer, contando
+/// quebra de exibição e caixa como mesmo ponto.
+fn prefixo_sufixo(modelo: &[char], buffer: &[char]) -> (usize, usize) {
     let mut prefixo = 0;
-    while prefixo < a.len().min(b.len()) && a[prefixo] == b[prefixo] {
+    while prefixo < modelo.len().min(buffer.len()) && mesmo_ponto(modelo[prefixo], buffer[prefixo])
+    {
         prefixo += 1;
     }
     let mut sufixo = 0;
-    while sufixo < a.len().min(b.len()) - prefixo
-        && a[a.len() - 1 - sufixo] == b[b.len() - 1 - sufixo]
+    while sufixo < modelo.len().min(buffer.len()) - prefixo
+        && mesmo_ponto(
+            modelo[modelo.len() - 1 - sufixo],
+            buffer[buffer.len() - 1 - sufixo],
+        )
     {
         sufixo += 1;
     }
-    // Posições das quebras de exibição na abertura.
-    let quebras: Vec<usize> = bloco
-        .quebras_originais
-        .iter()
-        .copied()
-        .filter(|pos| *pos < a.len() && a[*pos] == '\n')
-        .collect();
-    let deslocamento = b.len() as isize - a.len() as isize;
-    let mut resultado: Vec<char> = b.clone();
-    for pos in quebras {
-        let pos_buffer = if pos < prefixo {
-            Some(pos)
-        } else if pos >= a.len() - sufixo {
-            usize::try_from(pos as isize + deslocamento).ok()
-        } else {
-            None
-        };
-        if let Some(pos_buffer) = pos_buffer
-            && resultado.get(pos_buffer) == Some(&'\n')
+    (prefixo, sufixo)
+}
+
+/// Texto do modelo a partir do buffer do editor: as
+/// quebras duras da abertura voltam a espaço, menos onde o
+/// usuário mexeu (Enter que ele digitou fica). Vale também
+/// depois da primeira sincronização, com o bloco já
+/// editado: o buffer continua com as quebras de exibição
+/// enquanto ele digita, e cada sincronização nova tem de
+/// reconhecê-las — antes, bloco editado devolvia o buffer
+/// cru, a tela achava que era outro texto e resetava o
+/// buffer inteiro, jogando o cursor pra última letra ao
+/// apagar uma letra no meio do parágrafo.
+pub fn texto_do_editor(bloco: &Bloco, buffer: &str) -> String {
+    // Bloco ainda inalterado: a abertura é conhecida, então
+    // o diff contra ela separa quebra de exibição de Enter
+    // digitado sem ambiguidade.
+    let abertura = texto_abertura_editor(bloco);
+    if abertura != bloco.texto {
+        if buffer == abertura {
+            return bloco.texto.clone();
+        }
+        let a: Vec<char> = abertura.chars().collect();
+        let b: Vec<char> = buffer.chars().collect();
+        let mut prefixo = 0;
+        while prefixo < a.len().min(b.len()) && a[prefixo] == b[prefixo] {
+            prefixo += 1;
+        }
+        let mut sufixo = 0;
+        while sufixo < a.len().min(b.len()) - prefixo
+            && a[a.len() - 1 - sufixo] == b[b.len() - 1 - sufixo]
         {
-            resultado[pos_buffer] = ' ';
+            sufixo += 1;
+        }
+        let deslocamento = b.len() as isize - a.len() as isize;
+        let mut resultado: Vec<char> = b.clone();
+        for pos in &bloco.quebras_originais {
+            let pos_buffer = if *pos < prefixo {
+                Some(*pos)
+            } else if *pos >= a.len() - sufixo {
+                usize::try_from(*pos as isize + deslocamento).ok()
+            } else {
+                None
+            };
+            if let Some(pos_buffer) = pos_buffer
+                && resultado.get(pos_buffer) == Some(&'\n')
+            {
+                resultado[pos_buffer] = ' ';
+            }
+        }
+        return resultado.into_iter().collect();
+    }
+    // Bloco já editado sem marcas: diff contra o modelo,
+    // quebra de exibição fora da região alterada volta a
+    // espaço. A tela usa a versão com marcas, exata.
+    let modelo: Vec<char> = bloco.texto.chars().collect();
+    let b: Vec<char> = buffer.chars().collect();
+    let (prefixo, sufixo) = prefixo_sufixo(&modelo, &b);
+    let mut resultado = b.clone();
+    for i in 0..prefixo {
+        if resultado[i] == '\n' && modelo[i] == ' ' {
+            resultado[i] = ' ';
+        }
+    }
+    for k in 0..sufixo {
+        let i = b.len() - 1 - k;
+        let j = modelo.len() - 1 - k;
+        if resultado[i] == '\n' && modelo[j] == ' ' {
+            resultado[i] = ' ';
         }
     }
     resultado.into_iter().collect()
+}
+
+/// Texto do modelo sabendo exatamente onde estão as
+/// quebras de exibição no buffer (marcas do Gtk que andam
+/// com a digitação): só elas voltam a espaço; Enter que
+/// ele digitou, em qualquer sincronização, fica Enter.
+pub fn texto_do_editor_marcas(buffer: &str, quebras_exibicao: &[usize]) -> String {
+    let mut resultado: Vec<char> = buffer.chars().collect();
+    for pos in quebras_exibicao {
+        if resultado.get(*pos) == Some(&'\n') {
+            resultado[*pos] = ' ';
+        }
+    }
+    resultado.into_iter().collect()
+}
+
+/// O buffer já mostra este bloco (mesmo texto, só com as
+/// quebras de exibição)? Então a tela não pode trocar o
+/// texto do buffer: trocar reseta cursor e seleção.
+pub fn buffer_mostra_bloco(bloco: &Bloco, buffer: &str) -> bool {
+    texto_do_editor(bloco, buffer) == bloco.texto
+        || texto_do_editor(bloco, buffer).to_lowercase() == bloco.texto.to_lowercase()
+}
+
+/// Posição do cursor depois de trocar o texto inteiro
+/// (desfazer/refazer): antes do trecho alterado fica,
+/// depois dele anda junto com o deslocamento, dentro dele
+/// cai no fim do trecho novo — o ponto da edição, nunca o
+/// fim do bloco. Posições em caracteres.
+pub fn cursor_apos_troca(antes: &str, depois: &str, cursor: usize) -> usize {
+    let a: Vec<char> = antes.chars().collect();
+    let d: Vec<char> = depois.chars().collect();
+    let (prefixo, sufixo) = prefixo_sufixo(&a, &d);
+    let cursor = cursor.min(a.len());
+    if cursor < prefixo || (cursor == prefixo && d.len() <= a.len()) {
+        cursor
+    } else if cursor > prefixo && cursor >= a.len() - sufixo {
+        (cursor as isize + d.len() as isize - a.len() as isize).max(0) as usize
+    } else {
+        d.len() - sufixo
+    }
 }
 
 /// Fator do tamanho do editor medido neste bloco: a linha
@@ -123,10 +210,15 @@ pub fn fator_abertura_editor(
             largura_texto(linha, formato_editor) * escala_trechos + if i == 0 { recuo } else { 0.0 }
         })
         .fold(0.0f64, f64::max);
-    if mais_larga <= largura_editor {
+    // Respiro de um fio: linha exatamente na largura, com
+    // fator 1, quebra no Gtk por arredondamento/padding e
+    // a última palavra cai (foto: "o e das" encostado na
+    // guia da margem). Encolher 1pt não se vê; quebrar, sim.
+    let alvo = (largura_editor - 1.0).max(1.0);
+    if mais_larga <= alvo {
         1.0
     } else {
-        (largura_editor / mais_larga).clamp(0.85, 1.0)
+        (alvo / mais_larga).clamp(0.85, 1.0)
     }
 }
 
@@ -171,8 +263,12 @@ pub fn distribuicao_justificada(
             let espacos: Vec<usize> = (inicio..fim.min(abertura.len()))
                 .filter(|pos| abertura[*pos] == ' ')
                 .collect();
-            if !espacos.is_empty() && medida < largura_editor {
-                let extra = ((largura_editor - medida) / espacos.len() as f64)
+            // Mesmo respiro de um fio do fator: esticar até
+            // encostar exato na caixa fazia o Gtk quebrar a
+            // linha cheia do justificado ao abrir.
+            let alvo = (largura_editor - 1.0).max(1.0);
+            if !espacos.is_empty() && medida < alvo {
+                let extra = ((alvo - medida) / espacos.len() as f64)
                     .min(bloco.formato.tamanho.max(1.0) * 1.5);
                 if extra > 0.05 {
                     resultado.extend(espacos.into_iter().map(|pos| (pos, extra)));

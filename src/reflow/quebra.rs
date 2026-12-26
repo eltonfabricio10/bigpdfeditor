@@ -132,6 +132,34 @@ pub(super) fn quebrar_interno(
             primeira,
             inicio: atual_inicio,
         });
+        // Espaço no fim do parágrafo também ocupa linha:
+        // ir adicionando espaço depois do texto faz o cursor
+        // do editor descer pra linha nova quando enche a
+        // largura. Ignorar esses espaços na conta deixava a
+        // caixa do editor com a altura antiga e o TextView
+        // rolava o texto pra cima em vez de o bloco crescer
+        // pra baixo (foto/relato do Elton). Conta as linhas
+        // visuais que os espaços finais criam, mesma conta
+        // pra altura do editor, moldura e empurrão.
+        let espacos_finais = paragrafo
+            .chars()
+            .rev()
+            .take_while(|c| matches!(c, ' ' | '\t' | '\u{00a0}'))
+            .count();
+        if espacos_finais > 0 {
+            let limite = limite_de(primeira);
+            let total = largura_atual + espacos_finais as f64 * largura_espaco;
+            if limite > 0.0 && total > limite {
+                let extras = ((total - limite) / limite).floor() as usize + 1;
+                for _ in 0..extras {
+                    linhas.push(LinhaQuebrada {
+                        texto: String::new(),
+                        primeira: false,
+                        inicio: inicio_paragrafo + paragrafo.chars().count(),
+                    });
+                }
+            }
+        }
     }
     if linhas.is_empty() {
         linhas.push(LinhaQuebrada {

@@ -88,3 +88,21 @@ quando encolhe, desfaz ou troca de bloco; empurrão aplicado,
 crescimento que cabe no respiro e edição sem crescer não
 avisam. A decisão é a mesma de `src/reflow/empurra.rs`
 (`sobrepoe_vizinho`), sem critério duplicado na interface.
+
+## Consolidação antes de subir (Elton, 2026-12-26)
+
+Barra dele: “me entregue a proxima versao no minimo usavel
+preencher e editar e melhore o reconhecimento dos objetos”.
+Correção provada só no núcleo revelava defeito vizinho na
+tela, um por rodada — andar em círculo. O método mudou:
+antes de qualquer subida roda a lista fechada inteira da GUI
+real (`scripts/teste-gui.py`, tela virtual com clique,
+digitação, seleção, Tab, salvar cópia e captura conferida) e
+a medição de reconhecimento de objetos
+(`examples/medir_reconhecimento.rs`: blocos por estilo,
+campos, caixinhas, imagens, caminhos, sobreposições e
+caracteres fora de bloco, página a página). Defeito achado
+se corrige na raiz, com regressão, e a lista roda de novo
+inteira — não só o cenário que falhou. Nada sobe sem o sim
+do Elton depois do relatório, com o que está bom e o que
+ainda não está dito com todas as letras.

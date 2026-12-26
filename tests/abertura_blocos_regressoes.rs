@@ -174,14 +174,17 @@ fn fator_do_editor_e_medido_no_bloco() {
         .iter()
         .map(|l| reflow::largura_texto(l, &formato_editor))
         .fold(0.0f64, f64::max);
-    // Cabe: fator 1, abrir não encolhe a letra.
+    // Cabe com folga: fator 1, abrir não encolhe a letra.
+    // No limite exato, respiro de um fio (não quebra no Gtk).
     assert_eq!(
-        reflow::fator_abertura_editor(&bloco, mais_larga, &formato_editor, 1.0),
+        reflow::fator_abertura_editor(&bloco, mais_larga + 10.0, &formato_editor, 1.0),
         1.0
     );
+    let fator_limite = reflow::fator_abertura_editor(&bloco, mais_larga, &formato_editor, 1.0);
+    assert!(fator_limite < 1.0 && fator_limite > 0.99, "{fator_limite}");
     // Não cabe por 10%: encolhe só os 10% que faltam.
     let fator = reflow::fator_abertura_editor(&bloco, mais_larga * 0.9, &formato_editor, 1.0);
-    assert!((fator - 0.9).abs() < 0.001, "{fator}");
+    assert!((fator - 0.9).abs() < 0.01, "{fator}");
     // Piso: nunca some com a letra.
     assert_eq!(
         reflow::fator_abertura_editor(&bloco, mais_larga * 0.5, &formato_editor, 1.0),
@@ -360,11 +363,161 @@ fn justificado_abre_encostado_na_margem() {
         .filter(|(pos, _)| *pos < linhas[0].chars().count())
         .map(|(_, e)| e)
         .sum();
+    // Encosta com respiro de um fio: nunca passa da caixa.
     assert!(
-        (medida + soma - largura).abs() < 1.0,
+        medida + soma <= largura && medida + soma > largura - 2.0,
         "medida {medida} + extras {soma} != {largura}"
     );
     // Esquerda não distribui nada.
     bloco.formato.alinhamento = Alinhamento::Esquerda;
     assert!(reflow::distribuicao_justificada(&bloco, largura, &formato_editor, 1.0).is_empty());
+}
+
+/// Foto do Elton: fim de linha "o e das" encostado na guia
+/// da margem. Texto no limite da largura, ao editar,
+/// bagunçava o parágrafo: uma letra no meio desligava as
+/// quebras originais e a requebra inteira, com margem de
+/// segurança de 2% e fonte de tela um fio mais larga,
+/// jogava a última palavra pra linha de baixo.
+#[test]
+fn texto_no_limite_nao_bagunca_ao_editar_uma_letra() {
+    let blocos = deteccao::blocos(0, &paragrafo());
+    let mut bloco = blocos[0].clone();
+    bloco.formato.alinhamento = Alinhamento::Justificado;
+    bloco.formato_original = bloco.formato.clone();
+    // Largura exata da linha mais larga medida: sem folga.
+    let largura = reflow::linhas_texto_original(&bloco)
+        .iter()
+        .map(|l| reflow::largura_texto(l, &bloco.formato))
+        .fold(0.0f64, f64::max);
+    bloco.area.largura = largura;
+    // Abertura exata mesmo sem folga, e fator com respiro
+    // de um fio pra o Gtk não quebrar no limite exato.
+    assert_eq!(reflow::texto_abertura_editor(&bloco).lines().count(), 3);
+    let fator = reflow::fator_abertura_editor(&bloco, largura, &bloco.formato, 1.0);
+    assert!(fator < 1.0 && fator > 0.99, "fator no limite: {fator}");
+    assert!(largura * fator < largura);
+    // Linha um fio além da caixa: encolhe só o necessário.
+    let fator = reflow::fator_abertura_editor(&bloco, largura * 0.97, &bloco.formato, 1.0);
+    assert!((fator - 0.97).abs() < 0.01, "fator um fio além: {fator}");
+    // Justificado encostado: distribuição não passa da caixa.
+    // Linha mais larga já encostada não ganha extra nenhum:
+    // esticar ela passaria da caixa e quebraria no Gtk.
+    let distribuicao = reflow::distribuicao_justificada(&bloco, largura, &bloco.formato, 1.0);
+    let linhas_originais = reflow::linhas_texto_original(&bloco);
+    let (indice_larga, _) = linhas_originais
+        .iter()
+        .enumerate()
+        .max_by(|a, b| {
+            reflow::largura_texto(a.1, &bloco.formato)
+                .total_cmp(&reflow::largura_texto(b.1, &bloco.formato))
+        })
+        .unwrap();
+    let inicio_larga: usize = linhas_originais[..indice_larga]
+        .iter()
+        .map(|l| l.chars().count() + 1)
+        .sum();
+    let fim_larga = inicio_larga + linhas_originais[indice_larga].chars().count();
+    let extra_primeira: f64 = distribuicao
+        .iter()
+        .filter(|(pos, _)| *pos >= inicio_larga && *pos < fim_larga)
+        .map(|(_, e)| e)
+        .sum();
+    assert!(
+        extra_primeira < 1.0,
+        "linha encostada esticou: {extra_primeira}"
+    );
+    // Uma letra no meio, fonte de tela 3% mais larga:
+    // mesmas 3 linhas, mesmas quebras, palavra do limite
+    // não cai.
+    bloco.texto = bloco
+        .texto
+        .replacen("parágrafo fictício", "parágrafo fictícioo", 1);
+    let medir = |t: &str| reflow::largura_texto(t, &bloco.formato) * 1.03;
+    let linhas = reflow::linhas_do_bloco(&bloco, largura, &bloco.formato, &medir);
+    assert_eq!(
+        linhas.iter().map(|l| l.texto.as_str()).collect::<Vec<_>>(),
+        vec![
+            "Primeira linha do parágrafo fictícioo que enche a margem",
+            "segunda linha do mesmo parágrafo também cheia até o fim",
+            "terceira linha curta.",
+        ],
+        "editar uma letra requebrou o parágrafo no limite"
+    );
+}
+
+#[test]
+fn apagar_letra_no_meio_nao_reseta_buffer_nem_cursor() {
+    // Relato do Elton: apagar uma letra no meio do
+    // parágrafo jogava o cursor pra última letra. Causa:
+    // depois da primeira sincronização o bloco vira
+    // editado e o buffer com quebras de exibição deixava
+    // de ser reconhecido como o mesmo texto — a tela
+    // resetava o buffer inteiro.
+    let blocos = deteccao::blocos(0, &paragrafo());
+    let mut bloco = blocos[0].clone();
+    let abertura = reflow::texto_abertura_editor(&bloco);
+    assert!(abertura.contains('\n'));
+    // Apaga uma letra no meio (Backspace com cursor depois
+    // dela) e sincroniza: modelo perde a letra, sem \n.
+    let meio = abertura.char_indices().nth(30).map(|(i, _)| i).unwrap();
+    let mut buffer: Vec<char> = abertura.chars().collect();
+    buffer.remove(29);
+    let buffer: String = buffer.into_iter().collect();
+    let _ = meio;
+    bloco.texto = reflow::texto_do_editor(&bloco, &buffer);
+    assert!(!bloco.texto.contains('\n'), "{:?}", bloco.texto);
+    // A tela pergunta se o buffer já mostra o bloco: sim,
+    // então não troca o texto e o cursor fica onde estava.
+    assert!(reflow::buffer_mostra_bloco(&bloco, &buffer));
+    // Segunda letra apagada, segunda sincronização: as
+    // quebras de exibição continuam reconhecidas.
+    let mut buffer2: Vec<char> = buffer.chars().collect();
+    buffer2.remove(40);
+    let buffer2: String = buffer2.into_iter().collect();
+    let modelo2 = reflow::texto_do_editor(&bloco, &buffer2);
+    assert!(!modelo2.contains('\n'), "{modelo2:?}");
+    bloco.texto = modelo2;
+    assert!(reflow::buffer_mostra_bloco(&bloco, &buffer2));
+    // Digitar no meio e apagar seleção no meio, idem.
+    let mut buffer3: Vec<char> = buffer2.chars().collect();
+    buffer3.splice(20..25, "novo".chars());
+    let buffer3: String = buffer3.into_iter().collect();
+    let modelo3 = reflow::texto_do_editor(&bloco, &buffer3);
+    assert!(!modelo3.contains('\n'), "{modelo3:?}");
+    bloco.texto = modelo3;
+    assert!(reflow::buffer_mostra_bloco(&bloco, &buffer3));
+}
+
+#[test]
+fn cursor_fica_no_ponto_da_edicao_no_desfazer_refazer() {
+    // Desfazer digitação no meio: cursor no ponto onde a
+    // letra entrou, não no fim.
+    assert_eq!(reflow::cursor_apos_troca("abcXdef", "abcdef", 4), 3);
+    // Desfazer apagamento: cursor depois da letra que
+    // voltou.
+    assert_eq!(reflow::cursor_apos_troca("abdef", "abcdef", 2), 3);
+    // Refazer digitação: cursor depois da letra.
+    assert_eq!(reflow::cursor_apos_troca("abcdef", "abcXdef", 3), 4);
+    // Cursor longe da edição anda junto com o texto.
+    assert_eq!(reflow::cursor_apos_troca("abcdef", "abcXYZdef", 6), 9);
+    assert_eq!(reflow::cursor_apos_troca("abcdef", "abcXYZdef", 1), 1);
+    // Quebra de exibição não desloca o cursor.
+    assert_eq!(
+        reflow::cursor_apos_troca("linha um\nlinha dois", "linha um linha dois", 12),
+        12
+    );
+}
+
+#[test]
+fn marcas_separam_quebra_de_exibicao_de_enter_digitado() {
+    // Buffer com quebra de exibição na posição 5 e Enter
+    // digitado na 11: só a marcada volta a espaço.
+    let buffer = "linha\noutra\nnova";
+    assert_eq!(
+        reflow::texto_do_editor_marcas(buffer, &[5]),
+        "linha outra\nnova"
+    );
+    // Marca fora do lugar (texto mudou) não inventa troca.
+    assert_eq!(reflow::texto_do_editor_marcas(buffer, &[0, 99]), buffer);
 }

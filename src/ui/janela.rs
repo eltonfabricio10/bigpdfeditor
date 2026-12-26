@@ -374,6 +374,16 @@ pub(super) struct Widgets {
     /// Verdadeiro enquanto a tela sincroniza o editor com o estado:
     /// o sinal `changed` disparado pelo set_text não é digitação.
     pub(super) sincronizando: Cell<bool>,
+    /// Bloco dono do texto que está no buffer do editor:
+    /// buffer do bloco em edição nunca é resetado pela
+    /// sincronização (reset jogava cursor e seleção pro
+    /// fim ao apagar letra no meio do parágrafo).
+    pub(super) buffer_bloco: Cell<Option<usize>>,
+    /// Marcas nas quebras duras de exibição dentro do
+    /// buffer: andam com a digitação e dizem exatamente
+    /// quais \n voltam a espaço no modelo — Enter digitado
+    /// não tem marca e fica Enter.
+    pub(super) buffer_quebras: RefCell<Vec<gtk4::TextMark>>,
     /// Verdadeiro quando já há um acompanhar_rolagem reagendado
     /// no idle (callback reentrante não empilha reagendamentos).
     pub(super) rolagem_agendada: Cell<bool>,

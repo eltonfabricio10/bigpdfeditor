@@ -93,15 +93,19 @@ pub fn construir(
     // mostrar/ocultar lateral. Tudo nomeado ou com dica.
     // Configurações e Inserir imagem moram no menu.
     let cabecalho = libadwaita::HeaderBar::new();
+    cabecalho.add_css_class("cabecalho-app");
     let titulo = libadwaita::WindowTitle::new("BigPDFEditor", "");
     cabecalho.set_title_widget(Some(&titulo));
-    let ferramentas = gtk4::Box::new(gtk4::Orientation::Horizontal, 2);
-    ferramentas.set_margin_start(6);
-    ferramentas.set_margin_end(6);
-    ferramentas.set_margin_top(2);
-    ferramentas.set_margin_bottom(2);
+    // Desenho da barra (Elton, 2026-12-26: "preciso de um
+    // designer melhor"): grupos por função em cápsulas
+    // discretas com respiro entre elas, no lugar dos
+    // separadores verticais duros; título discreto sem
+    // competir com os menus; mesa ativa óbvia. Função e
+    // ordem dos controles não mudam.
+    let ferramentas = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
+    ferramentas.add_css_class("barra-ferramentas");
     let barra_classica = gtk4::Box::new(gtk4::Orientation::Horizontal, 2);
-    barra_classica.set_margin_start(6);
+    barra_classica.add_css_class("barra-menus");
     barra_classica.set_visible(app.borrow().config.barra_classica);
     let menu = gtk4::MenuButton::new();
     // Igual aos outros botões da barra: sem fundo parado,
@@ -122,8 +126,10 @@ pub fn construir(
     mesa_preencher.set_active(true);
     mesa_preencher.set_tooltip_text(Some(textos.preencher));
     mesa_editar.set_tooltip_text(Some(textos.menu_editar));
+    mesa_preencher.add_css_class("mesa-botao");
+    mesa_editar.add_css_class("mesa-botao");
     let mesas = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
-    mesas.add_css_class("linked");
+    mesas.add_css_class("mesas");
     mesas.append(&mesa_preencher);
     mesas.append(&mesa_editar);
     let (botao_data, rotulo_data) = botao_texto("calendar", textos.data_de_hoje);
@@ -137,16 +143,20 @@ pub fn construir(
     rotulo_zoom.set_label("100%");
     rotulo_zoom.set_always_show_arrow(true);
     rotulo_zoom.add_css_class("flat");
-    rotulo_zoom.set_size_request(82, -1);
+    rotulo_zoom.set_size_request(76, -1);
+    rotulo_zoom.add_css_class("zoom-percentual");
     rotulo_zoom.set_tooltip_text(Some(textos.zoom));
     let zoom_mais = icones::botao("zoom-in", textos.aumentar_zoom);
     let anterior = icones::botao("chevron-left", textos.pagina_anterior);
     let entrada_pagina = gtk4::Entry::new();
-    entrada_pagina.set_width_chars(4);
+    entrada_pagina.set_width_chars(3);
     entrada_pagina.set_max_width_chars(5);
+    gtk4::prelude::EditableExt::set_alignment(&entrada_pagina, 0.5);
+    entrada_pagina.add_css_class("pagina-atual");
     entrada_pagina.set_tooltip_text(Some(textos.ir_para_pagina));
     entrada_pagina.set_visible(false);
     let rotulo_pagina = gtk4::Label::new(Some(textos.sem_documento));
+    rotulo_pagina.add_css_class("pagina-total");
     let proxima = icones::botao("chevron-right", textos.proxima_pagina);
     // Mostrar/ocultar a lateral (F9), com nome na dica.
     let botao_lateral = gtk4::ToggleButton::new();
@@ -156,33 +166,46 @@ pub fn construir(
     botao_lateral.add_css_class("lateral-alternar");
     botao_lateral.set_child(Some(&icones::imagem("layout-sidebar", 18)));
     botao_lateral.set_tooltip_text(Some(textos.ocultar_lateral));
-    let separador = || gtk4::Separator::new(gtk4::Orientation::Vertical);
-    ferramentas.append(&menu);
-    ferramentas.append(&separador());
-    ferramentas.append(&abrir);
-    ferramentas.append(&salvar);
-    ferramentas.append(&separador());
+    // Grupo por função: cápsula discreta, respiro entre
+    // grupos no lugar do separador vertical.
+    let grupo = |filhos: &[&gtk4::Widget]| {
+        let caixa = gtk4::Box::new(gtk4::Orientation::Horizontal, 2);
+        caixa.add_css_class("grupo-ferramentas");
+        for filho in filhos {
+            caixa.append(*filho);
+        }
+        caixa
+    };
+    let grupo_menu = grupo(&[menu.upcast_ref()]);
+    // Cápsula do hambúrguer some junto com ele no modo
+    // clássico, sem cápsula vazia na barra.
+    menu.bind_property("visible", &grupo_menu, "visible")
+        .sync_create()
+        .build();
+    ferramentas.append(&grupo_menu);
+    ferramentas.append(&grupo(&[abrir.upcast_ref(), salvar.upcast_ref()]));
     ferramentas.append(&mesas);
-    ferramentas.append(&separador());
-    ferramentas.append(&desfazer);
-    ferramentas.append(&refazer);
-    ferramentas.append(&separador());
-    ferramentas.append(&botao_data);
-    ferramentas.append(&botao_assinatura);
-    ferramentas.append(&separador());
-    ferramentas.append(&zoom_menos);
-    ferramentas.append(&rotulo_zoom);
-    ferramentas.append(&zoom_mais);
-    ferramentas.append(&separador());
-    ferramentas.append(&anterior);
-    ferramentas.append(&entrada_pagina);
-    ferramentas.append(&rotulo_pagina);
-    ferramentas.append(&proxima);
+    ferramentas.append(&grupo(&[desfazer.upcast_ref(), refazer.upcast_ref()]));
+    ferramentas.append(&grupo(&[
+        botao_data.upcast_ref(),
+        botao_assinatura.upcast_ref(),
+    ]));
+    ferramentas.append(&grupo(&[
+        zoom_menos.upcast_ref(),
+        rotulo_zoom.upcast_ref(),
+        zoom_mais.upcast_ref(),
+    ]));
+    ferramentas.append(&grupo(&[
+        anterior.upcast_ref(),
+        entrada_pagina.upcast_ref(),
+        rotulo_pagina.upcast_ref(),
+        proxima.upcast_ref(),
+    ]));
     // Lateral encostada na direita da linha de ferramentas.
     let espaco_ferramentas = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
     espaco_ferramentas.set_hexpand(true);
     ferramentas.append(&espaco_ferramentas);
-    ferramentas.append(&botao_lateral);
+    ferramentas.append(&grupo(&[botao_lateral.upcast_ref()]));
     let acao_salvar = gtk4::gio::SimpleAction::new("salvar", None);
     let acao_fechar = gtk4::gio::SimpleAction::new("fechar", None);
 
@@ -427,6 +450,8 @@ pub fn construir(
         desfazer,
         refazer,
         sincronizando: Cell::new(false),
+        buffer_bloco: Cell::new(None),
+        buffer_quebras: std::cell::RefCell::new(Vec::new()),
         rolagem_agendada: Cell::new(false),
         painel_arrastado: Cell::new(false),
         timer_borda: std::cell::RefCell::new(None),
@@ -498,7 +523,7 @@ pub(in super::super) struct Botoes {
 
 pub(in super::super) fn rotulo_com_icone(icone: &str, texto: &str) -> (gtk4::Box, gtk4::Label) {
     let caixa = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);
-    caixa.append(&icones::imagem(icone, 16));
+    caixa.append(&icones::imagem(icone, 18));
     let rotulo = gtk4::Label::new(Some(texto));
     caixa.append(&rotulo);
     (caixa, rotulo)

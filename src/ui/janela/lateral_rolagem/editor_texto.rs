@@ -387,6 +387,47 @@ pub(in super::super::super) fn ler_trechos_editor(buffer: &gtk4::TextBuffer) -> 
     trechos
 }
 
+/// Posições atuais das quebras de exibição no buffer,
+/// pelas marcas que andam com a digitação.
+pub(in super::super::super) fn posicoes_quebras_editor(widgets: &Tela) -> Vec<usize> {
+    let buffer = widgets.texto.buffer();
+    widgets
+        .buffer_quebras
+        .borrow()
+        .iter()
+        .map(|marca| buffer.iter_at_mark(marca).offset().max(0) as usize)
+        .collect()
+}
+
+/// Texto do modelo a partir do buffer: com marcas do
+/// bloco dono, só as quebras de exibição voltam a espaço.
+pub(in super::super::super) fn modelo_do_buffer(
+    widgets: &Tela,
+    indice: usize,
+    bloco: &Bloco,
+    texto: &str,
+) -> String {
+    if widgets.buffer_bloco.get() == Some(indice) {
+        bigpdfeditor::reflow::texto_do_editor_marcas(texto, &posicoes_quebras_editor(widgets))
+    } else {
+        bigpdfeditor::reflow::texto_do_editor(bloco, texto)
+    }
+}
+
+/// Recria as marcas de quebra de exibição depois de trocar
+/// o texto do buffer (abrir outro bloco, desfazer).
+pub(in super::super::super) fn marcar_quebras_editor(widgets: &Tela, posicoes: &[usize]) {
+    let buffer = widgets.texto.buffer();
+    for marca in widgets.buffer_quebras.borrow_mut().drain(..) {
+        buffer.delete_mark(&marca);
+    }
+    let marcas = posicoes
+        .iter()
+        .map(|pos| buffer.create_mark(None, &buffer.iter_at_offset(*pos as i32), true))
+        .collect();
+    *widgets.buffer_quebras.borrow_mut() = marcas;
+}
+
 pub(in super::super::super) fn flush_editor(app: &Compartilhado, widgets: &Tela) {
     // Lê o editor sem segurar borrow: ler widget pode emitir
     // sinal, e sinal com borrow segurado é o panic de
@@ -420,7 +461,7 @@ pub(in super::super::super) fn flush_editor(app: &Compartilhado, widgets: &Tela)
             .estado
             .blocos
             .get(i)
-            .map(|bloco| bigpdfeditor::reflow::texto_do_editor(bloco, &texto))
+            .map(|bloco| modelo_do_buffer(widgets, i, bloco, &texto))
             .unwrap_or(texto),
         _ => texto,
     };

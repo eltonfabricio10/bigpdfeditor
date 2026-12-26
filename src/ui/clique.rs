@@ -56,12 +56,43 @@ pub(super) fn editando_no_ponto(app: &Compartilhado, widgets: &Tela, x: f64, y: 
         return false;
     };
     let alocacao = editor.allocation();
-    ponto_no_editor(
+    if ponto_no_editor(
         x,
         y,
         (ex, ey),
         (alocacao.width() as f64, alocacao.height() as f64),
-    )
+    ) {
+        return true;
+    }
+    // A caixa do editor não coincide com a área do bloco
+    // (correção de tinta, ancoragem por alinhamento): a
+    // faixa do bloco fora do editor também é edição —
+    // sem isto, arrastar dali movia o bloco no meio da
+    // edição ou virava retângulo de seleção.
+    let a = app.borrow();
+    let (pagina, px, py) = para_pdf(&a, x, y);
+    match a.selecao {
+        Selecao::Bloco(i) if a.editando_bloco => a.estado.blocos.get(i).is_some_and(|bloco| {
+            bloco.pagina == pagina
+                && bloco
+                    .area
+                    .deslocado(
+                        bloco.deslocamento.0,
+                        bloco.deslocamento.1 + deslocamento_em(&a, bloco.pagina, bloco.area.y),
+                    )
+                    .contem(px, py)
+        }),
+        Selecao::Campo(i) if a.editando_campo => a.estado.campos.get(i).is_some_and(|campo| {
+            campo.pagina == pagina
+                && campo_contem(
+                    campo,
+                    deslocamento_em(&a, campo.pagina, campo.area.y),
+                    px,
+                    py,
+                )
+        }),
+        _ => false,
+    }
 }
 
 /// Ponto do gesto (coordenadas da área, já com o centro
@@ -98,15 +129,39 @@ fn origem_editor_area(widgets: &Tela, editor: &gtk4::Widget) -> Option<(f64, f64
     editor.translate_coordinates(&widgets.area, 0.0, 0.0)
 }
 
+/// Posição de caractere no editor de bloco, clampada:
+/// `iter_at_location` devolve None fora da tinta (direita
+/// do fim da linha, esquerda de linha centrada, abaixo da
+/// última linha) e a seleção não ancorava nem estendia —
+/// "tem hora que vai e tem hora que não" conforme onde o
+/// arrasto começava. Fora da tinta, vale o início/fim da
+/// linha mais perto do ponto.
+pub(super) fn posicao_texto_clampada(texto: &gtk4::TextView, local_x: i32, local_y: i32) -> i32 {
+    if let Some(iter) = texto.iter_at_location(local_x.max(0), local_y.max(0)) {
+        return iter.offset();
+    }
+    let (mut linha, _) = texto.line_at_y(local_y.max(0));
+    linha.set_line_offset(0);
+    let inicio = linha;
+    let mut fim = linha;
+    fim.forward_to_line_end();
+    let ret_inicio = texto.iter_location(&inicio);
+    if local_x < ret_inicio.x() {
+        return inicio.offset();
+    }
+    fim.offset()
+}
+
 fn posicao_no_editor(app: &Compartilhado, widgets: &Tela, x: f64, y: f64) -> Option<i32> {
     let a = app.borrow();
     if a.editando_bloco && matches!(a.selecao, Selecao::Bloco(_)) {
         drop(a);
         let (ex, ey) = origem_editor_area(widgets, widgets.texto.upcast_ref())?;
-        let iter = widgets
-            .texto
-            .iter_at_location((x - ex).max(0.0) as i32, (y - ey).max(0.0) as i32)?;
-        Some(iter.offset())
+        Some(posicao_texto_clampada(
+            &widgets.texto,
+            (x - ex) as i32,
+            (y - ey) as i32,
+        ))
     } else if a.editando_campo && matches!(a.selecao, Selecao::Campo(_)) {
         drop(a);
         let (ex, _) = origem_editor_area(widgets, widgets.entrada.upcast_ref())?;

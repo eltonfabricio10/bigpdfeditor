@@ -303,3 +303,32 @@ pub fn criar_lista_negrito(destino: &Path) -> Result<(), String> {
     recursos.set("Font", Object::Dictionary(fontes));
     finalizar(&mut doc, d, recursos, Vec::new(), None, destino)
 }
+
+/// Linha de formulário com vários brancos e rótulos no meio
+/// (foto do Elton, dados fictícios): traço longo, parêntese
+/// com traço dentro, rótulo "telefone" e traço final. Cada
+/// branco é um campo; rótulo impresso não é valor de campo.
+pub fn criar_linha_telefone(destino: &Path) -> Result<(), String> {
+    let mut doc = Document::with_version("1.5");
+    let mut d = Desenho { ops: Vec::new() };
+    d.texto(56.0, 90.0, 14.0, "F1", "Contato fictício");
+    d.texto(
+        56.0,
+        140.0,
+        12.0,
+        "F1",
+        "____________________ ( __________ ), telefone ________________.",
+    );
+    d.texto(56.0, 190.0, 12.0, "F1", "Nome: ____________________");
+    // Rótulo negrito: o preenchimento acompanha o documento.
+    d.texto(56.0, 230.0, 12.0, "F2", "Celular: ____________________");
+    d.texto(56.0, 270.0, 12.0, "F1", "[ ] Aceito contato");
+    let f1 = fonte_padrao(&mut doc, "Helvetica");
+    let f2 = fonte_padrao(&mut doc, "Helvetica-Bold");
+    let mut fontes = Dictionary::new();
+    fontes.set("F1", Object::Reference(f1));
+    fontes.set("F2", Object::Reference(f2));
+    let mut recursos = Dictionary::new();
+    recursos.set("Font", Object::Dictionary(fontes));
+    finalizar(&mut doc, d, recursos, Vec::new(), None, destino)
+}

@@ -107,7 +107,10 @@ fn gabarito_trechos_com_fonte_real() {
         bloco.fonte_original.as_deref(),
         Some("DejaVu Sans Condensed")
     );
-    assert_eq!(bloco.formato.nome_fonte.as_deref(), Some("DejaVu Sans"));
+    // `nome_fonte` é a escolhida no painel; a família que o
+    // PDFium devolve pode ser substituta interna e nunca
+    // entra aí — quem nomeia a do documento é fonte_original.
+    assert_eq!(bloco.formato.nome_fonte, None);
     assert!(!bloco.formato.negrito);
     assert_eq!(biologia.linha().texto, "Biologia");
 

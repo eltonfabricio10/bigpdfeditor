@@ -278,12 +278,37 @@ pub fn detectar_completo_com_padroes(
     deteccao::ordenar_por_coluna(&mut campos, colunas.as_ref(), |c| c.area);
     deteccao::ordenar_por_coluna(&mut caixinhas, colunas.as_ref(), |c| c.area);
     valor_fluxo::reconhecer(&mut campos, &mut caixinhas, linhas, &grupos, largura_pagina);
-    // Preenchimento herda a fonte do documento (bloco mais
-    // perto na página), não Helvetica sempre.
+    // Preenchimento herda fonte e peso do documento, não
+    // Helvetica sempre nem o negrito guardado como padrão:
+    // campo vazio nasce no peso do rótulo/bloco vizinho
+    // (normal na linha comum, negrito só se o documento
+    // daquele campo for negrito); negrito de escolha manual
+    // é no painel, depois. Valor já desenhado na página
+    // (cópia reaberta) preserva o peso com que foi gravado:
+    // é o bloco do próprio valor que manda, pra valor antigo
+    // não mudar sozinho sem ele mexer.
     for campo in &mut campos {
-        if campo.formato.nome_fonte.is_none() {
-            let centro = campo.area.y + campo.area.altura / 2.0;
-            if let Some(bloco) = blocos
+        let centro = campo.area.y + campo.area.altura / 2.0;
+        let do_valor = if campo.valor_no_fluxo && !campo.texto.is_empty() {
+            blocos
+                .iter()
+                .filter(|b| {
+                    b.pagina == pagina
+                        && b.fonte_original.is_some()
+                        && (b.area.y + b.area.altura / 2.0 - centro).abs()
+                            <= campo.area.altura.max(12.0)
+                        && b.texto.contains(campo.texto.trim())
+                })
+                .min_by(|a, b| {
+                    let da = (a.area.y + a.area.altura / 2.0 - centro).abs();
+                    let db = (b.area.y + b.area.altura / 2.0 - centro).abs();
+                    da.total_cmp(&db)
+                })
+        } else {
+            None
+        };
+        let vizinho = do_valor.or_else(|| {
+            blocos
                 .iter()
                 .filter(|b| b.pagina == pagina && b.fonte_original.is_some())
                 .min_by(|a, b| {
@@ -291,9 +316,27 @@ pub fn detectar_completo_com_padroes(
                     let db = (b.area.y + b.area.altura / 2.0 - centro).abs();
                     da.total_cmp(&db)
                 })
-            {
-                campo.formato.nome_fonte = bloco.fonte_original.clone();
-                campo.formato.familia = bloco.formato.familia;
+        });
+        match vizinho {
+            Some(bloco) => {
+                if campo.formato.nome_fonte.is_none() {
+                    campo.formato.nome_fonte = bloco.fonte_original.clone();
+                    campo.formato.familia = bloco.formato.familia;
+                }
+                campo.formato.negrito = bloco.formato.negrito;
+                campo.formato.italico = bloco.formato.italico;
+                // Tamanho também é do documento: campo vazio
+                // nascia no padrão (10) num documento de 12 e
+                // o valor ficava miúdo ao lado do rótulo.
+                if campo.texto.is_empty() && bloco.formato.tamanho > 0.0 {
+                    campo.formato.tamanho = bloco.formato.tamanho;
+                    campo.ajustar_tamanho_ao_campo();
+                }
+            }
+            None => {
+                // Sem documento pra herdar: nasce normal.
+                campo.formato.negrito = false;
+                campo.formato.italico = false;
             }
         }
     }

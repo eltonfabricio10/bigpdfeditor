@@ -232,8 +232,73 @@ pub(in super::super) fn agendar_geometria(app: &Compartilhado, widgets: &Tela) {
     widgets.geometria_agendada.set(Some(fonte));
 }
 
+/// Edição em curso antes do desfazer/refazer: bloco,
+/// texto do buffer e cursor/seleção, pra voltar ao ponto
+/// da edição em vez de sair da edição e perder o cursor.
+struct EdicaoEmCurso {
+    indice: usize,
+    texto_buffer: String,
+    cursor: usize,
+    ancora: usize,
+}
+
+fn capturar_edicao(app: &Compartilhado, widgets: &Tela) -> Option<EdicaoEmCurso> {
+    let indice = {
+        let a = app.borrow();
+        match a.selecao {
+            Selecao::Bloco(i) if a.editando_bloco => i,
+            _ => return None,
+        }
+    };
+    let buffer = widgets.texto.buffer();
+    let (inicio, fim) = buffer.bounds();
+    Some(EdicaoEmCurso {
+        indice,
+        texto_buffer: buffer.text(&inicio, &fim, false).to_string(),
+        cursor: buffer.iter_at_mark(&buffer.get_insert()).offset().max(0) as usize,
+        ancora: buffer
+            .iter_at_mark(&buffer.selection_bound())
+            .offset()
+            .max(0) as usize,
+    })
+}
+
+/// Depois do desfazer/refazer e da atualização da tela:
+/// se o bloco continua existindo, volta a editar ele com
+/// cursor e seleção mapeados pelo diff — ponto da edição,
+/// nunca fim do bloco.
+fn restaurar_edicao(app: &Compartilhado, widgets: &Tela, edicao: Option<EdicaoEmCurso>) {
+    let Some(edicao) = edicao else { return };
+    let existe = app.borrow().estado.blocos.get(edicao.indice).is_some();
+    if !existe {
+        return;
+    }
+    {
+        let mut a = app.borrow_mut();
+        a.selecao = Selecao::Bloco(edicao.indice);
+        a.editando_bloco = true;
+    }
+    // Buffer velho não manda: força recarregar do modelo
+    // (com as marcas de quebra de exibição de novo).
+    widgets.buffer_bloco.set(None);
+    atualizar(app, widgets);
+    let buffer = widgets.texto.buffer();
+    let (inicio, fim) = buffer.bounds();
+    let depois = buffer.text(&inicio, &fim, false).to_string();
+    let cursor =
+        bigpdfeditor::reflow::cursor_apos_troca(&edicao.texto_buffer, &depois, edicao.cursor);
+    let ancora =
+        bigpdfeditor::reflow::cursor_apos_troca(&edicao.texto_buffer, &depois, edicao.ancora);
+    buffer.select_range(
+        &buffer.iter_at_offset(cursor as i32),
+        &buffer.iter_at_offset(ancora as i32),
+    );
+    focar_selecao(app, widgets);
+}
+
 pub(in super::super) fn desfazer(app: &Compartilhado, widgets: &Tela) {
     flush_editor(app, widgets);
+    let edicao = capturar_edicao(app, widgets);
     let mut paginas_mudaram = false;
     let mut a = app.borrow_mut();
     // Fecha o retrato pendente da digitação antes de desfazer.
@@ -270,10 +335,12 @@ pub(in super::super) fn desfazer(app: &Compartilhado, widgets: &Tela) {
     if paginas_mudaram {
         status_documento(app, widgets);
     }
+    restaurar_edicao(app, widgets, edicao);
 }
 
 pub(in super::super) fn refazer(app: &Compartilhado, widgets: &Tela) {
     flush_editor(app, widgets);
+    let edicao = capturar_edicao(app, widgets);
     let mut paginas_mudaram = false;
     let mut a = app.borrow_mut();
     a.retrato_pendente = false;
@@ -304,6 +371,7 @@ pub(in super::super) fn refazer(app: &Compartilhado, widgets: &Tela) {
     if paginas_mudaram {
         status_documento(app, widgets);
     }
+    restaurar_edicao(app, widgets, edicao);
 }
 
 /// Destino de PageUp/PageDown: fora das pontas é `None`
@@ -555,7 +623,8 @@ pub(in super::super) fn rolagem_ancorada(
 mod editor_texto;
 pub(in super::super) use editor_texto::{
     aplicar_espacamento_editor, aplicar_justificado_editor, aplicar_recuo_editor,
-    aplicar_tamanho_absoluto, aplicar_trechos_editor, flush_editor, ler_trechos_editor, tag_editor,
+    aplicar_tamanho_absoluto, aplicar_trechos_editor, flush_editor, ler_trechos_editor,
+    marcar_quebras_editor, modelo_do_buffer, tag_editor,
 };
 
 // ---------------------------------------------------------------------

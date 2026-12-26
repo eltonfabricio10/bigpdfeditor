@@ -609,23 +609,67 @@ pub fn linhas_do_bloco(
     formato: &Formatacao,
     medir: &dyn Fn(&str) -> f64,
 ) -> Vec<LinhaQuebrada> {
+    // Quebras originais ancoram a edição pequena: uma letra
+    // corrigida no meio de parágrafo encostado na margem
+    // desligava a âncora e a requebra inteira (margem de
+    // 2% + fonte de tela um fio mais larga) jogava a
+    // última palavra pra linha de baixo — "quando o texto
+    // está no limite, ao editar bagunça paragrafo" (foto).
+    // Reescrita grande requebra normal; edição pequena
+    // mantém as linhas e só o trecho que crescer além da
+    // caixa de verdade requebra dentro dele.
+    let original: Vec<char> = bloco.texto_original.chars().collect();
+    let chars: Vec<char> = bloco.texto.chars().collect();
+    let mut prefixo = 0usize;
+    while prefixo < original.len().min(chars.len()) && original[prefixo] == chars[prefixo] {
+        prefixo += 1;
+    }
+    let mut sufixo = 0usize;
+    while sufixo < original.len().min(chars.len()) - prefixo
+        && original[original.len() - 1 - sufixo] == chars[chars.len() - 1 - sufixo]
+    {
+        sufixo += 1;
+    }
+    let alterado_original = original.len() - prefixo - sufixo;
+    let alterado_novo = chars.len() - prefixo - sufixo;
+    let edicao_pequena = alterado_original.max(alterado_novo) <= (original.len() / 6).max(24);
+    // Só espaço/Enter acrescentado no fim mantém a âncora
+    // mesmo passando do limite de edição pequena: o buffer
+    // continua com as quebras duras da abertura, e refluir
+    // o modelo contava menos linhas que o editor mostra —
+    // a caixa não crescia e o texto subia dentro dela ao
+    // ir adicionando espaço depois do parágrafo.
+    let so_branco_no_fim = prefixo == original.len()
+        && chars[prefixo..]
+            .iter()
+            .all(|c| matches!(c, ' ' | '\t' | '\u{00a0}' | '\n'));
     let aplicavel = !bloco.quebras_originais.is_empty()
         && bloco.largura_extra == 0.0
-        && (bloco.texto == bloco.texto_original
-            || bloco.texto.starts_with(&bloco.texto_original)
-            || bloco.texto_original.starts_with(&bloco.texto));
+        && (edicao_pequena || so_branco_no_fim);
     if !aplicavel {
         return quebrar_paragrafo_medido(&bloco.texto, largura, formato, medir);
     }
-    let chars: Vec<char> = bloco.texto.chars().collect();
+    let deslocamento = chars.len() as isize - original.len() as isize;
     let mut linhas = Vec::new();
     let mut inicio = 0usize;
     let mut cortes: Vec<usize> = bloco
         .quebras_originais
         .iter()
-        .copied()
+        .filter_map(|pos| {
+            if *pos < prefixo {
+                Some(*pos)
+            } else if *pos >= original.len() - sufixo {
+                usize::try_from(*pos as isize + deslocamento).ok()
+            } else {
+                // Quebra dentro da região alterada: quem
+                // manda é o texto novo, sem âncora velha.
+                None
+            }
+        })
         .filter(|pos| *pos > inicio && *pos < chars.len())
         .collect();
+    cortes.sort_unstable();
+    cortes.dedup();
     cortes.push(chars.len());
     for corte in cortes {
         // Enter explícito dentro do trecho também quebra.
@@ -646,7 +690,19 @@ pub fn linhas_do_bloco(
             // nas linhas do documento (Poemas).
             let cresceu = bloco.texto.chars().count() > bloco.texto_original.chars().count()
                 || bloco.formato != bloco.formato_original;
-            if cresceu && medir(parte) > largura + formato.tamanho * 1.2 && parte.contains(' ') {
+            // Espaço adicionado no fim encostando no limite
+            // já desce o cursor no editor: sem requebrar aqui,
+            // a altura não crescia e o texto subia dentro da
+            // caixa fixa. Pra esse caso o limiar é a largura
+            // exata, sem a folga de 1,2 tamanho da palavra.
+            let espacos_no_fim = parte.ends_with([' ', '\t', '\u{00a0}'])
+                && bloco.texto.chars().count() > bloco.texto_original.chars().count();
+            let limiar = if espacos_no_fim {
+                largura
+            } else {
+                largura + formato.tamanho * 1.2
+            };
+            if cresceu && medir(parte) > limiar && parte.contains(' ') {
                 let mut formato_trecho = formato.clone();
                 if !linhas.is_empty() {
                     // Recuo é só da primeira linha do bloco,

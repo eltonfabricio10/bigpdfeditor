@@ -459,3 +459,61 @@ q 0 0 0 rg q 0.8 0.8 0.8 rg 1 0 0 1 0.75 -0.75 cm BT 226 711 Td (GABARITO) Tj ET
     assert!(bloco.formato.cor.r < 0.01, "{bloco:?}");
     assert!(!bloco.foi_editado(), "{bloco:?}");
 }
+
+#[test]
+fn painel_mostra_fonte_do_documento_nunca_substituta() {
+    // Defeito do Elton (2026-12-26): painel mostrava o nome
+    // da fonte substituta do sistema em vez do nome do
+    // documento — "isso não pode". Lista do sistema começa
+    // com uma substituta qualquer; ela nunca nasce
+    // selecionada no lugar da fonte do documento.
+    let lista: Vec<String> = ["C059", "DejaVu Sans", "Liberation Sans"]
+        .iter()
+        .map(|n| n.to_string())
+        .collect();
+    let selecao = |documento, vale, escolhido, generica| {
+        fonte_tela::selecao_fonte_painel(documento, vale, escolhido, generica, &lista)
+    };
+    // Campo herdando Helvetica não embutida: topo ★ Helvetica,
+    // selecionada — não a primeira do sistema.
+    let campo = selecao(
+        Some("Helvetica"),
+        true,
+        Some("Helvetica"),
+        "Liberation Sans",
+    );
+    assert_eq!(campo.detectada.as_deref(), Some("Helvetica"));
+    assert_eq!(campo.indice, 0);
+    // Parágrafo Helvetica sem escolha: idem.
+    let paragrafo = selecao(Some("Helvetica"), true, None, "Liberation Sans");
+    assert_eq!(paragrafo.detectada.as_deref(), Some("Helvetica"));
+    assert_eq!(paragrafo.indice, 0);
+    // Prefixo de subset nunca aparece.
+    let subset = selecao(Some("ABCDEF+Helvetica-Bold"), true, None, "Liberation Sans");
+    assert_eq!(subset.detectada.as_deref(), Some("Helvetica"));
+    assert_eq!(subset.indice, 0);
+    // Trocar pelo painel: escolhida do sistema nasce
+    // selecionada na lista, original continua no topo.
+    let trocada = selecao(
+        Some("Helvetica"),
+        true,
+        Some("DejaVu Sans"),
+        "Liberation Sans",
+    );
+    assert_eq!(trocada.detectada.as_deref(), Some("Helvetica"));
+    assert_eq!(trocada.indice, 2);
+    // Documento que está no sistema: seleção casa o item da
+    // lista (nome do documento), sem cair na substituta.
+    let no_sistema = selecao(Some("DejaVu Sans"), true, None, "Liberation Sans");
+    assert_eq!(no_sistema.indice, 2);
+    // Sem documento nem escolha: genérica da família.
+    let generica = selecao(None, false, None, "Liberation Sans");
+    assert_eq!(generica.detectada, None);
+    assert_eq!(generica.indice, 2);
+    // Genérica também fora da lista: topo é ela, não a
+    // primeira do sistema.
+    let sem_generica =
+        fonte_tela::selecao_fonte_painel(None, false, None, "Liberation Serif", &lista);
+    assert_eq!(sem_generica.detectada.as_deref(), Some("Liberation Serif"));
+    assert_eq!(sem_generica.indice, 0);
+}

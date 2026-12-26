@@ -110,11 +110,17 @@ pub(in super::super::super) fn cursor_no_clique(
                 (x_tela + ox - ex).max(0.0) as i32,
                 (y_tela + oy - ey).max(0.0) as i32,
             );
-            if let Some(iter) = widgets.texto.iter_at_location(local.0, local.1) {
-                let buffer = widgets.texto.buffer();
-                buffer.place_cursor(&iter);
-                focar_preservando_rolagem(widgets, widgets.texto.upcast_ref());
-            }
+            // Fora da tinta também põe o cursor (clampado
+            // pro início/fim da linha): clicar na parte
+            // vazia do bloco abria a edição sem cursor ali.
+            let posicao = super::super::super::clique::posicao_texto_clampada(
+                &widgets.texto,
+                local.0,
+                local.1,
+            );
+            let buffer = widgets.texto.buffer();
+            buffer.place_cursor(&buffer.iter_at_offset(posicao));
+            focar_preservando_rolagem(widgets, widgets.texto.upcast_ref());
         }
         _ => {}
     }

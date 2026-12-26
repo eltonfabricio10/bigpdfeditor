@@ -420,41 +420,99 @@ impl Barra {
         }
         self.aplicar_todos
             .set_visible(contexto == ContextoPainel::Campo);
-        // Nome real da fonte detectada, visível no campo e no
-        // parágrafo, e no topo do seletor.
-        // Detectada é a do parágrafo (PDF); campo não tem
-        // original — a fonte dele é a escolhida/genérica, que
-        // o próprio seletor mostra selecionada.
-        let nome_detectada = match (&extras.fonte_original, contexto) {
-            (Some(nome), ContextoPainel::Paragrafo) => Some(nome.clone()),
-            _ => None,
-        };
+        // Nome da fonte do documento no painel, nunca o da
+        // substituta que desenha na tela (Elton, 2026-12-26:
+        // "isso não pode"). Parágrafo: a original do PDF.
+        // Campo: a herdada do documento mora em `nome_fonte`
+        // até ele escolher outra pelo painel — escolhida é
+        // fonte do sistema e está na lista; herdada fora da
+        // lista (Helvetica não embutida) é a do documento e
+        // entra no topo do seletor. Sem isso a seleção caía
+        // na primeira fonte do sistema e o painel mostrava
+        // um `C059` qualquer no lugar da Helvetica.
         if let Some(familia) = extras.fonte_familia {
             self.familia_detectada.set(familia);
         }
+        let lista_sistema = if formato_visivel {
+            Some(self.fontes_do_sistema())
+        } else {
+            None
+        };
+        let nomes_sistema: Vec<String> = lista_sistema
+            .as_ref()
+            .map(|(lista, _)| lista.iter().map(|(nome, _)| nome.clone()).collect())
+            .unwrap_or_default();
+        let nome_documento = match contexto {
+            ContextoPainel::Paragrafo => extras
+                .fonte_original
+                .clone()
+                .filter(|nome| nome != textos.fonte_sem_nome),
+            ContextoPainel::Campo => formato.nome_fonte.clone().filter(|nome| {
+                !nomes_sistema
+                    .iter()
+                    .any(|n| bigpdfeditor::fonte_tela::mesma_familia(n, nome))
+            }),
+            _ => None,
+        };
+        // Rótulo da original: parágrafo sempre (inclusive
+        // "sem nome no documento"); campo, quando a herdada
+        // é a do documento fora da lista do sistema.
+        let rotulo_original = match contexto {
+            ContextoPainel::Paragrafo => extras.fonte_original.clone(),
+            ContextoPainel::Campo => nome_documento.clone(),
+            _ => None,
+        };
+        let documento_vale = match contexto {
+            ContextoPainel::Campo => true,
+            _ => formato.familia == self.familia_detectada.get(),
+        };
+        let selecao_fonte = bigpdfeditor::fonte_tela::selecao_fonte_painel(
+            nome_documento.as_deref(),
+            documento_vale,
+            formato.nome_fonte.as_deref(),
+            formato.familia.nome_tela(),
+            &nomes_sistema,
+        );
+        let nome_detectada = selecao_fonte.detectada.clone();
+        let indice_fonte = selecao_fonte.indice;
         let detectada_mudou = *self.fonte_detectada.borrow() != nome_detectada;
         if detectada_mudou {
             *self.fonte_detectada.borrow_mut() = nome_detectada.clone();
         }
-        let lista_sistema = if formato_visivel {
-            let (lista, recem_carregada) = self.fontes_do_sistema();
-            if detectada_mudou || recem_carregada {
-                self.montar_modelo_fonte(&lista);
-            }
-            Some(lista)
-        } else {
-            None
-        };
-        match &nome_detectada {
+        if let Some((lista, recem_carregada)) = &lista_sistema
+            && (detectada_mudou || *recem_carregada)
+        {
+            self.montar_modelo_fonte(lista);
+        }
+        match &rotulo_original {
             Some(nome) => {
+                let nome = if nome == textos.fonte_sem_nome {
+                    nome.clone()
+                } else {
+                    bigpdfeditor::fonte_tela::nome_exibicao(nome)
+                };
+                let nome = if nome.is_empty() {
+                    textos.fonte_sem_nome.to_string()
+                } else {
+                    nome
+                };
                 self.rotulo_fonte_original
-                    .set_text(&preencher(textos.fonte_original, &[("nome", nome)]));
-                self.rotulo_fonte_original.set_tooltip_text(Some(nome));
-                self.fonte.set_tooltip_text(Some(nome));
+                    .set_text(&preencher(textos.fonte_original, &[("nome", &nome)]));
+                self.rotulo_fonte_original.set_tooltip_text(Some(&nome));
                 self.rotulo_fonte_original.set_visible(true);
             }
             None => self.rotulo_fonte_original.set_visible(false),
         }
+        // Tooltip do seletor: o nome que está valendo —
+        // documento, escolhida ou genérica, nunca substituta.
+        let nome_valendo = if indice_fonte == 0 {
+            nome_detectada.clone()
+        } else {
+            nomes_sistema
+                .get(indice_fonte - usize::from(nome_detectada.is_some()))
+                .cloned()
+        };
+        self.fonte.set_tooltip_text(nome_valendo.as_deref());
         match dado_guardado {
             Some(rotulo) => {
                 self.botao_dado.set_label(rotulo);
@@ -511,42 +569,12 @@ impl Barra {
             formato.cor.b as f32,
             1.0,
         ));
-        // Seleção: nome escolhido na lista real; sem nome e
-        // com detectada que casa um item da lista do sistema,
-        // esse item (a cópia reaberta reconhece a fonte
-        // escolhida, sem ★ duplicando o mesmo nome); detectada
-        // fora da lista, o topo (★); sem nome nem detectada, a
-        // equivalente da família na lista. Só a seleção muda:
-        // `nome_fonte` continua `None` e a original do PDF
-        // segue mandando na tela/cópia.
-        let desloc = usize::from(self.fonte_detectada.borrow().is_some());
-        let indice_fonte = match (&formato.nome_fonte, &lista_sistema) {
-            (Some(nome), Some(lista)) => lista
-                .iter()
-                .position(|(n, _)| bigpdfeditor::fonte_tela::mesma_familia(n, nome))
-                .map(|i| i + desloc)
-                .unwrap_or(0),
-            (None, Some(lista))
-                if desloc == 1 && formato.familia == self.familia_detectada.get() =>
-            {
-                nome_detectada
-                    .as_ref()
-                    .and_then(|nome| {
-                        lista
-                            .iter()
-                            .position(|(n, _)| bigpdfeditor::fonte_tela::mesma_familia(n, nome))
-                    })
-                    .map(|i| i + desloc)
-                    .unwrap_or(0)
-            }
-            (None, _) if desloc == 1 && formato.familia == self.familia_detectada.get() => 0,
-            (None, Some(lista)) => lista
-                .iter()
-                .position(|(n, _)| n == formato.familia.nome_tela())
-                .map(|i| i + desloc)
-                .unwrap_or(desloc),
-            _ => 0,
-        };
+        // Seleção já decidida acima pela regra pura
+        // (`selecao_fonte_painel`): documento fora da lista
+        // nasce no topo ★, escolhida nasce na lista, e
+        // nenhuma substituta aparece como se fosse a fonte.
+        // Só a seleção muda: `nome_fonte` continua como está
+        // e a original do PDF segue mandando na tela/cópia.
         if !self.fonte.has_focus() {
             self.fonte.set_selected(indice_fonte as u32);
         }

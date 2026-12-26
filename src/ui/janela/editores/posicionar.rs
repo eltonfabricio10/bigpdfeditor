@@ -19,6 +19,8 @@ pub(in super::super::super) fn posicionar_editores(app: &Compartilhado, widgets:
             formato: Formatacao,
         },
         Bloco {
+            indice: usize,
+            quebras: Vec<usize>,
             pos: (i32, i32, i32, i32),
             texto: String,
             css: String,
@@ -198,7 +200,12 @@ pub(in super::super::super) fn posicionar_editores(app: &Compartilhado, widgets:
                     // primeira linha cortava/espremia no
                     // topo (Aula 29 + muitos 9). Cresceu,
                     // a caixa desce a partir do topo original.
-                    let margem_topo_px = if linhas_editor <= 1 {
+                    // Título que ganha Enter/espaço no fim
+                    // mantém o respiro de quando abriu: tirar
+                    // a margem ao virar 2 linhas mexia o topo
+                    // e a primeira linha pulava em vez de o
+                    // bloco só crescer pra baixo.
+                    let margem_topo_px = if reflow::linhas_originais_bloco(bloco) <= 1.0 {
                         (extra * 0.75 * a.zoom).round() as i32
                     } else {
                         0
@@ -256,6 +263,12 @@ pub(in super::super::super) fn posicionar_editores(app: &Compartilhado, widgets:
                         altura_editor + extra,
                     );
                     Foto::Bloco {
+                        indice: i,
+                        quebras: if bloco.texto == bloco.texto_original {
+                            bloco.quebras_originais.clone()
+                        } else {
+                            Vec::new()
+                        },
                         pos: posicao_editor(a.origem_pagina(bloco.pagina), (ox, oy), area, a.zoom),
                         // Abertura fiel: linhas originais como
                         // quebra dura, sem o Gtk requebrar com
@@ -266,7 +279,18 @@ pub(in super::super::super) fn posicionar_editores(app: &Compartilhado, widgets:
                             let buffer = widgets.texto.buffer();
                             let (inicio, fim) = buffer.bounds();
                             let atual = buffer.text(&inicio, &fim, false).to_string();
-                            if reflow::texto_do_editor(bloco, &atual) == bloco.texto {
+                            // Buffer do bloco em edição é do
+                            // usuário: digitação ainda não
+                            // sincronizada e seleção em curso
+                            // moram nele. Trocar o texto aqui
+                            // resetava cursor e seleção — apagar
+                            // letra no meio jogava o cursor pra
+                            // última letra. Só troca ao abrir
+                            // outro bloco ou quando o buffer
+                            // mostra outro texto.
+                            if widgets.buffer_bloco.get() == Some(i)
+                                || reflow::buffer_mostra_bloco(bloco, &atual)
+                            {
                                 atual
                             } else {
                                 reflow::texto_abertura_editor(bloco)
@@ -500,6 +524,8 @@ pub(in super::super::super) fn posicionar_editores(app: &Compartilhado, widgets:
             widgets.entrada.queue_resize();
         }
         Foto::Bloco {
+            indice,
+            quebras,
             pos,
             texto,
             css,
@@ -529,10 +555,23 @@ pub(in super::super::super) fn posicionar_editores(app: &Compartilhado, widgets:
             let buffer = widgets.texto.buffer();
             let (inicio, fim) = buffer.bounds();
             if buffer.text(&inicio, &fim, false) != texto {
+                // Trocar o texto reseta cursor e seleção:
+                // guarda os offsets e devolve clampados, pra
+                // nenhum reset futuro jogar o cursor pro fim
+                // nem apagar a seleção no meio do gesto.
+                let cursor = buffer.iter_at_mark(&buffer.get_insert()).offset();
+                let ancora = buffer.iter_at_mark(&buffer.selection_bound()).offset();
                 widgets.sincronizando.set(true);
                 buffer.set_text(&texto);
                 widgets.sincronizando.set(false);
+                marcar_quebras_editor(widgets, &quebras);
+                let total = buffer.char_count();
+                buffer.select_range(
+                    &buffer.iter_at_offset(cursor.clamp(0, total)),
+                    &buffer.iter_at_offset(ancora.clamp(0, total)),
+                );
             }
+            widgets.buffer_bloco.set(Some(indice));
             // Sempre: reabrir o mesmo texto não pode herdar
             // tags do bloco anterior nem perder os trechos.
             aplicar_trechos_editor(

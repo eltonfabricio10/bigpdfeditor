@@ -314,6 +314,17 @@ com subset próprio, texto mundial (bidi, CJK, emoji), PDF
 cifrado, tradução completa nos 12 idiomas e estresse com
 arquivo grande e entrada corrompida.
 
+Antes de subir, a consolidação roda a GUI de verdade em tela
+virtual e mede o reconhecimento de objetos:
+
+```bash
+cargo build
+python3 scripts/teste-gui.py          # cenários sintéticos
+python3 scripts/teste-gui.py --reais  # + PDFs reais locais
+BIGPDFEDITOR_PDFIUM=$PWD/pdfium/libpdfium.so \
+  cargo run --example medir_reconhecimento -- arquivo.pdf
+```
+
 ## Avisos conhecidos no terminal
 
 Rodando pelo terminal pode aparecer ruído do próprio GTK, sem

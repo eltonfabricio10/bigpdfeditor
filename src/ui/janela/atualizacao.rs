@@ -235,8 +235,11 @@ pub(in super::super) fn atualizar(app: &Compartilhado, widgets: &Tela) {
                     (
                         campo.map(|c| !c.texto.is_empty()).unwrap_or(false),
                         None,
-                        // Campo mostra a fonte que vai usar.
-                        campo.map(|c| c.formato.nome_tela_fonte().to_string()),
+                        // Campo: a herdada do documento (ou a
+                        // escolhida) mora em `nome_fonte`; a
+                        // genérica de tela nunca vira nome no
+                        // painel.
+                        campo.and_then(|c| c.formato.nome_fonte.clone()),
                         campo.map(|c| c.formato.familia),
                     )
                 }

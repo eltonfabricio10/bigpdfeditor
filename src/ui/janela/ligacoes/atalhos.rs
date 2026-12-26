@@ -6,6 +6,8 @@ use super::*;
 pub(super) fn ligar_atalhos(app: &Compartilhado, widgets: &Tela) {
     // Atalhos.
     {
+        let app_foco = app.clone();
+        let widgets_foco = widgets.clone();
         let app_solta = app.clone();
         let widgets_solta = widgets.clone();
         let app = app.clone();
@@ -230,6 +232,16 @@ pub(super) fn ligar_atalhos(app: &Compartilhado, widgets: &Tela) {
             }
         });
         widgets.janela.add_controller(teclas);
+        // Janela perdeu o foco com Espaço segurado: o
+        // key-release nunca chega e todo arrasto virava pan
+        // (selecionar "parava de funcionar") até apertar
+        // Espaço de novo. Desativou, limpa o estado.
+        widgets.janela.connect_is_active_notify(move |janela| {
+            if !janela.is_active() {
+                app_foco.borrow_mut().espaco = false;
+                widgets_foco.area.set_cursor_from_name(None);
+            }
+        });
     }
     // Ctrl+Z/Y digitando na folha: captura antes do editor
     // (Entry/TextView engolem a tecla no caminho de bolha e

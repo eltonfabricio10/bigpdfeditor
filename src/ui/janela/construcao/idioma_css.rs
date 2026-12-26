@@ -247,6 +247,58 @@ pub(in super::super::super) fn instalar_css() {
          popover.menu button:active { background-color: alpha(@accent_bg_color, 0.45); } \
          menubar > item:hover { background-color: alpha(@accent_bg_color, 0.28); \
            border-radius: 8px; } \
+         headerbar.cabecalho-app { min-height: 36px; padding: 0 6px; } \
+         headerbar.cabecalho-app .title { font-size: 0.95em; font-weight: 600; \
+           color: alpha(@window_fg_color, 0.82); } \
+         headerbar.cabecalho-app .subtitle { font-size: 0.82em; \
+           color: alpha(@window_fg_color, 0.55); } \
+         .barra-menus { padding: 2px 10px 0 10px; } \
+         .barra-menus button { background: transparent; box-shadow: none; \
+           border: none; border-radius: 8px; padding: 5px 12px; \
+           min-height: 26px; font-weight: normal; \
+           color: alpha(@window_fg_color, 0.86); } \
+         .barra-menus button:hover { \
+           background-color: alpha(@window_fg_color, 0.08); \
+           color: @window_fg_color; } \
+         .barra-menus button:active, .barra-menus button:checked { \
+           background-color: alpha(@accent_bg_color, 0.22); \
+           color: @window_fg_color; } \
+         .barra-ferramentas { padding: 3px 10px 6px 10px; } \
+         .grupo-ferramentas { background-color: alpha(@window_fg_color, 0.05); \
+           border-radius: 10px; padding: 2px; } \
+         .grupo-ferramentas button { background: transparent; box-shadow: none; \
+           border: none; border-radius: 8px; padding: 4px 8px; \
+           min-width: 32px; min-height: 28px; } \
+         .grupo-ferramentas button:hover { \
+           background-color: alpha(@window_fg_color, 0.09); } \
+         .grupo-ferramentas button:active { \
+           background-color: alpha(@window_fg_color, 0.16); } \
+         .grupo-ferramentas button:disabled { opacity: 0.38; } \
+         .grupo-ferramentas .zoom-percentual { font-weight: 600; \
+           font-variant-numeric: tabular-nums; } \
+         .grupo-ferramentas entry.pagina-atual { background: transparent; \
+           box-shadow: none; border: none; border-radius: 8px; \
+           padding: 4px 2px; min-height: 28px; font-weight: 600; \
+           font-variant-numeric: tabular-nums; } \
+         .grupo-ferramentas entry.pagina-atual:focus { \
+           background-color: alpha(@window_fg_color, 0.09); } \
+         .grupo-ferramentas .pagina-total { \
+           color: alpha(@window_fg_color, 0.62); padding: 0 2px; \
+           font-variant-numeric: tabular-nums; } \
+         .mesas { background-color: alpha(@window_fg_color, 0.07); \
+           border-radius: 10px; padding: 2px; } \
+         .mesas button.mesa-botao { background: transparent; box-shadow: none; \
+           border: none; border-radius: 8px; padding: 5px 16px; \
+           min-height: 28px; font-weight: normal; \
+           color: alpha(@window_fg_color, 0.66); } \
+         .mesas button.mesa-botao:hover { \
+           background-color: alpha(@window_fg_color, 0.08); \
+           color: @window_fg_color; } \
+         .mesas button.mesa-botao:checked { \
+           background-color: @accent_bg_color; color: @accent_fg_color; \
+           font-weight: bold; box-shadow: 0 1px 4px alpha(black, 0.22); } \
+         .mesas button.mesa-botao:checked:hover { \
+           background-color: @accent_bg_color; } \
          button.lateral-alternar, button.lateral-alternar:checked { \
            background: transparent; box-shadow: none; } \
          button.lateral-alternar:hover { \

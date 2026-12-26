@@ -45,8 +45,10 @@ pub struct FonteTrecho {
     pub nome: String,
     /// Nome completo, com a etiqueta quando há (ex. "MPDFAA+...").
     pub nome_completo: String,
-    /// Família declarada (ex. "DejaVu Sans"); pode vir vazia ou ser
-    /// a substituta interna quando a fonte não está embutida.
+    /// Família que o PDFium devolve; pode vir vazia ou ser a
+    /// substituta interna quando a fonte não está embutida
+    /// (Helvetica vira `Chrom Sans OTF`). Nunca é nome pra
+    /// mostrar nem pra guardar como fonte escolhida.
     pub familia: String,
     pub embutida: bool,
     /// Peso tipográfico (400 normal, 700 negrito); -1 se desconhecido.
@@ -160,11 +162,17 @@ impl std::fmt::Display for ErroTroca {
 impl std::error::Error for ErroTroca {}
 
 impl Trecho {
-    /// Formatação do modelo preservando a fonte real: família
-    /// declarada em `nome_fonte` (a tela resolve pelo nome), peso
+    /// Formatação do modelo preservando a fonte real: peso
     /// vira negrito a partir de 600, itálico pelo nome. A classe
     /// genérica (`familia`) é só reserva pra quando o nome real
     /// não resolve na tela — não substitui a fonte de verdade.
+    /// `nome_fonte` fica `None`: ele é a fonte do sistema
+    /// escolhida pelo painel, e a família que o PDFium devolve
+    /// pra fonte não embutida é a substituta interna dele
+    /// (Helvetica vira `Chrom Sans OTF`) — guardar isso fazia
+    /// o painel mostrar substituta como se fosse a do
+    /// documento. Quem nomeia a do documento é
+    /// `fonte_original`, no bloco.
     pub fn formato(&self) -> Formatacao {
         let (familia_nome, negrito_nome, italico_nome) = inferir_estilo(&self.fonte.nome);
         // Direto do PDF quando declarado: flag itálica é
@@ -183,11 +191,7 @@ impl Trecho {
         };
         Formatacao {
             familia,
-            nome_fonte: if self.fonte.familia.is_empty() {
-                Some(self.fonte.nome.clone())
-            } else {
-                Some(self.fonte.familia.clone())
-            },
+            nome_fonte: None,
             tamanho: if self.tamanho > 0.0 {
                 self.tamanho
             } else {

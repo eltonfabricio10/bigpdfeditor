@@ -97,6 +97,11 @@ pub(in super::super) fn atualizar_arrasto(
     // marcar alterado — selecionar não é editar.
     if tipo == super::super::janela::TipoArrasto::SelecionarEditor {
         let ancora = desloc_inicial.0 as i32;
+        // mexeu liga o timer de borda: selecionar até a
+        // borda rola a folha como qualquer arrasto.
+        if let Some(arr) = &mut a.arrasto {
+            arr.mexeu = true;
+        }
         drop(a);
         super::estender_selecao_editor(
             app,
@@ -110,6 +115,47 @@ pub(in super::super) fn atualizar_arrasto(
     }
     // Limiar pequeno: clicar abre, arrastar move/rola.
     if dx_tela.abs() < 4.0 && dy_tela.abs() < 4.0 && !mexeu {
+        return;
+    }
+    // Clique duplo + arrastar sem soltar: o drag-begin roda
+    // ANTES do pressed no GTK, então o tipo nasceu
+    // Bloco/Campo (mover) e só depois o clique abriu a
+    // edição. Sem converter, o gesto natural de selecionar
+    // movia o bloco — "tem hora que vai e tem hora que
+    // não" conforme ele soltava ou não entre o clique
+    // duplo e o arrasto. Edição aberta no mesmo item:
+    // o arrasto é seleção de texto.
+    let editando_mesmo = !redimensionando
+        && match tipo {
+            super::super::janela::TipoArrasto::Bloco(i) => {
+                a.editando_bloco && a.selecao == Selecao::Bloco(i)
+            }
+            super::super::janela::TipoArrasto::Campo(i) => {
+                a.editando_campo && a.selecao == Selecao::Campo(i)
+            }
+            _ => false,
+        };
+    if editando_mesmo {
+        drop(a);
+        if let Some(ancora) = super::ancorar_selecao_editor(app, widgets, inicio.0, inicio.1, false)
+        {
+            {
+                let mut a = app.borrow_mut();
+                if let Some(arr) = &mut a.arrasto {
+                    arr.tipo = super::super::janela::TipoArrasto::SelecionarEditor;
+                    arr.desloc_inicial = (ancora as f64, 0.0);
+                    arr.mexeu = true;
+                }
+            }
+            super::estender_selecao_editor(
+                app,
+                widgets,
+                ancora,
+                inicio.0 + dx_tela + extra.0,
+                inicio.1 + dy_tela + extra.1,
+            );
+            widgets.area.set_cursor_from_name(Some("text"));
+        }
         return;
     }
     // Passou do limiar: está arrastando de verdade. Sem isto

@@ -7,6 +7,96 @@ use super::*;
 use crate::conteudo::Tipo;
 use crate::modelo::{Caixinha, Campo, LinhaTexto};
 
+/// Trecho de uma linha impressa com brancos que cai dentro
+/// do campo: só os caracteres cuja posição estimada está
+/// sobre o branco, sem underscore nem pontuação da moldura.
+/// Linha da foto ("____ ( ____ ), telefone ____.") vazia
+/// devolve vazio nos três campos; cópia preenchida fundida
+/// na mesma linha devolve só o valor de cada branco, nunca
+/// o rótulo impresso ("telefone") nem o parêntese.
+fn trecho_no_branco(linha: &LinhaTexto, campo: &Campo) -> String {
+    let texto = linha.texto.trim_start();
+    let formato = crate::modelo::Formatacao {
+        tamanho: linha.tamanho,
+        ..crate::modelo::Formatacao::default()
+    };
+    let medida_total = crate::reflow::largura_texto(texto.trim_end(), &formato);
+    let escala = if medida_total > 0.0 {
+        (linha.area.largura / medida_total).clamp(0.5, 2.0)
+    } else {
+        1.0
+    };
+    let mut trecho = String::new();
+    let mut prefixo = String::new();
+    for c in texto.chars() {
+        let antes = crate::reflow::largura_texto(&prefixo, &formato) * escala;
+        prefixo.push(c);
+        let depois = crate::reflow::largura_texto(&prefixo, &formato) * escala;
+        let centro = linha.area.x + (antes + depois) / 2.0;
+        if centro >= campo.area.x - 2.0 && centro <= campo.area.direita() + 2.0 {
+            trecho.push(c);
+        }
+    }
+    // Valor fundido antes dos underscores que sobraram:
+    // "(19 __________ )" — o 19 foi desenhado no começo do
+    // branco e a linha relida junta ele ao impresso, antes
+    // do grupo de underscores que virou campo. Dentro de
+    // parêntese/colchete, o que está entre a abertura e o
+    // branco é valor; rótulo impresso ("telefone") fica
+    // fora de parêntese e não entra.
+    {
+        let caracteres: Vec<char> = texto.chars().collect();
+        let mut i = 0;
+        let mut fim_anterior = 0usize;
+        while i < caracteres.len() {
+            if caracteres[i] != '_' {
+                i += 1;
+                continue;
+            }
+            let inicio = i;
+            while i < caracteres.len() && caracteres[i] == '_' {
+                i += 1;
+            }
+            let prefixo: String = caracteres[..inicio].iter().collect();
+            let x_grupo = linha.area.x + crate::reflow::largura_texto(&prefixo, &formato) * escala;
+            let ate_fim: String = caracteres[..i].iter().collect();
+            let x_fim = linha.area.x + crate::reflow::largura_texto(&ate_fim, &formato) * escala;
+            let sobrepoe = x_fim > campo.area.x + 4.0 && x_grupo < campo.area.direita() - 4.0;
+            if sobrepoe {
+                let esquerda: String = caracteres[fim_anterior..inicio].iter().collect();
+                if let Some(pos) = esquerda.rfind(['(', '[']) {
+                    let dentro = esquerda[pos + 1..]
+                        .trim()
+                        .trim_matches(|c| matches!(c, ')' | ']' | ',' | '.' | ':' | ';'))
+                        .trim();
+                    if dentro.chars().any(|c| c.is_alphanumeric()) {
+                        return dentro.to_string();
+                    }
+                } else if fim_anterior == 0 {
+                    // Valor fundido no começo da linha, antes
+                    // do primeiro branco ("Maria ____"): sem
+                    // ":" é valor, com ":" é rótulo impresso.
+                    let esquerda = esquerda.trim();
+                    if !esquerda.is_empty()
+                        && !esquerda.ends_with(':')
+                        && esquerda.chars().any(|c| c.is_alphabetic())
+                    {
+                        return esquerda.to_string();
+                    }
+                }
+                break;
+            }
+            fim_anterior = i;
+        }
+    }
+    trecho
+        .replace('_', " ")
+        .trim()
+        .trim_matches(|c| matches!(c, '(' | ')' | '[' | ']' | ',' | '.' | ':' | ';'))
+        .trim()
+        .to_string()
+}
+
 pub(super) fn reconhecer(
     campos: &mut [Campo],
     caixinhas: &mut [Caixinha],
@@ -18,9 +108,12 @@ pub(super) fn reconhecer(
     // reaberta): volta como valor do campo, não como texto
     // solto — senão clicar no campo abre vazio e digitar
     // duplica por cima do valor que já estava lá.
+    let areas_originais: Vec<Retangulo> = campos.iter().map(|c| c.area).collect();
     for campo in campos.iter_mut().filter(|c| c.texto.is_empty()) {
         let mut partes: Vec<String> = Vec::new();
-        for linha in linhas {
+        let mut contribuintes: Vec<usize> = Vec::new();
+        let mut de_linha_impressa = false;
+        for (indice_linha, linha) in linhas.iter().enumerate() {
             let centro_y = linha.area.y + linha.area.altura / 2.0;
             if centro_y < campo.area.y - 2.0 || centro_y > campo.area.baixo() + 2.0 {
                 continue;
@@ -29,8 +122,26 @@ pub(super) fn reconhecer(
             // à direita (limite vira o valor): a linha do
             // valor começa depois do campo detectado.
             if linha.area.direita() < campo.area.x + 4.0
-                || linha.area.x > campo.area.direita() + 120.0
+                || linha.area.x > campo.area.direita() + 24.0
             {
+                continue;
+            }
+            // Linha impressa com brancos ("____ ( ____ ),
+            // telefone ____."): o valor, se houver, é só o
+            // trecho sobre este branco. A linha inteira como
+            // valor redesenhava rótulo/parêntese/traço por
+            // cima do impresso e esticava o campo pela linha
+            // toda (foto do Elton).
+            if linha.texto.contains("___") {
+                let trecho = trecho_no_branco(linha, campo);
+                if !trecho.is_empty()
+                    && !trecho.eq_ignore_ascii_case(&campo.rotulo)
+                    && trecho.chars().any(|c| c.is_alphanumeric())
+                {
+                    partes.push(trecho);
+                    contribuintes.push(indice_linha);
+                    de_linha_impressa = true;
+                }
                 continue;
             }
             let mut texto = linha.texto.trim().to_string();
@@ -61,14 +172,16 @@ pub(super) fn reconhecer(
             }
             if linha.area.x >= campo.area.x - 4.0 || do_rotulo || !partes.is_empty() {
                 partes.push(texto);
+                contribuintes.push(indice_linha);
             }
         }
-        if !partes.is_empty() {
+        if !partes.is_empty() && !de_linha_impressa {
             // Campo começa onde o valor começa (linha
             // impressa), não colado no rótulo: mover o
             // campo descolava o valor da linha.
-            let x_valor = linhas
+            let x_valor = contribuintes
                 .iter()
+                .map(|&i| &linhas[i])
                 .filter(|l| {
                     let cy = l.area.y + l.area.altura / 2.0;
                     cy >= campo.area.y - 2.0
@@ -83,17 +196,28 @@ pub(super) fn reconhecer(
                 campo.area.x = x_valor;
             }
             // Campo volta ao tamanho útil (valor + folga).
-            let direita_valor = linhas
+            let direita_valor = contribuintes
                 .iter()
+                .map(|&i| &linhas[i])
                 .filter(|l| {
                     let cy = l.area.y + l.area.altura / 2.0;
                     cy >= campo.area.y - 2.0 && cy <= campo.area.baixo() + 2.0
                 })
                 .map(|l| l.area.direita())
                 .fold(campo.area.direita(), f64::max);
+            // Folga sem invadir o branco vizinho na mesma
+            // linha: campo relido largo demais cobria o
+            // próximo campo da linha de telefone.
+            let limite_vizinho = areas_originais
+                .iter()
+                .filter(|a| (a.y - campo.area.y).abs() < 8.0 && a.x > campo.area.x + 4.0)
+                .map(|a| a.x - 4.0)
+                .fold(largura_pagina - 40.0, f64::min);
             campo.area.largura = (direita_valor + 60.0 - campo.area.x)
-                .min(largura_pagina - 40.0 - campo.area.x)
-                .max(campo.area.largura);
+                .min(limite_vizinho - campo.area.x)
+                .max(campo.area.largura.min(limite_vizinho - campo.area.x));
+        }
+        if !partes.is_empty() {
             campo.texto = partes.join(" ");
             campo.texto_original = campo.texto.clone();
             campo.valor_no_fluxo = true;

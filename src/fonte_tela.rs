@@ -420,6 +420,65 @@ pub fn familia_exata(pedida: &str, devolvida: &str) -> bool {
     !pedida.is_empty() && devolvida.split(',').any(|f| normalizar(f.trim()) == pedida)
 }
 
+/// Seleção do seletor de fonte do painel lateral: qual nome
+/// entra no topo (★) e qual índice nasce selecionado no
+/// modelo `[★ detectada?, ...fontes do sistema]`.
+///
+/// A regra é a do Elton: o painel mostra o nome da fonte do
+/// documento, nunca o da substituta que desenha na tela.
+/// Fonte do documento fora da lista do sistema (Helvetica não
+/// embutida, por exemplo) entra no topo e nasce selecionada —
+/// cair no índice 0 da lista do sistema mostrava a primeira
+/// fonte instalada (um `C059` qualquer) como se fosse a do
+/// documento. Nome escolhido pelo painel é fonte do sistema
+/// e nasce selecionado na lista; escolhido fora da lista
+/// também ganha o topo, pelo mesmo motivo. Sem documento nem
+/// escolha, a genérica da família — e se ela também não está
+/// instalada, o topo é dela, não da primeira da lista.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SelecaoFontePainel {
+    /// Nome do topo do seletor (★), quando há.
+    pub detectada: Option<String>,
+    /// Índice selecionado no modelo do seletor.
+    pub indice: usize,
+}
+
+pub fn selecao_fonte_painel(
+    documento: Option<&str>,
+    documento_vale: bool,
+    escolhido: Option<&str>,
+    generica: &str,
+    lista_sistema: &[String],
+) -> SelecaoFontePainel {
+    let posicao = |nome: &str| lista_sistema.iter().position(|n| mesma_familia(n, nome));
+    // Nome do documento limpo: prefixo de subset
+    // (`ABCDEF+Helvetica-Bold`) nunca aparece no painel.
+    let documento = documento.map(nome_exibicao).filter(|nome| !nome.is_empty());
+    let escolhido = escolhido.map(nome_exibicao).filter(|nome| !nome.is_empty());
+    let generica = nome_exibicao(generica);
+    let detectada = match (&documento, &escolhido) {
+        // Escolhida fora da lista manda no topo: é o nome que
+        // está valendo, e o rótulo da original continua
+        // mostrando a do documento ao lado.
+        (_, Some(nome)) if posicao(nome).is_none() => Some(nome.clone()),
+        (Some(nome), _) if documento_vale => Some(nome.clone()),
+        // Sem escolha e a genérica não instalada: topo é a
+        // genérica que desenha, não a primeira do sistema.
+        (_, None) if !documento_vale && posicao(&generica).is_none() => Some(generica.clone()),
+        (Some(nome), _) => Some(nome.clone()),
+        _ => None,
+    };
+    let desloc = usize::from(detectada.is_some());
+    let indice = if let Some(nome) = &escolhido {
+        posicao(nome).map(|i| i + desloc).unwrap_or(0)
+    } else if documento_vale && let Some(nome) = &documento {
+        posicao(nome).map(|i| i + desloc).unwrap_or(0)
+    } else {
+        posicao(&generica).map(|i| i + desloc).unwrap_or(0)
+    };
+    SelecaoFontePainel { detectada, indice }
+}
+
 /// Família exata instalada no sistema, se houver (fontconfig).
 /// Devolve o nome da família como o sistema a chama.
 pub fn sistema_exata(base_font: &str, negrito: bool, italico: bool) -> Option<String> {

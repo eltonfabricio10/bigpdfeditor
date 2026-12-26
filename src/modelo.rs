@@ -311,15 +311,18 @@ impl Campo {
 }
 
 /// Maior tamanho que cabe na altura do campo sem cortar a
-/// letra: linha de ~1,15 corpo dentro da altura útil
-/// (base assentada 2pt acima do pé). Campo de 16pt com
-/// fonte herdada 14 vira 12; campo de 14pt vira 10; campo
-/// alto mantém o herdado. Piso de 6, igual ao ajuste manual.
+/// letra (base assentada 2pt acima do pé). Campo de linha
+/// de 14pt mantém a fonte 12 do documento; só campo baixo
+/// de verdade encolhe. Piso de 6, igual ao ajuste manual.
 pub fn tamanho_que_cabe_campo(altura: f64, desejado: f64) -> f64 {
     if !altura.is_finite() || !desejado.is_finite() {
         return desejado;
     }
-    let teto = (((altura - 2.0) / 1.15) * 2.0).floor() / 2.0;
+    // Campo de linha: a altura da área já é a altura do
+    // texto do rótulo, então o valor no tamanho do
+    // documento cabe — teto apertado demais fazia o
+    // preenchimento nascer miúdo (12 virava 10).
+    let teto = (((altura - 1.0) / 1.02) * 2.0).floor() / 2.0;
     desejado.min(teto.max(6.0))
 }
 

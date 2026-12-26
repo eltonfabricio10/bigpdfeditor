@@ -50,6 +50,22 @@ pub(in super::super) fn clicar_folha(
         return;
     }
     a.pagina = pagina;
+    // Press dentro do retângulo de seleção: o arrasto já
+    // nasceu MoverSelecao (drag-begin antes do pressed) e
+    // o clique apagava o retângulo da tela mas o grupo
+    // continuava movendo — seleção fantasma. Dentro dele,
+    // clique simples mantém área e seleção; fora, limpa
+    // como sempre. Clique duplo dentro segue pro alvo.
+    if n_press == 1
+        && let Some(sel) = &a.selecao_area
+        && sel.pagina == pagina
+        && sel.retangulo.contem(x, y)
+        && !sel.vazia()
+    {
+        drop(a);
+        atualizar(app, widgets);
+        return;
+    }
     // Alça da imagem selecionada (metade fora da área):
     // clicar nela mantém a seleção; arrastar redimensiona.
     if sobre_alca_selecionada(&a, pagina, x, y) {
@@ -74,7 +90,10 @@ pub(in super::super) fn clicar_folha(
         let area_bloco = reflow::area_bloco(bloco).deslocado(0.0, desloc);
         let alcance = 12.0 / a.zoom.max(0.1);
         let perto = super::alca_largura_bloco(area_bloco, x, y, alcance) != 0;
-        if perto {
+        // Só no clique simples: clique duplo perto da
+        // lateral também abre a edição (a zona morta da
+        // alça não pode engolir o gesto de editar).
+        if perto && n_press == 1 {
             drop(a);
             atualizar(app, widgets);
             return;
@@ -124,7 +143,9 @@ pub(in super::super) fn clicar_folha(
             if !pode_preencher {
                 sem_permissao!();
             }
-            {
+            // Só o primeiro clique alterna: clique duplo
+            // marcava e desmarcava na mesma tacada.
+            if n_press == 1 {
                 a.registrar();
                 if a.estado.caixinhas[i].texto.is_empty() {
                     a.estado.caixinhas[i].marcada = !a.estado.caixinhas[i].marcada;

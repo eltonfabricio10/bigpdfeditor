@@ -494,21 +494,23 @@ fn base_campo_assentada_na_linha_impressa() {
 
 #[test]
 fn tamanho_automatico_cabe_no_campo_baixo() {
-    // Rótulo grande (14) com campo de 16pt: entra 12, sem o
-    // usuário ter que baixar pra 9 na mão pra letra aparecer.
-    assert_eq!(tamanho_que_cabe_campo(16.0, 14.0), 12.0);
-    assert_eq!(tamanho_que_cabe_campo(14.0, 14.0), 10.0);
+    // Valor no tamanho do documento: campo de linha de 14pt
+    // mantém a fonte 12 do rótulo (consolidação 2026-12-26 —
+    // teto antigo fazia o preenchimento nascer miúdo).
+    assert_eq!(tamanho_que_cabe_campo(16.0, 14.0), 14.0);
+    assert_eq!(tamanho_que_cabe_campo(14.0, 12.0), 12.0);
+    assert_eq!(tamanho_que_cabe_campo(14.0, 14.0), 12.5);
     // Campo alto mantém o herdado; menor não aumenta.
     assert_eq!(tamanho_que_cabe_campo(30.0, 14.0), 14.0);
     assert_eq!(tamanho_que_cabe_campo(16.0, 9.0), 9.0);
     // Piso igual ao ajuste manual.
-    assert_eq!(tamanho_que_cabe_campo(8.0, 14.0), 6.0);
+    assert_eq!(tamanho_que_cabe_campo(8.0, 14.0), 6.5);
 }
 
 #[test]
 fn deteccao_campo_baixo_ja_entra_com_tamanho_que_cabe() {
-    // Rótulo 14pt: campo detectado baixo não herda 14
-    // cortando a letra — entra já no tamanho que cabe.
+    // Rótulo 14pt: campo detectado entra no tamanho que
+    // cabe, sem encolher além do necessário.
     let linhas = vec![LinhaTexto {
         texto: "EXPERIENCIA PROFISSIONAL:".into(),
         area: Retangulo::new(56.0, 130.0, 210.0, 14.0),
@@ -526,7 +528,7 @@ fn deteccao_campo_baixo_ja_entra_com_tamanho_que_cabe() {
         campos[0].formato.tamanho,
         campos[0].area.altura
     );
-    assert!(campos[0].formato.tamanho < 14.0);
+    assert!(campos[0].formato.tamanho <= 14.0);
 }
 
 #[test]

@@ -108,7 +108,7 @@ pub(super) fn ligar_editores_botoes(app: &Compartilhado, widgets: &Tela, botoes:
                         // Quebra dura da abertura é exibição:
                         // volta a espaço no modelo, senão a
                         // primeira tecla picava o parágrafo.
-                        let texto = bigpdfeditor::reflow::texto_do_editor(bloco, &texto);
+                        let texto = modelo_do_buffer(&widgets2, i, bloco, &texto);
                         if bloco.texto != texto {
                             a.retrato();
                             if let Some(bloco) = a.estado.blocos.get_mut(i) {
