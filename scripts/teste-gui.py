@@ -88,6 +88,12 @@ def gerar_sinteticos(pasta):
         (60, 170, "F1", 12, "Nome: ________________________________________", 0),
         (60, 220, "F1", 12, "[ ] Aceito   [ ] Recuso", 0),
     ])
+    # Declaração: rótulo curto sem dois-pontos antes do branco.
+    pdf_sintetico(pasta / "declaracao.pdf", [
+        (60, 100, "F2", 14, "Declaracao ficticia", 0),
+        (60, 140, "F1", 12, "Eu, ____________________________, declaro que li o documento.", 0),
+        (60, 190, "F1", 12, "Assinatura: ____________________", 0),
+    ])
     # Parágrafo justificado com negrito no meio e recuo de 1ª linha.
     pdf_sintetico(pasta / "paragrafo.pdf", [
         (96, 120, "F1", 12, "Ha muitos anos, no Brasil, quando nosso pais ainda vivia o", 2.2),
@@ -105,6 +111,16 @@ def gerar_sinteticos(pasta):
         (60, 138, "F1", 12, "e a palavra final fica colada na borda, sem folga nenhuma para respirar.", 1.0),
         (60, 156, "F1", 12, "Terceira linha curta.", 0),
     ])
+    # Justificado encostado nas duas margens, negrito no fim
+    # da 1a linha, ultima palavra exatamente na margem.
+    pdf_sintetico(pasta / "margem.pdf", [
+        (60, 120, "F1", 12, "Texto justificado que encosta nas duas margens da folha e", 3.4),
+        (60, 138, "F1", 12, "continua na segunda linha tambem cheia ate a margem com", 3.2),
+        (60, 156, "F1", 12, "terceira linha do paragrafo para conferir a abertura dele.", 2.8),
+        (60, 200, "F1", 12, "Linha com palavra final em", 0),
+        (232, 200, "F2", 12, "negrito", 0),
+        (60, 218, "F1", 12, "e a continuacao dela na linha seguinte do bloco vizinho.", 0),
+    ])
     # Objetos misturados na mesma página.
     pdf_sintetico(pasta / "misturado.pdf", [
         (60, 80, "F2", 18, "Titulo do documento", 0),
@@ -119,6 +135,15 @@ def gerar_sinteticos(pasta):
         (60, 324, "F1", 12, "Segundo", 0),
         (220, 324, "F1", 12, "20", 0),
         (60, 380, "F1", 10, "Nota de rodape pequena.", 0),
+    ])
+    # Bloco de uma palavra entre linhas vizinhas próximas
+    # (foto do Elton: caixa de edição cobrindo cima e baixo).
+    pdf_sintetico(pasta / "vizinhos.pdf", [
+        (60, 120, "F1", 12, "Comunidade ficticia de acolhimento e cuidado", 0),
+        (60, 137, "F1", 12, "Palavra", 0),
+        (118, 137, "F2", 12, "Cana", 0),
+        (152, 137, "F1", 12, "no meio da linha do documento", 0),
+        (60, 154, "F1", 12, "Linha de baixo bem perto da linha do meio", 0),
     ])
     # Empurrão seguro: parágrafo com vizinhos empilhados e respiro.
     pdf_sintetico(pasta / "empurra.pdf", [
@@ -287,6 +312,185 @@ def cenario_telefone(t):
               texto.count("telefone") == 1, f"ocorrências={texto.count('telefone')}")
 
 
+def cenario_declaracao(t):
+    """Foto do Elton: "Eu, ____," abria já com "Eu," copiado
+    dentro da caixa. Campo vazio abre vazio."""
+    t.abrir(t.saida / "declaracao.pdf")
+    base = t.captura("declaracao-01-aberta")
+    x, y = t.pdf_xy(180, 132)  # branco depois do "Eu,"
+    t.duplo(x, y)
+    aberta = t.captura("declaracao-02-editando")
+    # Interior do branco (sem a borda azul): sem texto
+    # copiado, nenhum pixel escuro de letra dentro da caixa.
+    from PIL import Image
+    img = Image.open(aberta).convert("RGB").crop(
+        (t.origem[0] + 100, t.origem[1] + 121,
+         t.origem[0] + 260, t.origem[1] + 130))
+    escuros = sum(1 for px in img.getdata() if sum(px) < 240)
+    registrar("declaracao: entrar na edicao nao copia o rotulo",
+              escuros < 10, f"escuros={escuros}")
+    t.digitar("Maria Teste")
+    t.captura("declaracao-03-preenchida")
+    copia = t.saida / "declaracao-copia.pdf"
+    if copia.exists():
+        copia.unlink()
+    t.tecla("Escape")
+    t.tecla("ctrl+s")
+    time.sleep(1.5)
+    t.tecla("ctrl+a")
+    t.digitar(str(copia))
+    t.tecla("Return")
+    time.sleep(1.5)
+    t.captura("declaracao-04-salva")
+    texto = texto_pdf(copia) if copia.exists() else ""
+    registrar("declaracao: copia salva sem duplicar o Eu",
+              texto.count("Eu") == 1 and "Maria Teste" in texto,
+              repr(texto[:160]))
+
+
+def caixa_laranja(caminho):
+    """Retângulo (x0,y0,x1,y1) dos pixels da moldura laranja."""
+    from PIL import Image
+    img = Image.open(caminho).convert("RGB")
+    xs, ys = [], []
+    for y in range(img.height):
+        for x in range(img.width):
+            r, g, b = img.getpixel((x, y))
+            if r > 180 and 70 < g < 170 and b < 90:
+                xs.append(x)
+                ys.append(y)
+    if not xs:
+        return None
+    return min(xs), min(ys), max(xs), max(ys)
+
+
+def cenario_vizinhos(t):
+    """Foto do Elton ("surreal"): bloco em edição com a caixa
+    maior/deslocada, cobrindo a linha de cima e a de baixo."""
+    t.abrir(t.saida / "vizinhos.pdf")
+    t.clicar(326, 75)  # mesa Editar
+    time.sleep(0.8)
+    base = t.captura("vizinhos-01-aberto")
+    x, y = t.pdf_xy(132, 130)  # "Cana" em negrito, linha do meio
+    t.duplo(x, y)
+    editando = t.captura("vizinhos-02-editando")
+    caixa = caixa_laranja(editando)
+    altura = (caixa[3] - caixa[1]) if caixa else 999
+    registrar("vizinhos: moldura abraca o bloco sem cobrir vizinhos",
+              caixa is not None and altura <= 30,
+              f"caixa={caixa} altura={altura}")
+    # Linhas de cima e de baixo intactas fora da moldura.
+    cima = (t.origem[0] + 55, t.origem[1] + 100,
+            t.origem[0] + 420, t.origem[1] + 118)
+    baixo = (t.origem[0] + 55, t.origem[1] + 142,
+             t.origem[0] + 420, t.origem[1] + 160)
+    registrar("vizinhos: linha de cima visivel e intacta",
+              pixels_diferentes(base, editando, cima) < 80,
+              f"pixels={pixels_diferentes(base, editando, cima)}")
+    registrar("vizinhos: linha de baixo visivel e intacta",
+              pixels_diferentes(base, editando, baixo) < 80,
+              f"pixels={pixels_diferentes(base, editando, baixo)}")
+    t.tecla("Escape")
+    t.clicar(700, 650)  # desseleciona: some a moldura solida
+    fora = t.captura("vizinhos-03-fora")
+    registrar("vizinhos: sair sem digitar nao muda a pagina",
+              pixels_diferentes(base, fora, (350, 220, 900, 330)) < 80,
+              f"pixels={pixels_diferentes(base, fora, (350, 220, 900, 330))}")
+
+
+def cenario_estica_suave(t):
+    """Referencia do Elton (Word-sys): conforme digita, o
+    bloco estica suave, sem salto nem tremida por tecla."""
+    t.abrir(t.saida / "empurra.pdf")
+    t.clicar(326, 75)  # mesa Editar
+    time.sleep(0.8)
+    x, y = t.pdf_xy(200, 128)  # primeiro paragrafo
+    t.duplo(x, y)
+    t.tecla("End")
+    alturas = []
+    larguras = []
+    for i, pedaco in enumerate([
+            " e continua crescendo", " com mais palavras aqui",
+            " para ganhar outra linha", " e mais uma linha inteira",
+            " sem pular nem tremer nada"]):
+        t.digitar(pedaco)
+        cap = t.captura(f"estica-{i+1:02d}")
+        caixa = caixa_laranja(cap)
+        if caixa:
+            larguras.append(caixa[2] - caixa[0])
+            alturas.append(caixa[3] - caixa[1])
+    t.captura("estica-final")
+    saltos = [b - a for a, b in zip(alturas, alturas[1:])]
+    registrar("estica: altura cresce sem salto nem tremida",
+              len(alturas) == 5 and all(-2 <= s <= 24 for s in saltos)
+              and alturas[-1] > alturas[0],
+              f"alturas={alturas} saltos={saltos}")
+    registrar("estica: largura estavel enquanto digita",
+              len(larguras) == 5
+              and max(larguras) - min(larguras) <= 6,
+              f"larguras={larguras}")
+    t.tecla("Escape")
+
+
+def cenario_margem(t):
+    """Elton: texto na margem bagunca ao editar. Variacoes:
+    justificado nas duas margens, edicao no meio e no fim,
+    zoom acima e abaixo de 100%."""
+    t.abrir(t.saida / "margem.pdf")
+    t.clicar(326, 75)  # mesa Editar
+    time.sleep(0.8)
+    base = t.captura("margem-01-aberto")
+    x, y = t.pdf_xy(250, 132)  # meio do paragrafo justificado
+    t.duplo(x, y)
+    aberto = t.captura("margem-02-editando")
+    caixa = caixa_laranja(aberto)
+    altura = (caixa[3] - caixa[1]) if caixa else 999
+    registrar("margem: justificado abre sem requebrar (3 linhas)",
+              caixa is not None and altura <= 62,
+              f"caixa={caixa} altura={altura}")
+    # A 3a linha original nao pode sobrar fora da moldura
+    # (era o sintoma: "com" caia e a 3a linha vazava embaixo).
+    from PIL import Image
+    abaixo = Image.open(aberto).convert("RGB").crop(
+        (t.origem[0] + 55, t.origem[1] + 158,
+         t.origem[0] + 420, t.origem[1] + 172))
+    escuros = sum(1 for px in abaixo.getdata() if sum(px) < 240)
+    registrar("margem: terceira linha dentro da moldura",
+              escuros < 30, f"escuros_abaixo={escuros}")
+    t.tecla("BackSpace")
+    t.digitar("s")
+    meio = t.captura("margem-03-meio")
+    caixa2 = caixa_laranja(meio)
+    altura2 = (caixa2[3] - caixa2[1]) if caixa2 else 999
+    registrar("margem: editar no meio nao bagunca o paragrafo",
+              abs(altura2 - altura) <= 4,
+              f"altura {altura} -> {altura2}")
+    t.tecla("ctrl+End")
+    t.digitar(" fim")
+    fim = t.captura("margem-04-fim")
+    caixa3 = caixa_laranja(fim)
+    altura3 = (caixa3[3] - caixa3[1]) if caixa3 else 999
+    registrar("margem: editar no fim cresce no maximo uma linha",
+              altura3 - altura2 <= 22, f"altura {altura2} -> {altura3}")
+    t.tecla("Escape")
+    t.tecla("ctrl+z", "ctrl+z")
+    t.clicar(700, 650)
+    fora = t.captura("margem-05-fora")
+    registrar("margem: desfazer volta a pagina original",
+              pixels_diferentes(base, fora, (360, 230, 730, 300)) < 120,
+              f"pixels={pixels_diferentes(base, fora, (360, 230, 730, 300))}")
+    # Zoom alto e baixo: capturas pra conferir a abertura.
+    for _ in range(6):
+        t.tecla("ctrl+plus")
+    time.sleep(0.8)
+    t.captura("margem-06-zoom-alto")
+    for _ in range(12):
+        t.tecla("ctrl+minus")
+    time.sleep(0.8)
+    t.captura("margem-07-zoom-baixo")
+    t.tecla("ctrl+0")
+
+
 def cenario_ficha(t):
     t.abrir(RAIZ / "testes/ficha-ficticia.pdf")
     base = t.captura("ficha-01-aberta")
@@ -330,7 +534,7 @@ def cenario_paragrafo(t):
     registrar("parágrafo: abrir edição mostra moldura sem bagunçar",
               pixels_diferentes(base, aberto, (350, 200, 900, 330)) > 100)
     t.tecla("Escape")
-    t.clicar(700, 650)  # desseleciona: some a moldura tracejada
+    t.clicar(700, 650)  # desseleciona: some a moldura
     fechado = t.captura("paragrafo-03-fechado")
     registrar("parágrafo: abrir e sair sem digitar não muda a página",
               pixels_diferentes(base, fechado, (350, 200, 900, 400)) < 80)
@@ -566,6 +770,8 @@ def cenario_reconhecimento(t):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--reais", action="store_true")
+    ap.add_argument("--so-margem", action="store_true",
+                    help="so o cenario da margem")
     ap.add_argument("--so-design", action="store_true",
                     help="só o cenário de design da barra (antes/depois)")
     ap.add_argument("--saida", default="/tmp/bigpdfeditor-teste-gui")
@@ -575,11 +781,19 @@ def main():
     gerar_sinteticos(saida)
     t = Tela(saida)
     try:
+        if args.so_margem:
+            cenario_margem(t)
+            print(f"\n{len(OKS)} OK, {len(FALHAS)} falhas. Capturas em {saida}")
+            return 1 if FALHAS else 0
         if args.so_design:
             cenario_design_barra(t)
             print(f"\n{len(OKS)} OK, {len(FALHAS)} falhas. Capturas em {saida}")
             return 1 if FALHAS else 0
         cenario_telefone(t)
+        cenario_declaracao(t)
+        cenario_vizinhos(t)
+        cenario_estica_suave(t)
+        cenario_margem(t)
         cenario_ficha(t)
         cenario_paragrafo(t)
         cenario_fonte_painel(t)

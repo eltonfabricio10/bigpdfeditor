@@ -96,7 +96,15 @@ pub(in super::super::super) fn posicionar_editores(app: &Compartilhado, widgets:
                         formato_editor.nome_fonte = bloco.fonte_original.clone();
                     }
                     formato_editor.escala_horizontal = 1.0;
-                    formato_editor.espacamento_palavras = 0.0;
+                    // Espaçamento de palavras NÃO zera na
+                    // medida: a tag do editor aplica o Tw do
+                    // PDF e a distribuição do justificado soma
+                    // por cima — medir sem Tw contava o respiro
+                    // duas vezes, a linha cheia estourava a
+                    // margem e a última palavra caía pra linha
+                    // de baixo ao abrir (bagunça na margem,
+                    // foto do Elton). Medir com Tw, a
+                    // distribuição só completa o que falta.
                     // Small caps pelos trechos: medir tudo no
                     // tamanho base alargava o editor do título
                     // (Aula 29) muito além da área reconhecida.
@@ -397,7 +405,21 @@ pub(in super::super::super) fn posicionar_editores(app: &Compartilhado, widgets:
                                 largura_editor,
                                 &formato_editor,
                                 escala_trechos,
-                            ))
+                            )
+                            // Medida de verdade no Pango, com a
+                            // fonte que a tela vai usar: a conta
+                            // interna mede na fonte do documento
+                            // e a substituta mais larga quebrava
+                            // a linha cheia na margem ao abrir,
+                            // mesmo com fator interno 1 (Elton:
+                            // "texto na margem bagunca continua").
+                            .min(fator_pango_editor(
+                                widgets,
+                                bloco,
+                                largura_editor,
+                                a.zoom,
+                                &a,
+                            )))
                         .max(1.0),
                         trechos: bloco.trechos.clone(),
                         espacamento: (
@@ -602,4 +624,133 @@ pub(in super::super::super) fn posicionar_editores(app: &Compartilhado, widgets:
         }
     }
     mostrar_sugestao(app, widgets);
+}
+
+/// Fator de abertura medido no Pango com a família que o
+/// editor realmente usa (embutida/exata ou substituta do
+/// sistema), trechos de estilo e Tc/Tw incluídos. A conta
+/// interna mede na fonte do documento; quando a substituta
+/// é mais larga, só o Pango sabe quanto encolher pra linha
+/// cheia não quebrar na margem ao abrir.
+fn fator_pango_editor(
+    widgets: &Tela,
+    bloco: &Bloco,
+    largura_editor: f64,
+    zoom: f64,
+    a: &App,
+) -> f64 {
+    if bloco.eh_inserido() || bloco.formato.nome_fonte.is_some() || zoom <= 0.0 {
+        return 1.0;
+    }
+    let familia = bloco
+        .fonte_original
+        .as_ref()
+        .and_then(|nome| {
+            a.fontes_tela.get(&bigpdfeditor::fonte_tela::chave_cache(
+                nome,
+                bloco.fonte_recurso.as_deref(),
+                bloco.pagina,
+                &bloco.texto_original,
+            ))
+        })
+        .map(|f| f.familia_principal(bloco.formato.familia))
+        .unwrap_or_else(|| bloco.formato.familia.nome_tela().to_string());
+    let escala = gtk4::pango::SCALE as f64;
+    let mut desc = gtk4::pango::FontDescription::new();
+    desc.set_family(&familia);
+    desc.set_absolute_size(bloco.formato.tamanho * zoom * escala);
+    if bloco.formato.negrito && bloco.trechos.is_empty() {
+        desc.set_weight(gtk4::pango::Weight::Bold);
+    }
+    if bloco.formato.italico && bloco.trechos.is_empty() {
+        desc.set_style(gtk4::pango::Style::Italic);
+    }
+    let linhas = reflow::linhas_texto_original(bloco);
+    let mut inicio_linha = 0usize;
+    let mut mais_larga = 0.0f64;
+    for (indice, linha) in linhas.iter().enumerate() {
+        let layout = widgets.texto.create_pango_layout(Some(linha));
+        layout.set_font_description(Some(&desc));
+        let attrs = gtk4::pango::AttrList::new();
+        // Tc em tudo, Tc+Tw nos espaços: igual às tags.
+        let tc = (bloco.formato.espacamento_letras * zoom * escala).round() as i32;
+        if tc > 0 {
+            let mut attr = gtk4::pango::AttrInt::new_letter_spacing(tc);
+            attr.set_start_index(0);
+            attr.set_end_index(linha.len() as u32);
+            attrs.insert(attr);
+        }
+        let tw = ((bloco.formato.espacamento_letras + bloco.formato.espacamento_palavras)
+            * zoom
+            * escala)
+            .round() as i32;
+        if tw > 0 {
+            for (byte, c) in linha.char_indices() {
+                if c == ' ' {
+                    let mut attr = gtk4::pango::AttrInt::new_letter_spacing(tw);
+                    attr.set_start_index(byte as u32);
+                    attr.set_end_index((byte + 1) as u32);
+                    attrs.insert(attr);
+                }
+            }
+        }
+        // Trechos de estilo da linha (negrito no fim conta).
+        let fim_linha = inicio_linha + linha.chars().count();
+        for trecho in &bloco.trechos {
+            let de = trecho.inicio.max(inicio_linha);
+            let ate = trecho.fim.min(fim_linha);
+            if de >= ate {
+                continue;
+            }
+            let byte_de: usize = linha
+                .chars()
+                .take(de - inicio_linha)
+                .map(|c| c.len_utf8())
+                .sum();
+            let byte_ate: usize = linha
+                .chars()
+                .take(ate - inicio_linha)
+                .map(|c| c.len_utf8())
+                .sum();
+            if trecho.negrito {
+                let mut attr = gtk4::pango::AttrInt::new_weight(gtk4::pango::Weight::Bold);
+                attr.set_start_index(byte_de as u32);
+                attr.set_end_index(byte_ate as u32);
+                attrs.insert(attr);
+            }
+            if trecho.italico {
+                let mut attr = gtk4::pango::AttrInt::new_style(gtk4::pango::Style::Italic);
+                attr.set_start_index(byte_de as u32);
+                attr.set_end_index(byte_ate as u32);
+                attrs.insert(attr);
+            }
+            if let Some(tamanho) = trecho.tamanho {
+                let mut attr = gtk4::pango::AttrSize::new_size_absolute(
+                    (tamanho * zoom * escala).round() as i32,
+                );
+                attr.set_start_index(byte_de as u32);
+                attr.set_end_index(byte_ate as u32);
+                attrs.insert(attr);
+            }
+        }
+        layout.set_attributes(Some(&attrs));
+        let recuo = if indice == 0 {
+            bloco.formato.recuo_primeira_linha.max(0.0)
+        } else {
+            0.0
+        };
+        let largura = layout.pixel_size().0 as f64 / zoom + recuo;
+        mais_larga = mais_larga.max(largura);
+        inicio_linha = fim_linha + 1;
+    }
+    // Folga pro respiro interno do GtkTextView
+    // (borda/padding/cursor): medir encostado no
+    // alvo quebrava a linha cheia mesmo cabendo
+    // no layout do Pango.
+    let alvo = (largura_editor - 10.0).max(1.0);
+    if mais_larga <= alvo {
+        1.0
+    } else {
+        (alvo / mais_larga).clamp(0.80, 1.0)
+    }
 }

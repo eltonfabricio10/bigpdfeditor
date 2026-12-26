@@ -43,7 +43,6 @@ pub(super) fn desenhar_formas_selecao(
     {
         contexto.set_source_rgba(0.85, 0.2, 0.55, 0.75);
         contexto.set_line_width(1.0 / zoom.max(0.1));
-        contexto.set_dash(&[5.0 / zoom.max(0.1), 4.0 / zoom.max(0.1)], 0.0);
         if let Some(x) = guia_x {
             contexto.move_to(x, 0.0);
             contexto.line_to(x, altura);
@@ -54,7 +53,6 @@ pub(super) fn desenhar_formas_selecao(
             contexto.line_to(largura, y);
             let _ = contexto.stroke();
         }
-        contexto.set_dash(&[], 0.0);
     }
 
     // Itens da seleção destacados e o retângulo visível
@@ -62,7 +60,7 @@ pub(super) fn desenhar_formas_selecao(
     // seleção invisível (só os itens demarcados, sem a
     // área que foi escolhida). Fundo translúcido só
     // desenhando o retângulo; soltou, fica só o contorno
-    // tracejado e o contorno dos itens, sem fundo por cima
+    // sólido e o contorno dos itens, sem fundo por cima
     // do conteúdo (jeito dos outros programas).
     if let Some(sel) = &a.selecao_area
         && sel.pagina == pagina
@@ -84,7 +82,6 @@ pub(super) fn desenhar_formas_selecao(
             }
             contexto.set_source_rgba(0.1, 0.45, 0.95, 0.9);
             contexto.set_line_width(1.4 / zoom.max(0.1));
-            contexto.set_dash(&[6.0 / zoom.max(0.1), 4.0 / zoom.max(0.1)], 0.0);
             contexto.rectangle(
                 sel.retangulo.x,
                 sel.retangulo.y,
@@ -92,7 +89,6 @@ pub(super) fn desenhar_formas_selecao(
                 sel.retangulo.altura,
             );
             let _ = contexto.stroke();
-            contexto.set_dash(&[], 0.0);
         }
         contexto.set_source_rgba(0.95, 0.55, 0.1, 0.85);
         contexto.set_line_width(1.2 / zoom.max(0.1));
@@ -203,11 +199,9 @@ pub(super) fn desenhar_formas_selecao(
                 contexto.set_source_rgba(0.1, 0.45, 0.95, 0.45);
                 contexto.set_line_width(1.2 / zoom.max(0.1));
             }
-            contexto.set_dash(&[6.0 / zoom.max(0.1), 4.0 / zoom.max(0.1)], 0.0);
             contexto.move_to(x1, y1);
             contexto.line_to(x2, y2);
             let _ = contexto.stroke();
-            contexto.set_dash(&[], 0.0);
             if ativa {
                 let textos = a.textos();
                 let nome = match qual {
@@ -280,12 +274,8 @@ pub(super) fn desenhar_formas_selecao(
         contexto.scale(zoom, zoom);
         contexto.set_source_rgba(0.25, 0.45, 0.9, 0.95);
         contexto.set_line_width(1.6 / zoom.max(0.1));
-        if matches!(a.selecao, Selecao::Forma(_)) {
-            contexto.set_dash(&[5.0 / zoom.max(0.1), 4.0 / zoom.max(0.1)], 0.0);
-        }
         contexto.rectangle(area.x, area.y, area.largura, area.altura);
         let _ = contexto.stroke();
-        contexto.set_dash(&[], 0.0);
         desenhar_alcas(contexto, area, zoom);
         contexto.restore().ok();
     }
@@ -293,7 +283,7 @@ pub(super) fn desenhar_formas_selecao(
 
 /// Alfa do fundo do retângulo de seleção: translúcido leve
 /// só enquanto arrasta desenhando; depois de soltar, sem
-/// fundo — só contorno tracejado e contorno dos itens.
+/// fundo — só contorno sólido e contorno dos itens.
 fn fundo_selecao_area(desenhando: bool) -> Option<f64> {
     desenhando.then_some(0.10)
 }

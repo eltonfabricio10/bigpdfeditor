@@ -123,6 +123,12 @@ pub fn altura_editor_bloco(bloco: &Bloco) -> f64 {
         return (linhas_bloco(bloco) as f64 * altura_linha).max(altura_linha);
     }
     if !bloco.foi_editado() {
+        // Linha única com área reconhecida alta demais
+        // (foto "Cana"): caixa abraça a linha, sem cobrir
+        // a de cima nem a de baixo.
+        if linhas_originais_bloco(bloco) <= 1.0 {
+            return bloco.area.altura.min(altura_linha * 1.15);
+        }
         return bloco.area.altura.max(altura_linha * 0.8);
     }
     if bloco.texto.trim().is_empty() {
@@ -212,7 +218,11 @@ pub fn area_bloco(bloco: &Bloco) -> Retangulo {
         (linhas_bloco(bloco) as f64 * bloco.formato.altura_linha())
             .max(bloco.formato.altura_linha())
     } else if !bloco.foi_editado() {
-        bloco.area.altura
+        if linhas_originais_bloco(bloco) <= 1.0 {
+            bloco.area.altura.min(bloco.formato.altura_linha() * 1.15)
+        } else {
+            bloco.area.altura
+        }
     } else if bloco.texto.trim().is_empty() {
         let quebras = bloco.texto.matches('\n').count() as f64;
         let excesso = (quebras - (linhas_originais_bloco(bloco) - 1.0)).max(0.0);
@@ -261,7 +271,17 @@ pub fn area_bloco(bloco: &Bloco) -> Retangulo {
     } else {
         (bloco.area.x + bloco.deslocamento.0, largura)
     };
-    Retangulo::new(x, bloco.area.y + bloco.deslocamento.1, largura, altura)
+    // Área reconhecida mais alta que a caixa de uma linha:
+    // centra na tinta em vez de pendurar pra baixo cobrindo
+    // a linha vizinha (foto "Cana").
+    let y = bloco.area.y
+        + bloco.deslocamento.1
+        + if !bloco.foi_editado() && altura < bloco.area.altura {
+            (bloco.area.altura - altura) / 2.0
+        } else {
+            0.0
+        };
+    Retangulo::new(x, y, largura, altura)
 }
 
 /// Altura do editor do parágrafo: clicar pra editar NÃO

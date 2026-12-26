@@ -63,23 +63,56 @@ fn trecho_no_branco(linha: &LinhaTexto, campo: &Campo) -> String {
             let x_fim = linha.area.x + crate::reflow::largura_texto(&ate_fim, &formato) * escala;
             let sobrepoe = x_fim > campo.area.x + 4.0 && x_grupo < campo.area.direita() - 4.0;
             if sobrepoe {
+                // Texto antes do branco só é valor se estiver
+                // desenhado SOBRE o branco (cópia preenchida:
+                // "Maria ____", o valor ocupa o começo do
+                // branco e os underscores que sobram vêm
+                // depois). Rótulo impresso ("Eu, ____,")
+                // termina antes do branco começar — capturar
+                // ele fazia a edição abrir já com o rótulo
+                // copiado dentro da caixa (foto do Elton).
+                // Sem a escala da linha: na cópia preenchida
+                // o texto fundido é mais largo que a linha
+                // impressa e a escala comprimia as posições,
+                // escondendo o valor sobre o branco ("19"
+                // dentro dos parênteses). A métrica da fonte
+                // no tamanho da linha posiciona o bastante,
+                // com a folga de 4pt dos dois lados.
+                let sobre_branco = |de: usize, ate: usize| {
+                    let x_de = linha.area.x
+                        + crate::reflow::largura_texto(
+                            &caracteres[..de].iter().collect::<String>(),
+                            &formato,
+                        );
+                    let x_ate = linha.area.x
+                        + crate::reflow::largura_texto(
+                            &caracteres[..ate].iter().collect::<String>(),
+                            &formato,
+                        );
+                    x_ate > campo.area.x + 4.0 && x_de < campo.area.direita() - 4.0
+                };
                 let esquerda: String = caracteres[fim_anterior..inicio].iter().collect();
                 if let Some(pos) = esquerda.rfind(['(', '[']) {
                     let dentro = esquerda[pos + 1..]
                         .trim()
                         .trim_matches(|c| matches!(c, ')' | ']' | ',' | '.' | ':' | ';'))
                         .trim();
-                    if dentro.chars().any(|c| c.is_alphanumeric()) {
+                    let inicio_dentro = fim_anterior + esquerda[..=pos].chars().count();
+                    if dentro.chars().any(|c| c.is_alphanumeric())
+                        && sobre_branco(inicio_dentro, inicio)
+                    {
                         return dentro.to_string();
                     }
                 } else if fim_anterior == 0 {
                     // Valor fundido no começo da linha, antes
                     // do primeiro branco ("Maria ____"): sem
-                    // ":" é valor, com ":" é rótulo impresso.
+                    // ":" e sobre o branco é valor; "Eu, ____"
+                    // é rótulo impresso e fica fora.
                     let esquerda = esquerda.trim();
                     if !esquerda.is_empty()
                         && !esquerda.ends_with(':')
                         && esquerda.chars().any(|c| c.is_alphabetic())
+                        && sobre_branco(0, inicio)
                     {
                         return esquerda.to_string();
                     }

@@ -312,7 +312,7 @@ pub(super) fn desenhar_coberturas(
         }
     }
     {
-        // Moldura dos blocos: contorno laranja tracejado, sem
+        // Moldura dos blocos: contorno laranja sólido, sem
         // fundo — bem diferente do fundo azul do preencher,
         // pra olhar e saber o que é o quê.
         for (i, bloco) in a.estado.blocos.iter().enumerate() {
@@ -370,10 +370,10 @@ pub(super) fn desenhar_coberturas(
             } else {
                 contexto.set_source_rgba(0.85, 0.45, 0.1, 0.95);
             }
+            // Borda sólida sempre (pedido do Elton): hover,
+            // seleção, edição e sobreposição mudam a cor,
+            // nunca o traço.
             contexto.set_line_width(1.4);
-            if !editando && !sobrepoe {
-                contexto.set_dash(&[4.0, 3.0], 0.0);
-            }
             // Moldura justa na área reconhecida (tinta),
             // 2pt de respiro: levantar 0,18*tamanho punha a
             // caixa do título de 60pt 11pt acima da tinta,
@@ -387,7 +387,6 @@ pub(super) fn desenhar_coberturas(
                 zoom,
             );
             let _ = contexto.stroke();
-            contexto.set_dash(&[], 0.0);
             if selecionado && !editando {
                 // Alças de largura (esquerda/direita, no meio):
                 // arrastar estica/diminui e o texto requebra.

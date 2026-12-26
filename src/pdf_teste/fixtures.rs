@@ -332,3 +332,28 @@ pub fn criar_linha_telefone(destino: &Path) -> Result<(), String> {
     recursos.set("Font", Object::Dictionary(fontes));
     finalizar(&mut doc, d, recursos, Vec::new(), None, destino)
 }
+
+/// Declaração com rótulo curto antes do branco, sem
+/// dois-pontos (foto do Elton, dados fictícios):
+/// "Eu, ____________________, declaro..." — o "Eu,"
+/// impresso é rótulo, não valor do campo; entrar na
+/// edição abre vazio.
+pub fn criar_declaracao_eu(destino: &Path) -> Result<(), String> {
+    let mut doc = Document::with_version("1.5");
+    let mut d = Desenho { ops: Vec::new() };
+    d.texto(56.0, 90.0, 14.0, "F1", "Declaração fictícia");
+    d.texto(
+        56.0,
+        140.0,
+        12.0,
+        "F1",
+        "Eu, ____________________________, declaro que li o documento.",
+    );
+    d.texto(56.0, 190.0, 12.0, "F1", "Assinatura: ____________________");
+    let f1 = fonte_padrao(&mut doc, "Helvetica");
+    let mut fontes = Dictionary::new();
+    fontes.set("F1", Object::Reference(f1));
+    let mut recursos = Dictionary::new();
+    recursos.set("Font", Object::Dictionary(fontes));
+    finalizar(&mut doc, d, recursos, Vec::new(), None, destino)
+}
