@@ -52,54 +52,7 @@ pub fn construir(
     let idioma = config.idioma_em_uso();
     aplicar_locale(idioma);
     let textos = idioma.textos();
-    let app: Compartilhado = Rc::new(RefCell::new(App {
-        config,
-        idioma,
-        estado: Estado::default(),
-        historico: Historico::new(),
-        documento: None,
-        caminho: None,
-        pagina: 0,
-        tamanhos: Vec::new(),
-        tamanhos_originais: Vec::new(),
-        fontes_tela: HashMap::new(),
-        fontes_temp: Vec::new(),
-        fontes_registradas: HashMap::new(),
-        manter_proporcao: true,
-        cortando: None,
-        inserindo_caixa_texto: false,
-        inserindo_forma: None,
-        guia: None,
-        hover: None,
-        mostrar_margens: false,
-        margem_hover: None,
-        selecao_area: None,
-        espaco: false,
-        zoom: 1.0,
-        zoom_previa: false,
-        escala_tela: 1.0,
-        selecao: Selecao::Nenhuma,
-        mesa: Mesa::Preencher,
-        editando_bloco: false,
-        edicao_congelada: None,
-        editando_campo: false,
-        paginas_detectadas: HashSet::new(),
-        detectando: HashSet::new(),
-        imagens_originais: Vec::new(),
-        cache: HashMap::new(),
-        cache_ordem: VecDeque::new(),
-        superficies_imagem: HashMap::new(),
-        superficies_imagem_ordem: VecDeque::new(),
-        retrato_pendente: false,
-        arrasto: None,
-        alterado: false,
-        original_desatualizado: false,
-        impressao_original: None,
-        salvando: false,
-        senha: None,
-        cifrado: false,
-        caminhos: Vec::new(),
-    }));
+    let app: Compartilhado = Rc::new(RefCell::new(App::novo(config, idioma)));
 
     let janela = libadwaita::ApplicationWindow::new(aplicativo);
     janela.set_title(Some("BigPDFEditor"));
@@ -168,7 +121,7 @@ pub fn construir(
     mesa_editar.set_group(Some(&mesa_preencher));
     mesa_preencher.set_active(true);
     mesa_preencher.set_tooltip_text(Some(textos.preencher));
-    mesa_editar.set_tooltip_text(Some(textos.editar_texto));
+    mesa_editar.set_tooltip_text(Some(textos.menu_editar));
     let mesas = gtk4::Box::new(gtk4::Orientation::Horizontal, 0);
     mesas.add_css_class("linked");
     mesas.append(&mesa_preencher);
@@ -439,7 +392,7 @@ pub fn construir(
         acao_salvar,
         acao_fechar,
         acoes_menu: RefCell::new(Vec::new()),
-        menu_estado: Cell::new(None),
+        menu_estado: RefCell::new(None),
         menu_hover: MenuHover {
             subs: RefCell::new(Vec::new()),
             classicos: RefCell::new(Vec::new()),
@@ -511,14 +464,7 @@ pub fn construir(
             {
                 let mut a = app2.borrow_mut();
                 a.mesa = mesa;
-                a.selecao = Selecao::Nenhuma;
-                a.editando_bloco = false;
-                a.editando_campo = false;
-                a.hover = None;
-                a.selecao_area = None;
-                a.inserindo_caixa_texto = false;
-                a.inserindo_forma = None;
-                a.cortando = None;
+                a.limpar_interacao();
             }
             atualizar(&app2, &widgets2);
         });

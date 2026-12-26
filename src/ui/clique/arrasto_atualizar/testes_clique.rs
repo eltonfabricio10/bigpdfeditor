@@ -264,26 +264,141 @@ pub(in super::super) fn encaixe_na_borda_e_leve_e_solta() {
 fn redimensionar_nao_ultrapassa_a_folha() {
     use bigpdfeditor::modelo::Retangulo;
     let pagina = (595.0, 842.0);
-    // Canto inferior direito arrastado pra fora: para na
-    // borda, canto oposto parado, proporção mantida.
+    // Canto inferior direito arrastado pra fora, com
+    // proporção: para na borda, canto oposto parado,
+    // proporção mantida.
     let ini = Retangulo::new(400.0, 700.0, 100.0, 50.0);
     let n = super::super::redimensionar_area(ini, (1, 1), 500.0, 500.0, true);
-    let n = super::super::prender_na_pagina(n, ini, (1, 1), pagina);
+    let n = super::super::prender_na_pagina(n, ini, (1, 1), pagina, true);
     assert!(n.direita() <= 595.0 && n.baixo() <= 842.0, "{n:?}");
     assert_eq!((n.x, n.y), (400.0, 700.0));
     assert!((n.largura / n.altura - 2.0).abs() < 0.01, "{n:?}");
-    // Canto superior esquerdo pra fora: dentro da folha,
-    // direita/baixo parados, proporção mantida.
+    // Canto superior esquerdo pra fora, SEM proporção:
+    // cada eixo para sozinho na borda dele e a alça segue
+    // o cursor até o canto da folha. O encolhimento
+    // conjunto antigo parava em x=67 com o cursor em -400,
+    // inventando proporção que ninguém pediu.
     let ini = Retangulo::new(100.0, 100.0, 200.0, 100.0);
     let n = super::super::redimensionar_area(ini, (-1, -1), -500.0, -500.0, false);
-    let n = super::super::prender_na_pagina(n, ini, (-1, -1), pagina);
+    let n = super::super::prender_na_pagina(n, ini, (-1, -1), pagina, false);
+    assert_eq!((n.x, n.y, n.direita(), n.baixo()), (0.0, 0.0, 300.0, 200.0));
+    // Mesmo canto COM proporção: encolhe junto pra caber,
+    // direita/baixo parados, proporção mantida.
+    let n = super::super::redimensionar_area(ini, (-1, -1), -500.0, -500.0, true);
+    let n = super::super::prender_na_pagina(n, ini, (-1, -1), pagina, true);
     assert!(n.x >= 0.0 && n.y >= 0.0, "{n:?}");
     assert_eq!((n.direita(), n.baixo()), (300.0, 200.0));
-    assert!((n.largura / n.altura - 7.0 / 6.0).abs() < 0.01, "{n:?}");
-    // Lado direito pra fora: só largura para na borda.
+    assert!((n.largura / n.altura - 2.0).abs() < 0.01, "{n:?}");
+    // Lado direito pra fora, sem proporção: só largura
+    // para na borda.
     let n = super::super::redimensionar_area(ini, (1, 0), 900.0, 0.0, false);
-    let n = super::super::prender_na_pagina(n, ini, (1, 0), pagina);
+    let n = super::super::prender_na_pagina(n, ini, (1, 0), pagina, false);
     assert_eq!((n.direita(), n.altura), (595.0, 100.0));
+    // Lado direito COM proporção perto do pé da folha: a
+    // altura que acompanha centrada também não sai da
+    // folha, e a proporção não quebra encostando.
+    let ini = Retangulo::new(100.0, 700.0, 200.0, 100.0);
+    let n = super::super::redimensionar_area(ini, (1, 0), 900.0, 0.0, true);
+    let n = super::super::prender_na_pagina(n, ini, (1, 0), pagina, true);
+    assert!(
+        n.direita() <= 595.0 && n.y >= 0.0 && n.baixo() <= 842.0,
+        "{n:?}"
+    );
+    assert!((n.largura / n.altura - 2.0).abs() < 0.01, "{n:?}");
+    assert_eq!(n.x, 100.0);
+}
+
+#[test]
+fn encaixe_com_lado_oposto_perto_da_borda_nao_passa_dela() {
+    use bigpdfeditor::modelo::Retangulo;
+    let pagina = (595.0, 842.0);
+    // Direita a 10pt da borda esquerda: encaixar a
+    // esquerda no 0 dá largura 10, sem empurrar a borda
+    // pra -6 com a guia acesa (piso antigo de 16pt).
+    let ini = Retangulo::new(2.0, 100.0, 8.0, 50.0);
+    let n = super::super::redimensionar_area(ini, (-1, 0), -3.0, 0.0, false);
+    let (n, guia_x, _) = super::super::encaixar_borda_pagina(n, ini, (-1, 0), pagina, 5.0);
+    assert_eq!((n.x, n.direita(), guia_x), (0.0, 10.0, Some(0.0)));
+    // Elemento pequeno não pula pro mínimo de conforto ao
+    // pegar a alça, e encolher para no piso sem inverter.
+    let n = super::super::redimensionar_area(ini, (-1, 0), 100.0, 0.0, false);
+    assert_eq!((n.largura, n.direita()), (4.0, 10.0));
+    // Esquerda a 10pt da borda direita: idem, sem passar
+    // de 595.
+    let ini = Retangulo::new(585.0, 100.0, 8.0, 50.0);
+    let n = super::super::redimensionar_area(ini, (1, 0), 3.0, 0.0, false);
+    let (n, guia_x, _) = super::super::encaixar_borda_pagina(n, ini, (1, 0), pagina, 5.0);
+    assert_eq!((n.x, n.direita(), guia_x), (585.0, 595.0, Some(595.0)));
+}
+
+#[test]
+fn alca_de_largura_do_bloco_encaixa_e_volta_exata() {
+    use bigpdfeditor::modelo::Retangulo;
+    // Parágrafo em x=56, largura 400; margem direita em
+    // 539 (595-56), borda da página em 595.
+    let ini = Retangulo::new(56.0, 100.0, 400.0, 60.0);
+    let linhas = [539.0, 595.0];
+    let arrastar = |dx: f64| {
+        super::super::arrastar_largura_bloco(ini, 400.0, 0.0, 0.0, 1, dx, 40.0, 539.0, &linhas, 5.0)
+    };
+    // Longe da margem: segue o cursor, sem guia.
+    assert_eq!(arrastar(50.0), (50.0, 0.0, None));
+    // Borda a 3pt da margem: encosta e guia acende.
+    assert_eq!(arrastar(80.0), (83.0, 0.0, Some(539.0)));
+    // Continuou: solta (teto da página segura em 539 de
+    // largura, borda em 595 — guia da borda, sem ímã na
+    // margem).
+    assert_eq!(arrastar(200.0), (139.0, 0.0, Some(595.0)));
+    // Voltou pra onde estava: extra/deslocamento exatos
+    // de antes, sem marcar edição.
+    assert_eq!(arrastar(0.0), (0.0, 0.0, None));
+    // Mínimo não inverte nem zera: estreitar além para
+    // no mínimo do conteúdo.
+    assert_eq!(arrastar(-900.0).0, 40.0 - 400.0);
+    // Rótulo de linha única: caixa desenhada (52) maior
+    // que a área (40) e mínimo do conteúdo (57) maior que
+    // a caixa — pegar a alça e voltar não pula de tamanho
+    // nem liga largura_extra.
+    let rotulo = Retangulo::new(56.0, 100.0, 52.0, 14.0);
+    let (extra, desloc_x, _) = super::super::arrastar_largura_bloco(
+        rotulo, 40.0, 0.0, 0.0, 1, 0.0, 57.0, 539.0, &linhas, 5.0,
+    );
+    assert_eq!((extra, desloc_x), (0.0, 0.0));
+    // Estreitar o rótulo para na caixa desenhada (não
+    // desce do mínimo do conteúdo requebrando em 2).
+    let (extra, _, _) = super::super::arrastar_largura_bloco(
+        rotulo, 40.0, 0.0, 0.0, 1, -30.0, 57.0, 539.0, &linhas, 5.0,
+    );
+    assert_eq!(extra, 0.0);
+    // Alça esquerda: direita parada, deslocamento anda
+    // junto; voltar devolve os dois exatos.
+    let ini_esq = Retangulo::new(100.0, 100.0, 356.0, 60.0);
+    let (extra, desloc_x, guia) = super::super::arrastar_largura_bloco(
+        ini_esq,
+        356.0,
+        10.0,
+        5.0,
+        -1,
+        -41.0,
+        40.0,
+        456.0,
+        &[56.0, 0.0],
+        5.0,
+    );
+    assert_eq!((extra, desloc_x, guia), (44.0, -39.0, Some(56.0)));
+    let (extra, desloc_x, _) = super::super::arrastar_largura_bloco(
+        ini,
+        400.0,
+        10.0,
+        5.0,
+        -1,
+        0.0,
+        40.0,
+        456.0,
+        &[56.0, 0.0],
+        5.0,
+    );
+    assert_eq!((extra, desloc_x), (10.0, 5.0));
 }
 
 #[test]

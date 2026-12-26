@@ -16,8 +16,10 @@
 </p>
 
 Irmão do **BigPDFView** (leitor leve focado em imprimir), o
-BigPDFEditor é a mesa de trabalho: **uma mesa só**, sem trocar de
-modo. O clique decide pelo que está embaixo dele.
+BigPDFEditor tem **duas mesas**, Preencher e Editar, com seletor
+na barra de cima: cada mesa só acerta os alvos dela (campo e
+caixinha no Preencher; parágrafo, imagem do documento e forma
+no Editar; imagem colocada, como a assinatura, mexe nas duas).
 
 > **Estado: alpha, em testes reais.** O app já faz o trabalho
 > principal e tem suíte de testes, mas ainda está sendo ajustado
@@ -25,15 +27,19 @@ modo. O clique decide pelo que está embaixo dele.
 > resultado — o original só é sobrescrito se você pedir
 > "Salvar no original" e confirmar.
 
+A abordagem do projeto — folha remendada com precisão,
+escopo congelado até Preencher e Editar firmarem — está em
+[`docs/abordagem.md`](docs/abordagem.md).
+
 ## O que ele faz
 
-- **Clicou na linha ou na caixinha — preenche.** Digita alinhado
+- **Na mesa Preencher, clicou na linha ou na caixinha — preenche.** Digita alinhado
   na linha, Tab pula pra próxima, X nas caixinhas, data de hoje
   num clique, assinatura guardada como imagem num clique (fundo
   branco vira transparente) e dados guardados (nome, endereço,
   telefone…) sugeridos pelo rótulo do campo — sugestão visível,
   nunca preenchida escondido. Tudo guardado só no seu computador.
-- **Clicou no parágrafo — reescreve.** O parágrafo vira um bloco
+- **Na mesa Editar, clicou no parágrafo — reescreve.** O parágrafo vira um bloco
   único que quebra na margem e empurra o resto pra baixo (ou puxa
   pra cima ao encolher); o que estoura continua em página nova e
   palavra gigante quebra sem vazar. Enter só quebra a linha, sem
@@ -44,31 +50,40 @@ modo. O clique decide pelo que está embaixo dele.
   Dimensionar até a borda da página tem encaixe leve: encosta
   perto da borda e solta ao continuar arrastando, com a alça
   seguindo o cursor — sem ímã prendendo.
-- **Forma e linha do documento são elemento.** Inserir forma
-  (retângulo, elipse, linha, seta, triângulo) e caixa de texto
-  nova pelo menu Inserir, pela lateral ou pelo clique direito;
-  a caixa nasce selecionada e digitando, 1 clique move e
-  2 cliques edita. Linha vetorial que já está no PDF
-  (separador, sublinhado, borda de tabela) também clica e vira
-  elemento: mover, redimensionar, mudar cor/espessura e
-  apagar, sem duplicar o original na cópia. Linha de campo
-  continua campo — preencher tem prioridade.
+- **Forma e caixa de texto nascem onde você clica.** Inserir
+  forma (retângulo, elipse, linha, seta, triângulo) ou caixa de
+  texto pelo menu Inserir ou pelo clique direito arma o modo;
+  o próximo clique na folha coloca a forma centrada no ponto
+  clicado, ou cria a caixa ali, já selecionada e digitando
+  (1 clique move, 2 cliques edita; Esc cancela antes de
+  colocar). Inserir imagem pede o arquivo e coloca no meio da
+  página, ou substitui a imagem selecionada. Linha vetorial
+  que já está no PDF (separador, sublinhado, borda de tabela)
+  não é alvo de clique: ela vira elemento quando o retângulo
+  de seleção (arrastar no branco, mesa Editar) a pega — aí
+  move, redimensiona, muda cor/espessura e apaga, sem duplicar
+  o original na cópia.
 - **Clicou em área em branco — não acontece nada.** Editor só
   abre onde já tem campo, texto ou imagem.
 - **Preencher e reescrever não se misturam:** campo de
   preenchimento tem fundo azul; parágrafo editável tem contorno
-  laranja tracejado, sem fundo. Clicou num, abre aquele — nunca
-  o outro por cima.
+  laranja tracejado, sem fundo. Cada mesa só enxerga os alvos
+  dela no clique, no hover, no arrasto e no clique direito;
+  trocar de mesa limpa a seleção.
 - **Barra de cima numa linha só**, nesta ordem: Menu, Abrir,
-  Salvar cópia, Desfazer/Refazer, Data, Assinatura, lupa−,
-  percentual, lupa+, página atual/total e mostrar/ocultar a
-  lateral — tudo nomeado ou com dica. O **menu é agrupado**:
-  Arquivo (abrir, salvar cópia, salvar no original, fechar),
-  Editar (desfazer,
-  refazer, copiar, apagar seleção), Inserir (imagem, página
-  em branco, data, assinatura), Página (girar, apagar,
-  margens), Ver (zoom, lateral esquerda/direita, ocultar
-  lateral F9, tema) e Programa (configurações, sobre).
+  Salvar cópia, seletor Preencher/Editar, Desfazer/Refazer,
+  Data, Assinatura, lupa−, percentual, lupa+, página
+  anterior/atual/total/próxima e mostrar/ocultar a lateral —
+  tudo nomeado ou com dica (a dica cita o atalho). O **menu é
+  agrupado**: Arquivo (abrir, salvar cópia, salvar no
+  original, fechar documento, sair), Editar (desfazer, refazer,
+  copiar, colar, apagar selecionados, apagar campo,
+  configurações), Inserir (caixa de texto, imagem, forma),
+  Página (inserir página em branco, girar, duplicar, apagar,
+  margens), Exibir (zoom, posição da lateral, mostrar/ocultar
+  lateral F9, tema) e Ajuda (atalhos, como usar, sobre). A
+  barra clássica Arquivo|Editar|… no topo é alternativa ao
+  botão menu (Configurações).
 - **Rolagem contínua:** as páginas ficam empilhadas e rolar
   atravessa de uma pra outra, sem botão de trocar página.
 - **Painel lateral de edição**, à direita da folha, com nome em
@@ -79,9 +94,11 @@ modo. O clique decide pelo que está embaixo dele.
   linhas, recuo da primeira linha e o nome real da fonte
   original); imagem mostra girar, tamanho exato em cm, recortar,
   brilho/contraste/saturação, preto e branco, transparência,
-  sombra, propriedades, substituir e apagar; sem seleção, o
-  documento (inserir imagem, girar página, inserir página em
-  branco, apagar página e as margens do layout em cm).
+  sombra, propriedades, substituir e apagar; sem seleção, na
+  mesa Preencher os dados guardados, e na mesa Editar o
+  documento (página: inserir em branco, girar, duplicar,
+  apagar; layout: margens em cm). Inserir caixa/forma/imagem
+  mora no menu Inserir e no clique direito, não na lateral.
   **Alinhar na folha** (centro, margens, topo e base) vale pra
   imagem e parágrafo, com guias de encaixe ao arrastar. Sem
   documento, painel nenhum na tela vazia. A lateral pode ser
@@ -162,7 +179,9 @@ Pra traduzir ou corrigir uma tradução: os textos vivem em `po/`
 `po/<idioma>.po` por idioma. Edite o `.po` e rode
 `cargo build --release`: o `build.rs` compila os `.mo` pra
 `locale/` com o `msgfmt` (pacote `gettext`); sem `msgfmt`, o
-build segue e a interface fica em inglês.
+build avisa, segue e a interface fica em inglês — e a suíte
+pula, com aviso, só as conferências que leem o `.mo`
+compilado, sem ficar vermelha por falta de gettext.
 
 ## Instalar e rodar (Arch Linux)
 
@@ -180,7 +199,7 @@ o binário não mora no repositório:
 sudo pacman -S --needed rust gtk4 libadwaita adwaita-fonts librsvg gettext curl
 git clone https://github.com/eltonfabricio10/bigpdfeditor.git
 cd bigpdfeditor
-scripts/baixar-pdfium.sh        # baixa pra pdfium/ (fora do git)
+bash scripts/baixar-pdfium.sh   # baixa pra pdfium/ (fora do git)
 BIGPDFEDITOR_PDFIUM=$PWD/pdfium/libpdfium.so \
   cargo run --release -- testes/ficha-ficticia.pdf
 ```
@@ -195,7 +214,7 @@ do clone, a variável é o caminho; instalado, o
 Sem argumento, abre na tela vazia (Ctrl+O pra abrir um PDF, ou
 arraste o arquivo pra janela). A ficha fictícia de `testes/` tem
 linhas com rótulo, caixinhas, parágrafos e uma imagem — dá pra
-provar a mesa única nela, sem dado real nenhum.
+provar as duas mesas nela, sem dado real nenhum.
 
 Pra deixar o app no menu, com ícone:
 
@@ -243,14 +262,24 @@ passo do AUR é pulado com aviso, sem falhar o lançamento.
 | Ctrl+O | Abrir PDF |
 | Ctrl+S | Salvar cópia |
 | Ctrl+Shift+S | Salvar no original (com confirmação) |
-| Ctrl+Z / Ctrl+Shift+Z (ou Ctrl+Y) | Desfazer / refazer |
-| Tab | Próximo campo (atravessa páginas) |
-| Esc | Desselecionar |
-| Delete | Excluir imagem selecionada |
+| Ctrl+Z | Desfazer (também digitando) |
+| Ctrl+Shift+Z ou Ctrl+Y | Refazer (também digitando) |
+| Ctrl+C | Copiar texto/área selecionada (digitando, copia o texto digitado) |
+| Ctrl+V | Colar texto ou imagem (digitando, cola dentro do texto) |
+| Delete | Excluir o item selecionado; no Preencher, limpar campo/caixinha (digitando, apaga texto) |
+| Shift+Delete | Excluir o campo inteiro |
+| Tab / Shift+Tab | Próximo / campo anterior (digitando ou com campo selecionado) |
+| Enter num campo | Próximo campo |
+| Enter recortando | Confirmar o recorte (Esc cancela) |
+| Ctrl+`+` / Ctrl+`-` | Aumentar / diminuir o zoom |
+| Ctrl+`0` | Restaurar o zoom para 100% |
+| Ctrl+`2` | Ajustar à largura |
 | Ctrl+roda do mouse | Zoom onde o cursor está |
-| Ctrl+`+` / Ctrl+`-` / Ctrl+`0` | Zoom |
-| PageUp / PageDown | Página anterior / próxima |
+| PageUp / PageDown | Página anterior / próxima (fora da digitação) |
 | F9 | Mostrar/ocultar barra lateral |
+| F1 | Como usar |
+| Esc | Cancelar inserção/recorte, ou limpar a seleção |
+| Ctrl+Q | Sair |
 | Botão direito | Menu de clique conforme onde clicou |
 | Arrastar no branco | Retângulo de seleção (copiar/apagar/mover) |
 | Espaço+arrastar ou botão do meio | Rolar a folha (pan) |
@@ -268,11 +297,11 @@ thread e a folha já aparece enquanto os campos chegam.
 ## Testes
 
 ```bash
-scripts/baixar-pdfium.sh
+bash scripts/baixar-pdfium.sh
 BIGPDFEDITOR_PDFIUM=$PWD/pdfium/libpdfium.so cargo test
 ```
 
-A suíte cobre a mesa única (preencher, reescrever empurrando o
+A suíte cobre as duas mesas (preencher, reescrever empurrando o
 resto, imagem pelo objeto), detecção de campos (AcroForm, linha
 desenhada, caixinha, célula de tabela, duas/três colunas),
 fonte original reutilizada ou equivalente do sistema embutida
@@ -314,14 +343,15 @@ componentes dele) e os ícones Tabler são MIT — ver
 ## English summary
 
 **BigPDFEditor** is a lean PDF editor written in Rust with
-GTK4/Libadwaita, sibling of the BigPDFView reader. One desk, no
-mode switch: click a line or checkbox to fill it in (Tab to the
-next field, X in checkboxes, today's date and a saved signature
-in one click, saved personal data suggested — never filled in
-silently — and kept only on your computer); click a paragraph to
+GTK4/Libadwaita, sibling of the BigPDFView reader. Two desks,
+Fill in and Edit, switched at the top: in Fill in, click a line
+or checkbox to fill it in (Tab to the next field, X in
+checkboxes, today's date and a saved signature in one click,
+saved personal data suggested — never filled in silently — and
+kept only on your computer); in Edit, click a paragraph to
 rewrite it as a single block that wraps at the margin and pushes
-the rest down; click an image to move, resize, delete or replace
-it. Continuous scrolling, a formatting bar that either floats by
+the rest down; a placed image moves in both desks, and an image
+can be moved, resized, deleted or replaced. Continuous scrolling, a formatting bar that either floats by
 the text or stays fixed at the top, undo/redo, and saving writes
 a flattened copy — **the original is only overwritten if you
 choose "Save to the original" and confirm** — and the PDF's own
@@ -339,7 +369,7 @@ release tarball embeds `libpdfium.so` (~8 MB) under
 `lib/bigpdfeditor/`, for an installed size of ~11 MB. Build on
 Arch Linux with
 `sudo pacman -S --needed rust gtk4 libadwaita adwaita-fonts librsvg gettext curl`,
-then `scripts/baixar-pdfium.sh` (pinned version, sha256 checked;
+then `bash scripts/baixar-pdfium.sh` (pinned version, sha256 checked;
 the binary is not committed) and
 `BIGPDFEDITOR_PDFIUM=$PWD/pdfium/libpdfium.so cargo run --release`.
 Licensed under GPL-2.0-or-later (see `LICENSE`); the embedded

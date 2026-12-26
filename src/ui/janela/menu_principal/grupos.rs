@@ -68,14 +68,24 @@ pub(super) fn grupos_menu(
                     textos.refazer,
                     "arrow-forward-up",
                     "refazer",
-                    Some("Ctrl+Shift+Z"),
+                    Some("Ctrl+Shift+Z / Ctrl+Y"),
                 ),
                 item_menu(textos.copiar, "copy", "copiar", Some("Ctrl+C")),
+                item_menu(textos.colar, "clipboard", "colar", Some("Ctrl+V")),
                 item_menu(
                     textos.apagar_selecionados,
                     "trash",
                     "apagar-selecao",
                     Some("Delete"),
+                ),
+                // Apagar o campo inteiro (o item acima, no
+                // campo, só limpa o valor): nome próprio e
+                // atalho próprio, igual ao clique direito.
+                item_menu(
+                    textos.apagar_campo,
+                    "trash",
+                    "apagar-campo",
+                    Some("Shift+Delete"),
                 ),
                 // Configurações mora em Editar (decisão do Elton).
                 item_menu(textos.configuracoes, "settings", "configuracoes", None),
@@ -105,13 +115,16 @@ pub(super) fn grupos_menu(
                         item_menu(textos.triangulo, "triangle", "forma-triangulo", None),
                     ],
                 },
-                item_menu(textos.inserir_pagina_branco, "files", "pagina-branco", None),
             ],
         ),
         (
             textos.grupo_pagina.to_string(),
             "file-text",
             vec![
+                // Página em branco é operação de página,
+                // junto de girar/duplicar/apagar (antes
+                // morava no Inserir, longe das irmãs).
+                item_menu(textos.inserir_pagina_branco, "files", "pagina-branco", None),
                 item_menu(
                     textos.girar_pagina,
                     "rotate-clockwise",
@@ -149,18 +162,26 @@ pub(super) fn grupos_menu(
                         ),
                     ],
                 },
-                item_menu(
-                    textos.lateral_esquerda,
-                    "layout-sidebar",
-                    "lateral-lado::esquerda",
-                    None,
-                ),
-                item_menu(
-                    textos.lateral_direita,
-                    "layout-sidebar-right",
-                    "lateral-lado::direita",
-                    None,
-                ),
+                ItemMenuPrincipal {
+                    rotulo: textos.posicao_lateral.to_string(),
+                    icone: "layout-sidebar",
+                    atalho: None,
+                    acao: "",
+                    subitens: vec![
+                        item_menu(
+                            textos.lado_esquerdo,
+                            "layout-sidebar",
+                            "lateral-lado::esquerda",
+                            None,
+                        ),
+                        item_menu(
+                            textos.lado_direito,
+                            "layout-sidebar-right",
+                            "lateral-lado::direita",
+                            None,
+                        ),
+                    ],
+                },
                 item_menu(
                     if lateral_oculta {
                         textos.mostrar_lateral

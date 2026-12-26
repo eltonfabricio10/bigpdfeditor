@@ -51,6 +51,7 @@ pub(super) fn reconstruir_pagina(
     fontes: &mut Fontes,
     nomes_ocupados: &mut HashSet<String>,
     relatorio: &mut Relatorio,
+    largura_pag: f64,
     altura_pag: f64,
     topo_visivel: f64,
     fundo_visivel: f64,
@@ -123,19 +124,32 @@ pub(super) fn reconstruir_pagina(
             &bloco.formato,
             &|t| fonte.largura(t, &bloco.formato) * escala,
         );
-        // Delta: altura nova (linhas × espaçamento escolhido)
-        // menos altura original (linhas originais × simples).
-        // Corrigir uma letra sem mudar linhas/espaçamento não
-        // empurra; espaçamento maior empurra mesmo sem linha nova.
+        // Delta: mesma conta da prévia
+        // (reflow::delta_empurra) — empurra só quando o
+        // terreno é seguro; obstáculo original aqui são os
+        // grupos de imagem/caminho/formulário do fluxo.
         let delta = if bloco.pagina == indice && bloco.pagina_original != indice {
             // Chegando de outra página: desenha aqui sem
             // empurrar o conteúdo desta página.
             0.0
         } else {
-            // Mesma conta da prévia (reflow::delta_empurra):
-            // inserido não empurra, vazio puxa a área,
-            // quebra nova empurra uma altura de linha.
-            reflow::delta_empurra(bloco, linhas.len())
+            let obstaculos: Vec<Retangulo> = grupos
+                .iter()
+                .filter(|grupo| {
+                    matches!(
+                        grupo.tipo,
+                        Tipo::Imagem | Tipo::Caminho | Tipo::Formulario | Tipo::Outro
+                    )
+                })
+                .filter_map(|grupo| grupo.area)
+                .collect();
+            reflow::delta_empurra(
+                estado,
+                i,
+                linhas.len(),
+                (largura_pag, altura_pag),
+                &obstaculos,
+            )
         };
         let mut fontes_trechos: Vec<((bool, bool), FontePronta)> = Vec::new();
         for trecho in &bloco.trechos {

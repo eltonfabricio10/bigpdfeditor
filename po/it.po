@@ -27,32 +27,32 @@ msgid "Undo (Ctrl+Z)"
 msgstr "Annulla (Ctrl+Z)"
 
 #. campo: refazer_dica
-msgid "Redo (Ctrl+Shift+Z)"
-msgstr "Ripeti (Ctrl+Shift+Z)"
+msgid "Redo (Ctrl+Shift+Z or Ctrl+Y)"
+msgstr "Ripeti (Ctrl+Shift+Z / Ctrl+Y)"
 
 #. campo: configuracoes
 msgid "Settings"
 msgstr "Impostazioni"
 
 #. campo: pagina_anterior
-msgid "Previous page"
-msgstr "Pagina precedente"
+msgid "Previous page (Page Up)"
+msgstr "Pagina precedente (Page Up)"
 
 #. campo: proxima_pagina
-msgid "Next page"
-msgstr "Pagina successiva"
+msgid "Next page (Page Down)"
+msgstr "Pagina successiva (Page Down)"
 
 #. campo: sem_documento
 msgid "No document"
 msgstr "Nessun documento"
 
 #. campo: diminuir_zoom
-msgid "Zoom out"
-msgstr "Riduci zoom"
+msgid "Zoom out (Ctrl+-)"
+msgstr "Riduci zoom (Ctrl+-)"
 
 #. campo: aumentar_zoom
-msgid "Zoom in"
-msgstr "Aumenta zoom"
+msgid "Zoom in (Ctrl++)"
+msgstr "Aumenta zoom (Ctrl++)"
 
 #. campo: restaurar_zoom
 msgid "Restore zoom"
@@ -559,6 +559,10 @@ msgstr "Sostituisci immagine"
 msgid "Delete filling"
 msgstr "Elimina compilazione"
 
+#. campo: marcar_caixinha
+msgid "Mark checkbox"
+msgstr "Segna la casella"
+
 #. campo: apagar_campo
 msgid "Delete field"
 msgstr "Elimina campo"
@@ -764,12 +768,12 @@ msgid "Right margin (cm)"
 msgstr "Margine destro (cm)"
 
 #. campo: mostrar_lateral
-msgid "Show side panel"
-msgstr "Mostra pannello laterale"
+msgid "Show side panel (F9)"
+msgstr "Mostra pannello laterale (F9)"
 
 #. campo: ocultar_lateral
-msgid "Hide side panel"
-msgstr "Nascondi pannello laterale"
+msgid "Hide side panel (F9)"
+msgstr "Nascondi pannello laterale (F9)"
 
 #. campo: posicao_lateral
 msgid "Side panel position"
@@ -989,12 +993,12 @@ msgid "Close"
 msgstr "Chiudi"
 
 #. campo: ajuda_atalhos_texto
-msgid "Ctrl+O — Open a PDF\nCtrl+S — Save a copy (the original is not touched)\nCtrl+Shift+S — Save to the original (asks for confirmation first)\nCtrl+Z — Undo\nCtrl+Shift+Z or Ctrl+Y — Redo\nCtrl+C — Copy the selected text or area\nCtrl+V — Paste text or an image\nDelete — Delete the selected item; while filling in, clear the field or checkbox\nShift+Delete — Delete the whole field\nTab / Shift+Tab — Next / previous field while filling in\nEnter in a field — Next field\nCtrl++ / Ctrl+- — Zoom in / out\nCtrl+0 — Restore zoom to 100%\nCtrl+2 — Fit to width\nCtrl+mouse wheel — Zoom at the cursor\nPage Up / Page Down — Previous / next page\nF9 — Show or hide the side panel\nF1 — How to use\nSpace+drag — Move the sheet\nEsc — Cancel inserting or cropping, or clear the selection\nCtrl+Q — Quit"
-msgstr "Ctrl+O — Apri un PDF\nCtrl+S — Salva una copia (l'originale non viene toccato)\nCtrl+Shift+S — Salva nell'originale (chiede conferma prima)\nCtrl+Z — Annulla\nCtrl+Shift+Z o Ctrl+Y — Ripeti\nCtrl+C — Copia il testo o l'area selezionata\nCtrl+V — Incolla testo o un'immagine\nDelete — Elimina l'elemento selezionato; compilando, svuota il campo o la casella\nShift+Delete — Elimina l'intero campo\nTab / Shift+Tab — Campo successivo / precedente compilando\nEnter in un campo — Campo successivo\nCtrl++ / Ctrl+- — Ingrandisci / riduci lo zoom\nCtrl+0 — Ripristina lo zoom al 100%\nCtrl+2 — Adatta alla larghezza\nCtrl+rotella del mouse — Zoom sul cursore\nPage Up / Page Down — Pagina precedente / successiva\nF9 — Mostra o nascondi il pannello laterale\nF1 — Come usare\nSpazio+trascina — Sposta il foglio\nEsc — Annulla inserimento o ritaglio, o cancella la selezione\nCtrl+Q — Esci"
+msgid "Ctrl+O — Open a PDF\nCtrl+S — Save a copy (the original is not touched)\nCtrl+Shift+S — Save to the original (asks for confirmation first)\nCtrl+Z — Undo (also while typing)\nCtrl+Shift+Z or Ctrl+Y — Redo (also while typing)\nCtrl+C — Copy the selected text or area (while typing, copy the typed text)\nCtrl+V — Paste text or an image (while typing, paste into the text)\nDelete — Delete the selected item; while filling in, clear the field or checkbox (while typing, delete text)\nShift+Delete — Delete the whole field\nTab / Shift+Tab — Next / previous field (typing or with a field selected)\nEnter in a field — Next field\nEnter while cropping — Confirm the crop (Esc cancels it)\nCtrl++ / Ctrl+- — Zoom in / out\nCtrl+0 — Restore zoom to 100%\nCtrl+2 — Fit to width\nCtrl+mouse wheel — Zoom at the cursor (outside typing)\nPage Up / Page Down — Previous / next page\nF9 — Show or hide the side panel\nF1 — How to use\nSpace+drag — Move the sheet\nEsc — Cancel inserting or cropping, or clear the selection\nCtrl+Q — Quit"
+msgstr "Ctrl+O — Apri un PDF\nCtrl+S — Salva una copia (l'originale non viene toccato)\nCtrl+Shift+S — Salva nell'originale (chiede conferma prima)\nCtrl+Z — Annulla (anche mentre scrivi)\nCtrl+Shift+Z o Ctrl+Y — Ripeti (anche mentre scrivi)\nCtrl+C — Copia il testo o l'area selezionata (mentre scrivi, copia il testo scritto)\nCtrl+V — Incolla testo o un'immagine (mentre scrivi, incolla nel testo)\nDelete — Elimina l'elemento selezionato; compilando, svuota il campo o la casella (mentre scrivi, cancella testo)\nShift+Delete — Elimina l'intero campo\nTab / Shift+Tab — Campo successivo / precedente (mentre scrivi o con un campo selezionato)\nEnter in un campo — Campo successivo\nInvio durante il ritaglio — Conferma il ritaglio (Esc lo annulla)\nCtrl++ / Ctrl+- — Ingrandisci / riduci lo zoom\nCtrl+0 — Ripristina lo zoom al 100%\nCtrl+2 — Adatta alla larghezza\nCtrl+rotella del mouse — Zoom sul cursore (fuori dalla scrittura)\nPage Up / Page Down — Pagina precedente / successiva\nF9 — Mostra o nascondi il pannello laterale\nF1 — Come usare\nSpazio+trascina — Sposta il foglio\nEsc — Annulla inserimento o ritaglio, o cancella la selezione\nCtrl+Q — Esci"
 
 #. campo: ajuda_como_usar_texto
-msgid "Open a PDF with the button, Ctrl+O, or by dragging the file into the window.\n\nTwo desks: Fill in only touches fields and checkboxes. Edit only touches text blocks, images and shapes. Switch desks at the top of the window.\n\nFilling in: click a line or box to select it, click twice to type. Tab moves to the next field. A checkbox is marked with one click. With a field selected, Today's date fills it and Signature places your saved signature. Saved data is suggested, never filled in hidden.\n\nEditing text: each block has one font, size, color and style; mixed formatting is split into separate blocks. Click twice to rewrite a block in place — its neighbours never move. One click selects it: drag to move it (guides help it line up with the sheet and the blocks around it), drag the side handles to change its width, Delete removes it. Font, size and color are in the side panel.\n\nInserting: choose Insert text box or shape, then click where it goes. Insert image asks for a file and places it in the middle of the page, or replaces the selected image. Drag to move, drag the handles to resize. Right-click shows the actions for what is under the pointer. Dragging on a blank area selects several items at once.\n\nPages: the Page menu rotates, duplicates and deletes pages, and Insert adds a blank page.\n\nSaving: Save a copy writes a new file and never touches the original. Save to the original only happens if you confirm. The PDF's own permissions are always respected."
-msgstr "Apri un PDF con il pulsante, con Ctrl+O o trascinando il file nella finestra.\n\nDue tavoli: Compila tocca solo campi e caselle. Modifica tocca solo blocchi di testo, immagini e forme. Cambia tavolo in alto nella finestra.\n\nCompila: clicca una riga o una casella per selezionarla, due volte per scrivere. Tab passa al campo successivo. Una casella si segna con un clic. Con un campo selezionato, Data di oggi lo compila e Firma mette la tua firma salvata. I dati salvati vengono suggeriti, mai compilati di nascosto.\n\nModifica testo: ogni blocco ha un carattere, una dimensione, un colore e uno stile; la formattazione mista viene tagliata in blocchi separati. Doppio clic per riscrivere il blocco sul posto: i vicini non si muovono mai. Un clic lo seleziona: trascina per spostarlo (le guide aiutano ad allinearlo al foglio e ai blocchi vicini), trascina le maniglie laterali per cambiare la larghezza, Delete lo elimina. Carattere, dimensione e colore sono nel pannello laterale.\n\nInserisci: scegli Inserisci casella di testo o forma e clicca dove va. Inserisci immagine chiede un file e lo mette al centro della pagina, o sostituisce l'immagine selezionata. Trascina per spostare, trascina le maniglie per ridimensionare. Il clic destro mostra le azioni di ciò che è sotto il puntatore. Trascinare su un'area vuota seleziona più elementi insieme.\n\nPagine: il menu Pagina ruota, duplica ed elimina pagine, e Inserisci aggiunge una pagina vuota.\n\nSalva: Salva una copia scrive un nuovo file e non tocca mai l'originale. Salva nell'originale avviene solo se confermi. I permessi del PDF vengono sempre rispettati."
+msgid "Open a PDF with the button, Ctrl+O, or by dragging the file into the window.\n\nTwo desks: the Fill in / Edit switch at the top decides what a click can hit. In Fill in, fields and checkboxes fill in; in Edit, a text block rewrites and an image or shape moves. A placed image (signature or inserted) moves in both. Switching desks clears the selection.\n\nFilling in: click a line or box to select it, click twice to type. Filling goes on a layer over the page and never rewrites the original. Tab moves to the next field. A checkbox is marked with one click. With a field selected, Today's date fills it and Signature places your saved signature. Saved data is suggested, never filled in hidden.\n\nEditing text: the page is divided into blocks — a paragraph is one block, a title another — and different styles inside a block (bold in the middle, for example) stay inside that same block. Click twice to rewrite only that block; opening it changes nothing until you type. If the text grows and there is clear room below, the blocks below move down with it; when that is not safe, nothing else moves and, if the text ends up over the content below, the block frame turns red and the status bar warns you — shorten the text or move the block. One click selects the block: drag to move it (guides help it line up), drag the handles to change its width, Delete removes it. Font, size and color are in the side panel.\n\nInserting: choose Insert text box or shape, then click where it goes. Insert image asks for a file and places it in the middle of the page, or replaces the selected image. Drag to move, drag the handles to resize. Right-click shows the actions for what is under the pointer. Dragging on a blank area selects several items at once.\n\nSide panel: it shows what belongs to the selection — field, paragraph, image or shape; with nothing selected, the saved data in Fill in, or the page and layout controls in Edit. F9 shows or hides it.\n\nPages: the Page menu inserts a blank page and rotates, duplicates and deletes pages, and sets the margins.\n\nSaving: Save a copy writes a new file and never touches the original. Save to the original only happens if you confirm. The PDF's own permissions are always respected."
+msgstr "Apri un PDF con il pulsante, Ctrl+O o trascinando il file nella finestra.\n\nDue banchi: il selettore Compila / Modifica in alto decide cosa colpisce il clic. In Compila, campi e caselle si compilano; in Modifica, un blocco di testo si riscrive e un'immagine o una forma si sposta. Un'immagine posizionata (firma o inserita) si sposta in entrambi. Cambiare banco cancella la selezione.\n\nCompilare: fai clic su una riga o un riquadro per selezionarlo, due volte per scrivere. La compilazione va come un livello sopra la pagina e non riscrive mai l'originale. Tab passa al campo successivo. Una casella si segna con un clic. Con un campo selezionato, Data di oggi lo compila e Firma colloca la tua firma salvata. I dati salvati vengono suggeriti, mai compilati di nascosto.\n\nModificare il testo: la pagina è divisa in blocchi — un paragrafo è un blocco, un titolo un altro — e gli stili diversi dentro un blocco (grassetto nel mezzo, per esempio) restano dentro quello stesso blocco. Fai doppio clic per riscrivere solo quel blocco; aprirlo non cambia nulla finché non scrivi. Se il testo cresce e sotto c'è spazio libero, i blocchi sotto scendono con lui; quando non è sicuro, nient'altro si muove e, se il testo finisce sopra il contenuto sotto, la cornice del blocco diventa rossa e la barra di stato avvisa — accorcia il testo o sposta il blocco. Un clic seleziona il blocco: trascina per spostarlo (le guide aiutano ad allinearlo), trascina le maniglie per cambiarne la larghezza, Canc lo elimina. Carattere, dimensione e colore sono nel pannello laterale.\n\nInserire: scegli Inserisci casella di testo o forma, poi fai clic dove va. Inserisci immagine chiede un file e la colloca in mezzo alla pagina, oppure sostituisce l'immagine selezionata. Trascina per spostare, trascina le maniglie per ridimensionare. Il clic destro mostra le azioni di ciò che c'è sotto il puntatore. Trascinare su un'area vuota seleziona più elementi insieme.\n\nPannello laterale: mostra ciò che appartiene alla selezione — campo, paragrafo, immagine o forma; senza selezione, i dati salvati in Compila, o i controlli di pagina e layout in Modifica. F9 lo mostra o lo nasconde.\n\nPagine: il menu Pagina inserisce una pagina vuota e ruota, duplica ed elimina pagine, e imposta i margini.\n\nSalvare: Salva una copia scrive un file nuovo e non tocca mai l'originale. Salvare nell'originale avviene solo se confermi. I permessi del PDF stesso sono sempre rispettati."
 
 #. campo: memoria_padroes
 msgid "Pattern memory"
@@ -1013,3 +1017,7 @@ msgstr "Niente da incollare."
 
 msgid "That page does not exist in this PDF."
 msgstr "Questa pagina non esiste in questo PDF."
+
+#. campo: texto_sobrepoe_aviso
+msgid "The text grew over the content below it. Shorten the text or move the block."
+msgstr "Il testo è cresciuto sul contenuto sottostante. Accorcia il testo o sposta il blocco."

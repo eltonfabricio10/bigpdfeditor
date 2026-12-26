@@ -18,6 +18,7 @@ fn main() {
     println!("cargo:rerun-if-changed=po");
 
     let Ok(entradas) = std::fs::read_dir(raiz.join("po")) else {
+        println!("cargo:rustc-env=BIGPDFEDITOR_TRADUCOES_COMPILADAS=0");
         return;
     };
     let mut pos: Vec<PathBuf> = entradas
@@ -25,6 +26,8 @@ fn main() {
         .filter(|p| p.extension().map(|e| e == "po").unwrap_or(false))
         .collect();
     pos.sort();
+    let mut compiladas = false;
+    let mut msgfmt_falhou = false;
     for po in pos {
         let Some(idioma) = po.file_stem().map(|s| s.to_string_lossy().into_owned()) else {
             continue;
@@ -43,19 +46,31 @@ fn main() {
             .arg(&po)
             .output()
         {
-            Ok(saida) if saida.status.success() => {}
-            Ok(saida) => println!(
-                "cargo:warning=msgfmt falhou em {}: {}",
-                po.display(),
-                String::from_utf8_lossy(&saida.stderr).trim()
-            ),
+            Ok(saida) if saida.status.success() => compiladas = true,
+            Ok(saida) => {
+                msgfmt_falhou = true;
+                println!(
+                    "cargo:warning=msgfmt falhou em {}: {}",
+                    po.display(),
+                    String::from_utf8_lossy(&saida.stderr).trim()
+                );
+            }
             Err(_) => {
                 println!(
                     "cargo:warning=msgfmt não encontrado: traduções não compiladas \
-                     (instale gettext; sem ele a interface fica em inglês)"
+                     (instale gettext; sem ele a interface fica em inglês e os \
+                     testes de tradução compilada pulam com aviso)"
                 );
+                println!("cargo:rustc-env=BIGPDFEDITOR_TRADUCOES_COMPILADAS=0");
                 return;
             }
         }
     }
+    // A suíte usa esta marca pra pular, com aviso, só o que
+    // lê `.mo` compilado quando não há msgfmt — sem esconder
+    // falha real de tradução quando ele existe.
+    println!(
+        "cargo:rustc-env=BIGPDFEDITOR_TRADUCOES_COMPILADAS={}",
+        u8::from(compiladas || msgfmt_falhou)
+    );
 }

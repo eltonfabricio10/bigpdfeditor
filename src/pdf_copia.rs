@@ -4,10 +4,11 @@
 //! - Preencher: desenha por cima (texto nas linhas, X, assinatura/
 //!   imagem) num fluxo novo, achatado.
 //! - Editar: reconstrói o fluxo de conteúdo da página. O parágrafo
-//!   editado sai e é redesenhado requebrado na margem; TODO o
-//!   conteúdo abaixo dele — texto, linhas, tabelas, desenhos,
-//!   imagens — é deslocado pelo crescimento/encolhimento, e o que
-//!   estoura o pé da folha continua em página nova inserida.
+//!   editado sai e é redesenhado requebrado na margem; o
+//!   conteúdo abaixo só é deslocado pelo crescimento/
+//!   encolhimento quando o terreno é seguro (coluna única
+//!   empilhada, sem obstáculo — `reflow::delta_empurra`), e o
+//!   que estoura o pé da folha continua em página nova.
 //! - Fonte do redesenho: reutiliza a original quando a codificação
 //!   cobre o texto; senão embute a equivalente do sistema.
 //! - Imagem que já estava no PDF é movida/apagada/substituída pelo
@@ -522,6 +523,7 @@ pub fn salvar_copia_opcoes(
             &mut fontes,
             &mut nomes_ocupados,
             &mut relatorio,
+            largura_pag,
             altura_pag,
             topo_visivel,
             fundo_visivel,

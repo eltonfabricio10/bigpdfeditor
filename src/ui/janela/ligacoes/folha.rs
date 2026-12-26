@@ -134,6 +134,13 @@ pub(super) fn ligar_folha(app: &Compartilhado, widgets: &Tela) {
                 && arr.tipo != TipoArrasto::Folha
             {
                 a.retrato_pendente = false;
+                // Voltou exatamente pra onde estava (alça ida
+                // e volta): sem passo vazio no desfazer e,
+                // se era a única mudança, sem marcar alterado.
+                let estado = a.estado.clone();
+                if a.historico.descartar_se_igual(&estado) && !a.historico.pode_desfazer() {
+                    a.alterado = false;
+                }
             }
             drop(a);
             widgets2.area.set_cursor_from_name(None);

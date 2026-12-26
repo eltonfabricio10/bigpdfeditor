@@ -25,26 +25,16 @@ pub(super) fn desenhar_formas_selecao(
             (i, forma)
         })
         .collect();
-    for (i, forma) in &formas_pagina {
+    for (_, forma) in &formas_pagina {
         // Linha do documento ainda no lugar: o fundo já a
         // mostra; desenhar por cima duplicaria o traço.
         if forma.original.is_none() || forma.original_mexida() {
             desenhar_forma(contexto, forma);
         }
-        if a.selecao == Selecao::Forma(*i) {
-            contexto.set_source_rgba(0.25, 0.45, 0.9, 0.95);
-            contexto.set_line_width(1.6 / zoom.max(0.1));
-            contexto.set_dash(&[5.0 / zoom.max(0.1), 4.0 / zoom.max(0.1)], 0.0);
-            contexto.rectangle(
-                forma.area.x,
-                forma.area.y,
-                forma.area.largura,
-                forma.area.altura,
-            );
-            let _ = contexto.stroke();
-            contexto.set_dash(&[], 0.0);
-            desenhar_alcas(contexto, forma.area, zoom);
-        }
+        // Moldura/alças da forma selecionada são desenhadas
+        // uma vez só, no fim, por cima do recorte da folha
+        // (igual imagem) — aqui dentro duplicava o traço e
+        // as alças, com a moldura mais escura que a da imagem.
     }
 
     // Guias de encaixe do arrasto (centro/margens), discretas.
@@ -274,7 +264,7 @@ pub(super) fn desenhar_formas_selecao(
         Selecao::ImagemOriginal(i) => a
             .imagens_originais
             .get(i)
-            .filter(|o| o.pagina == pagina)
+            .filter(|o| o.pagina == pagina && !imagem_original_mexida(a, o))
             .map(|o| o.area.deslocado(0.0, desloc_em(o.area.y))),
         Selecao::Forma(i) => a
             .estado

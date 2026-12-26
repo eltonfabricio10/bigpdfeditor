@@ -74,6 +74,10 @@ pub struct Trecho {
     /// sobre a imagem escaneada. Não se oferece edição dele
     /// — editar o que não se vê quebra a busca e a folha.
     pub invisivel: bool,
+    /// Texto girado na folha (matriz fora da horizontal):
+    /// não vira bloco editável — editar redesenharia
+    /// horizontal e bagunçaria a folha. Fica como está.
+    pub girado: bool,
 }
 
 /// Área de uma imagem que já estava na página.
@@ -300,6 +304,7 @@ pub fn linhas_de_trechos_marcados(
     let coberto = |i: usize, t: &Trecho| {
         trechos.iter().enumerate().skip(i + 1).any(|(_, outro)| {
             if outro.invisivel
+                || outro.girado
                 || marcado(outro)
                 || outro.texto.trim().is_empty()
                 || outro.area.largura <= 0.0
@@ -348,6 +353,7 @@ pub fn linhas_de_trechos_marcados(
         .enumerate()
         .filter(|(i, t)| {
             !t.invisivel
+                && !t.girado
                 && !t.texto.trim().is_empty()
                 && t.area.largura > 0.0
                 && t.area.altura > 0.0
@@ -720,6 +726,7 @@ pub fn ajustar_caixinhas(caixinhas: &mut [Caixinha], trechos: &[Trecho]) {
         let centro_y = caixinha.area.y + caixinha.area.altura / 2.0;
         let abre = trechos.iter().find(|t| {
             !t.invisivel
+                && !t.girado
                 && t.pagina == caixinha.pagina
                 && matches!(t.texto.trim(), "(" | "[")
                 && (t.area.y + t.area.altura / 2.0 - centro_y).abs() <= caixinha.area.altura
@@ -732,6 +739,7 @@ pub fn ajustar_caixinhas(caixinhas: &mut [Caixinha], trechos: &[Trecho]) {
             .iter()
             .filter(|t| {
                 !t.invisivel
+                    && !t.girado
                     && t.pagina == caixinha.pagina
                     && t.texto.trim() == fecha_texto
                     && (t.area.y + t.area.altura / 2.0 - centro_y).abs() <= caixinha.area.altura

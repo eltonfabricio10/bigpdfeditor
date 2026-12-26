@@ -30,6 +30,21 @@ impl Historico {
         self.futuros.clear();
     }
 
+    /// Arrasto que voltou exatamente pra onde estava (alça
+    /// ida e volta, recorte ajustado e cancelado): o retrato
+    /// registrado no começo do arrasto é igual ao estado
+    /// final, então descarta — desfazer não pode ser um
+    /// passo vazio que não muda nada na tela. Devolve se
+    /// descartou.
+    pub fn descartar_se_igual(&mut self, atual: &Estado) -> bool {
+        if self.passados.back() == Some(atual) {
+            self.passados.pop_back();
+            true
+        } else {
+            false
+        }
+    }
+
     pub fn desfazer(&mut self, atual: &Estado) -> Option<Estado> {
         let anterior = self.passados.pop_back()?;
         self.futuros.push_back(atual.clone());

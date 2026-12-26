@@ -176,6 +176,7 @@ fn bloco_de_dois_arquivos_mesma_fonte_mostra_o_mesmo_nome() {
             },
             area: Retangulo::new(56.0, 56.0, 300.0, 14.0),
             invisivel: false,
+            girado: false,
         }
         .bloco()
     };

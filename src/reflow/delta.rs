@@ -49,16 +49,10 @@ pub fn linhas_originais_bloco(bloco: &Bloco) -> f64 {
     estimadas.max(piso)
 }
 
-/// Quanto o bloco editado empurra o conteúdo abaixo dele:
-/// ZERO, sempre (decisão do Elton, 2026-12-25). PDF não é
-/// doc: bloco homogêneo edita no lugar, cresce transbordando
-/// ou quebrando dentro da caixa, e o vizinho nunca mexe.
-/// A função fica como conta única pra prévia, editor e cópia
-/// concordarem no zero — reintroduzir empurrão aqui volta a
-/// bagunçar a página inteira a cada edição.
-pub fn delta_empurra(_bloco: &Bloco, _linhas_novas: usize) -> f64 {
-    0.0
-}
+// Quanto o bloco editado empurra o conteúdo abaixo dele
+// mora em `empurra.rs`: decisão do Elton (2026-12-26) de
+// empurrar só quando for seguro — coluna única empilhada,
+// sem obstáculo; na dúvida, zero e o vizinho não mexe.
 
 /// Base da linha redesenhada a partir do topo da área
 /// reconhecida (caixa da tinta): 0,75 do tamanho. Com
@@ -97,15 +91,17 @@ pub fn posicao_linha(
     }
 }
 
-/// Quebras em bloco vazio também não empurram: a caixa do
-/// editor cresce por cima do espaço dela, vizinho parado.
+/// Quebras em bloco vazio não empurram: apagar o parágrafo
+/// inteiro não arrasta o vizinho (empurrão condicional é
+/// só pra parágrafo reescrito com texto).
 pub fn excesso_quebras_vazio(_bloco: &Bloco) -> f64 {
     0.0
 }
 
 /// Altura do editor do bloco: área original mais o excesso
 /// de linhas novas — a caixa cresce pra baixo por cima do
-/// espaço dela, sem empurrar vizinho nenhum.
+/// espaço dela; quem desloca o vizinho é a conta de
+/// empurrão condicional, quando o terreno é seguro.
 pub fn altura_editor_bloco(bloco: &Bloco) -> f64 {
     let altura_linha = bloco.formato.altura_linha();
     if bloco.eh_inserido() {
@@ -209,7 +205,8 @@ pub fn area_bloco(bloco: &Bloco) -> Retangulo {
     } else {
         // Sem piso de altura de linha: editou sem mudar o
         // nº de linhas, a caixa é a mesma do hover. Linha a
-        // mais cresce a caixa pra baixo, vizinho parado.
+        // mais cresce a caixa pra baixo; vizinho só desce
+        // se o empurrão condicional aprovar o terreno.
         let excesso = (linhas_bloco(bloco) as f64 - linhas_originais_bloco(bloco)).max(0.0);
         (bloco.area.altura + excesso * bloco.formato.altura_linha()).max(1.0)
     };
@@ -255,7 +252,8 @@ pub fn area_bloco(bloco: &Bloco) -> Retangulo {
 /// Altura do editor do parágrafo: clicar pra editar NÃO
 /// aumenta o campo demarcado — abre do tamanho do bloco
 /// original; só cresce se o texto editado quebrar mais linhas
-/// de verdade (aí empurra o resto, como desenhado).
+/// de verdade (aí o empurrão condicional decide se o
+/// resto desce, como desenhado).
 pub fn altura_editor(
     texto: &str,
     largura: f64,

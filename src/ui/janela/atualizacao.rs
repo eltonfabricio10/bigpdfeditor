@@ -33,6 +33,7 @@ pub(in super::super) fn atualizar(app: &Compartilhado, widgets: &Tela) {
     // digitando) mantém, pra digitar de volta sem sair.
     {
         let mut a = app.borrow_mut();
+        a.normalizar_edicao();
         if let Selecao::Bloco(i) = a.selecao
             && !a.editando_bloco
             && a.estado.blocos.get(i).map(|b| b.apagado()).unwrap_or(false)
@@ -51,7 +52,7 @@ pub(in super::super) fn atualizar(app: &Compartilhado, widgets: &Tela) {
             if a.edicao_congelada.map(|(j, _, _)| j) != Some(i)
                 && let Some(bloco) = a.estado.blocos.get(i)
             {
-                let delta = super::super::tela::delta_bruto_bloco(bloco);
+                let delta = super::super::tela::delta_bruto_bloco(&a, i);
                 let altura = reflow::altura_editor_bloco(bloco);
                 a.edicao_congelada = Some((i, delta, altura));
             }
@@ -110,15 +111,22 @@ pub(in super::super) fn atualizar(app: &Compartilhado, widgets: &Tela) {
             Selecao::Imagem(_) | Selecao::ImagemOriginal(_) => ContextoPainel::Imagem,
             Selecao::Forma(_) => ContextoPainel::Forma,
             Selecao::Nenhuma => {
-                if a.mesa == Mesa::Preencher {
+                // Seleção de área e Layout moram no contexto
+                // Documento (copiar/apagar/limpar e margens):
+                // na mesa Preencher eles caíam nos dados
+                // guardados apagados e sumiam da lateral.
+                let selecao_area = a.selecao_area.as_ref().is_some_and(|sel| !sel.vazia());
+                if a.mesa == Mesa::Preencher && !selecao_area && !widgets.barra.layout_ativo() {
                     ContextoPainel::Preencher
                 } else {
                     ContextoPainel::Nada
                 }
             }
         };
+        // Dado guardado é preencher: sem a permissão, a
+        // lateral nem oferece.
         let dado_guardado = match a.selecao {
-            Selecao::Campo(i) => a.estado.campos.get(i).and_then(|campo| {
+            Selecao::Campo(i) if a.pode_preencher() => a.estado.campos.get(i).and_then(|campo| {
                 if campo.texto.is_empty() {
                     a.config
                         .sugestao(&campo.rotulo)
@@ -129,6 +137,80 @@ pub(in super::super) fn atualizar(app: &Compartilhado, widgets: &Tela) {
             }),
             _ => None,
         };
+        // Copiar/apagar da seleção de área: MESMA decisão
+        // pura do menu de clique direito (itens.rs), pra
+        // menu principal e lateral não acenderem sem poder
+        // agir (área só de forma sem texto não copia; área
+        // de bloco com só-preencher não apaga).
+        let (tem_area, area_copiar, area_apagar) =
+            match a.selecao_area.as_ref().filter(|sel| !sel.vazia()) {
+                Some(sel) => {
+                    let tem_texto = sel.blocos.iter().any(|&i| {
+                        a.estado
+                            .blocos
+                            .get(i)
+                            .is_some_and(|b| !b.texto.trim().is_empty())
+                    }) || sel.campos.iter().any(|&i| {
+                        a.estado
+                            .campos
+                            .get(i)
+                            .is_some_and(|c| !c.texto.trim().is_empty())
+                    });
+                    let imagem_copiavel = sel.imagens.len() == 1
+                        && a.estado
+                            .imagens
+                            .get(sel.imagens[0])
+                            .is_some_and(|img| !img.rgba.is_empty());
+                    let precisa_modificar = !sel.blocos.is_empty()
+                        || !sel.formas.is_empty()
+                        || !sel.originais.is_empty();
+                    let precisa_preencher = !sel.campos.is_empty() || !sel.caixinhas.is_empty();
+                    let ctx = ContextoMenu {
+                        pode_preencher: a.pode_preencher(),
+                        pode_modificar: a.pode_modificar(),
+                        tem_texto,
+                        imagem_copiavel,
+                        apagar_selecao_permitido: (!precisa_modificar || a.pode_modificar())
+                            && (!precisa_preencher || a.pode_preencher())
+                            && (a.pode_modificar() || a.pode_preencher()),
+                        ..Default::default()
+                    };
+                    let itens = itens_do_alvo(AlvoMenu::SelecaoArea, &ctx);
+                    let aceso = |alvo| {
+                        itens
+                            .iter()
+                            .find(|(item, _)| *item == alvo)
+                            .map(|(_, sensivel)| *sensivel)
+                            .unwrap_or(false)
+                    };
+                    (
+                        true,
+                        aceso(ItemDecidido::Copiar),
+                        aceso(ItemDecidido::ApagarSelecionados),
+                    )
+                }
+                None => (false, false, false),
+            };
+        // Salvar acende pelo critério da própria função
+        // (contexto_salvar): o que o estado faz manda na
+        // permissão exigida; sem documento, apagado.
+        let precisa_modificar_salvar = a.estado.blocos.iter().any(|b| b.foi_editado())
+            || a.estado
+                .formas
+                .iter()
+                .any(|f| f.original.is_none() || f.original_mexida() || f.apagada)
+            || a.estado
+                .imagens
+                .iter()
+                .any(|i| i.original.is_some() || i.substituir)
+            || a.estado.paginas_alteradas(a.tamanhos_originais.len());
+        let pode_salvar = a.documento.is_some()
+            && if precisa_modificar_salvar {
+                a.pode_modificar()
+            } else {
+                a.pode_preencher()
+            };
+        let pode_salvar_original = pode_salvar && a.original_desatualizado;
         let textos = a.textos();
         let extras = {
             // Caixinha não usa dado guardado: lateral dela é
@@ -253,16 +335,35 @@ pub(in super::super) fn atualizar(app: &Compartilhado, widgets: &Tela) {
                 dados,
                 campo_tem_texto,
                 eh_campo: matches!(a.selecao, Selecao::Campo(_)),
+                caixinha_vazia: match a.selecao {
+                    Selecao::Caixinha(i) => a
+                        .estado
+                        .caixinhas
+                        .get(i)
+                        .is_some_and(|c| !c.marcada && c.texto.is_empty()),
+                    _ => false,
+                },
+                bloco_inserido: match a.selecao {
+                    Selecao::Bloco(i) => a.estado.blocos.get(i).is_some_and(|b| b.eh_inserido()),
+                    _ => false,
+                },
+                imagem_do_documento: match a.selecao {
+                    Selecao::ImagemOriginal(_) => true,
+                    Selecao::Imagem(i) => a
+                        .estado
+                        .imagens
+                        .get(i)
+                        .is_some_and(|img| img.original.is_some()),
+                    _ => false,
+                },
                 imagem_area,
-                corte_area: a.cortando,
+                corte_area: a.cortando.map(|corte| corte.area),
                 imagem_ajustes,
                 fonte_original,
                 fonte_familia,
-                selecao_area: a
-                    .selecao_area
-                    .as_ref()
-                    .map(|sel| !sel.vazia())
-                    .unwrap_or(false),
+                selecao_area: tem_area,
+                selecao_copiar: area_copiar,
+                selecao_apagar: area_apagar,
                 pode_modificar: a.pode_modificar(),
                 pode_preencher: a.pode_preencher(),
                 forma: match a.selecao {
@@ -306,13 +407,13 @@ pub(in super::super) fn atualizar(app: &Compartilhado, widgets: &Tela) {
             (
                 a.pode_modificar(),
                 a.pode_preencher(),
-                // Copiar só acende com texto pra copiar:
-                // seleção de área ou bloco/campo com texto.
-                a.selecao_area
-                    .as_ref()
-                    .map(|sel| !sel.vazia())
-                    .unwrap_or(false)
-                    || match a.selecao {
+                // Copiar só acende com o que copiar: área
+                // pela decisão pura, bloco/campo com texto
+                // ou imagem colocada com pixel nosso.
+                if tem_area {
+                    area_copiar
+                } else {
+                    match a.selecao {
                         Selecao::Bloco(i) => a
                             .estado
                             .blocos
@@ -325,28 +426,88 @@ pub(in super::super) fn atualizar(app: &Compartilhado, widgets: &Tela) {
                             .get(i)
                             .map(|c| !c.texto.is_empty())
                             .unwrap_or(false),
+                        Selecao::Imagem(i) => a
+                            .estado
+                            .imagens
+                            .get(i)
+                            .is_some_and(|img| !img.rgba.is_empty()),
                         _ => false,
-                    },
+                    }
+                },
                 // Excluir selecionados acende pra todo alvo
                 // que o Delete apaga, com a permissão dele:
                 // campo/caixinha é preencher, o resto é
                 // modificar, área é qualquer uma das duas.
-                if a.selecao_area
-                    .as_ref()
-                    .map(|sel| !sel.vazia())
-                    .unwrap_or(false)
-                {
-                    a.pode_modificar() || a.pode_preencher()
+                if tem_area {
+                    area_apagar
                 } else {
                     match a.selecao {
-                        Selecao::Campo(_) | Selecao::Caixinha(_) => a.pode_preencher(),
-                        Selecao::Bloco(_)
-                        | Selecao::Forma(_)
-                        | Selecao::Imagem(_)
-                        | Selecao::ImagemOriginal(_) => a.pode_modificar(),
+                        // Campo/caixinha: Delete limpa o
+                        // preenchimento — sem valor, não acende.
+                        Selecao::Campo(i) => {
+                            a.pode_preencher()
+                                && a.estado.campos.get(i).is_some_and(|c| {
+                                    !c.texto.is_empty()
+                                        || c.deslocamento != (0.0, 0.0)
+                                        || c.pagina != c.pagina_original
+                                })
+                        }
+                        Selecao::Caixinha(i) => {
+                            a.pode_preencher()
+                                && a.estado
+                                    .caixinhas
+                                    .get(i)
+                                    .is_some_and(|c| c.marcada || !c.texto.is_empty())
+                        }
+                        // Imagem colocada é camada de preencher;
+                        // a do documento pede modificar.
+                        Selecao::Imagem(i) => {
+                            if a.estado
+                                .imagens
+                                .get(i)
+                                .is_some_and(|img| img.original.is_some())
+                            {
+                                a.pode_modificar()
+                            } else {
+                                // Colocada apaga com qualquer
+                                // uma das duas (apagar_imagem).
+                                a.pode_preencher() || a.pode_modificar()
+                            }
+                        }
+                        Selecao::Bloco(_) | Selecao::Forma(_) | Selecao::ImagemOriginal(_) => {
+                            a.pode_modificar()
+                        }
                         Selecao::Nenhuma => false,
                     }
                 },
+                // Colar acende pela permissão do alvo, igual
+                // ao colar_area_transferencia: campo é
+                // preencher, bloco é modificar, branco segue
+                // o que ele cria.
+                match a.selecao {
+                    Selecao::Campo(_) => a.pode_preencher(),
+                    Selecao::Bloco(_) => a.pode_modificar(),
+                    _ if a.mesa == Mesa::Editar => a.pode_modificar(),
+                    _ => a.pode_preencher(),
+                },
+                // Inserir imagem com imagem do documento
+                // selecionada substitui ela: pede modificar.
+                // Sem isso (ou imagem colocada), é camada de
+                // preencher.
+                match a.selecao {
+                    Selecao::ImagemOriginal(_) => a.pode_modificar(),
+                    Selecao::Imagem(i)
+                        if a.estado
+                            .imagens
+                            .get(i)
+                            .is_some_and(|img| img.original.is_some()) =>
+                    {
+                        a.pode_modificar()
+                    }
+                    _ => a.pode_preencher(),
+                },
+                pode_salvar,
+                pode_salvar_original,
             ),
             (
                 a.config.painel_oculto,
@@ -402,29 +563,42 @@ pub(in super::super) fn atualizar(app: &Compartilhado, widgets: &Tela) {
     widgets
         .area
         .update_property(&[gtk4::accessible::Property::Label(&folha_acessivel)]);
-    let (pode_modificar, pode_preencher, pode_copiar, pode_apagar) = permissoes_menu;
+    let (
+        pode_modificar,
+        pode_preencher,
+        pode_copiar,
+        pode_apagar,
+        pode_colar,
+        pode_inserir_imagem,
+        pode_salvar,
+        pode_salvar_original,
+    ) = permissoes_menu;
     widgets.rotulo_zoom.set_label(&rotulo_zoom);
     widgets.vazio.set_visible(!tem_doc);
     widgets.desfazer.set_sensitive(pode_desfazer);
     widgets.refazer.set_sensitive(pode_refazer);
-    widgets.salvar.set_sensitive(tem_doc && !salvando);
+    widgets.salvar.set_sensitive(pode_salvar && !salvando);
     // Data/assinatura são preencher: sem a permissão do
     // PDF, apagam igual ao menu e à lateral.
     let mesa = app.borrow().mesa;
     widgets.mesa_preencher.set_active(mesa == Mesa::Preencher);
     widgets.mesa_editar.set_active(mesa == Mesa::Editar);
-    widgets.botao_data.set_sensitive(
-        tem_doc && pode_preencher && mesa == Mesa::Preencher && contexto == ContextoPainel::Campo,
-    );
+    // Data vale com campo selecionado e assinatura é
+    // camada de preencher: a permissão e o alvo decidem,
+    // sem gate de mesa (assinatura apagava na mesa Editar
+    // mesmo a imagem colocada mexendo nas duas).
+    widgets
+        .botao_data
+        .set_sensitive(tem_doc && pode_preencher && contexto == ContextoPainel::Campo);
     widgets
         .botao_assinatura
-        .set_sensitive(tem_doc && pode_preencher && mesa == Mesa::Preencher);
+        .set_sensitive(tem_doc && pode_preencher);
     widgets.anterior.set_sensitive(tem_doc && pagina > 0);
     widgets.proxima.set_sensitive(tem_doc && pagina + 1 < total);
     widgets.zoom_menos.set_sensitive(tem_doc);
     widgets.rotulo_zoom.set_sensitive(tem_doc);
     widgets.zoom_mais.set_sensitive(tem_doc);
-    widgets.acao_salvar.set_enabled(tem_doc && !salvando);
+    widgets.acao_salvar.set_enabled(pode_salvar && !salvando);
     widgets.acao_fechar.set_enabled(tem_doc);
     // Menu agrupado: item sem uso no contexto fica apagado,
     // visível — nada some nem finge que faz.
@@ -435,22 +609,33 @@ pub(in super::super) fn atualizar(app: &Compartilhado, widgets: &Tela) {
         // mexer em página é modificar; imagem, assinatura
         // e data é preencher (data só com campo aberto).
         let ligado = match nome.as_str() {
+            // Lateral mostrar/ocultar é preferência do
+            // programa: vale sem documento também (antes
+            // apagava junto com o resto, sem motivo).
             "abrir" | "configuracoes" | "sobre" | "atalhos" | "como-usar" | "tema"
-            | "lateral-lado" | "sair" => true,
-            "salvar" | "salvar-original" => tem_doc && !salvando,
+            | "lateral-lado" | "lateral" | "sair" => true,
+            "salvar" => pode_salvar && !salvando,
+            "salvar-original" => pode_salvar_original && !salvando,
+            "apagar-campo" => tem_doc && contexto == ContextoPainel::Campo && pode_modificar,
             "desfazer" => pode_desfazer,
             "refazer" => pode_refazer,
             "copiar" => tem_doc && pode_copiar,
+            "colar" => tem_doc && pode_colar,
             "zoom-largura" => tem_doc,
             "apagar-selecao" => tem_doc && pode_apagar,
+            // Inserir/página/margens pela permissão do PDF,
+            // sem gate de mesa: o clique direito no branco
+            // já oferecia caixa/página na mesa Preencher e
+            // as ações funcionam; o menu principal apagava
+            // os mesmos itens sem motivo.
             "inserir-caixa-texto"
             | "pagina-branco"
             | "girar-pagina"
             | "duplicar-pagina"
-            | "apagar-pagina" => pode_modificar && mesa == Mesa::Editar,
-            "inserir-imagem" => tem_doc && (pode_preencher || pode_modificar),
-            "margens" => pode_modificar && mesa == Mesa::Editar,
-            nome if nome.starts_with("forma-") => pode_modificar && mesa == Mesa::Editar,
+            | "apagar-pagina"
+            | "margens" => pode_modificar,
+            "inserir-imagem" => tem_doc && pode_inserir_imagem,
+            nome if nome.starts_with("forma-") => pode_modificar,
             _ => tem_doc,
         };
         acao.set_enabled(ligado);
@@ -471,10 +656,25 @@ pub(in super::super) fn atualizar(app: &Compartilhado, widgets: &Tela) {
             _ => {}
         }
     }
-    // Menu remontado com habilitação/marcas do momento
-    // (montar_menus não mexe se algum menu estiver aberto).
-    widgets.menu_estado.set(Some(estado_menu));
-    montar_menus(app, widgets);
+    // Menu só remonta quando o estado dele muda (rótulos,
+    // marcas e habilitação de cada item): remontar a cada
+    // atualizar derrubava o foco de quem navegava nele.
+    let assinatura_menu = (
+        estado_menu.0,
+        estado_menu.1,
+        estado_menu.2,
+        estado_menu.3,
+        widgets
+            .acoes_menu
+            .borrow()
+            .iter()
+            .map(|(_, acao)| acao.is_enabled())
+            .collect::<Vec<bool>>(),
+    );
+    if widgets.menu_estado.borrow().as_ref() != Some(&assinatura_menu) && montar_menus(app, widgets)
+    {
+        *widgets.menu_estado.borrow_mut() = Some(assinatura_menu);
+    }
     // Painel lateral só com documento; sem documento, tela
     // vazia limpa. Seção e valores sempre do que está
     // selecionado.
@@ -497,6 +697,7 @@ pub(in super::super) fn atualizar(app: &Compartilhado, widgets: &Tela) {
         }
     }
     posicionar_editores(app, widgets);
+    atualizar_aviso_sobreposicao(app, widgets);
     widgets.area.queue_draw();
 }
 

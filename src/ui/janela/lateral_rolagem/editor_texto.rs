@@ -241,6 +241,37 @@ pub(in super::super::super) fn aplicar_espacamento_editor(
     }
 }
 
+/// Extra do justificado por espaço ao abrir (medido em
+/// `reflow::distribuicao_justificada`): tag própria por
+/// posição, somando Tc/Tw herdados. Fora da leitura de
+/// trechos, igual às tags de espaçamento.
+pub(in super::super::super) fn aplicar_justificado_editor(
+    buffer: &gtk4::TextBuffer,
+    extras: &[(usize, f64)],
+    base_px: f64,
+    zoom: f64,
+) {
+    if extras.is_empty() {
+        return;
+    }
+    let escala = gtk4::pango::SCALE as f64;
+    for (pos, extra_pt) in extras {
+        let nome = format!("bpe-justificado-{pos}");
+        let tag = match buffer.tag_table().lookup(&nome) {
+            Some(tag) => tag,
+            None => {
+                let tag = gtk4::TextTag::new(Some(&nome));
+                buffer.tag_table().add(&tag);
+                tag
+            }
+        };
+        tag.set_letter_spacing((((base_px + extra_pt * zoom) * escala).round() as i32).max(0));
+        let de = buffer.iter_at_offset(*pos as i32);
+        let ate = buffer.iter_at_offset(*pos as i32 + 1);
+        buffer.apply_tag(&tag, &de, &ate);
+    }
+}
+
 pub(in super::super::super) fn ler_trechos_editor(buffer: &gtk4::TextBuffer) -> Vec<TrechoEstilo> {
     let total = buffer.char_count().max(0) as usize;
     let mut trechos = Vec::new();
@@ -351,6 +382,18 @@ pub(in super::super::super) fn flush_editor(app: &Compartilhado, widgets: &Tela)
         _ => None,
     };
     let Some(texto) = texto_editor else { return };
+    // Quebra dura da abertura é exibição, não edição:
+    // abrir e sair sem digitar continua no-op.
+    let texto = match selecao {
+        Selecao::Bloco(i) if editando_bloco => app
+            .borrow()
+            .estado
+            .blocos
+            .get(i)
+            .map(|bloco| bigpdfeditor::reflow::texto_do_editor(bloco, &texto))
+            .unwrap_or(texto),
+        _ => texto,
+    };
     let mut a = app.borrow_mut();
     match selecao {
         // Abrir e sair sem digitar não é edição: trechos

@@ -243,6 +243,11 @@ pub struct FonteOriginal {
     codificador: Option<Codificador>,
     larguras: Option<Arc<HashMap<char, f64>>>,
     subset: bool,
+    /// Caracteres com glifo desenhável de verdade no
+    /// arquivo embutido (cmap + contorno), quando deu pra
+    /// ler o FontFile. Subset CID promete pelo ToUnicode
+    /// caractere sem glifo (ã do Gabarito); aqui a prova.
+    glifos_desenhaveis: Option<std::collections::HashSet<char>>,
     /// Objeto da fonte no documento (pra registrar nos
     /// recursos da página quando ela vive num Form).
     pub id: Option<ObjectId>,
@@ -315,13 +320,19 @@ impl FonteOriginal {
             // estavam no texto original; caractere novo cai
             // pra fonte do sistema/equivalente, nunca glifo
             // trocado em silêncio.
-            let mapa_simples = matches!(codificador, Codificador::WinAnsi)
-                || matches!(codificador, Codificador::Mapa(m) if m.values().all(|v| v.len() == 1));
-            if mapa_simples
-                && !texto_novo
-                    .chars()
-                    .all(|c| c.is_whitespace() || texto_original.contains(c))
-            {
+            // CID/Type0 igual: ToUnicode mapeia o ã mas o
+            // glifo do subset está vazio (Gabarito real:
+            // "página" saía com caixa). Mapa promete,
+            // subset não entrega: caractere fora do texto
+            // original nunca reutiliza a original inteira.
+            if !texto_novo.chars().all(|c| {
+                c.is_whitespace()
+                    || texto_original.contains(c)
+                    || self
+                        .glifos_desenhaveis
+                        .as_ref()
+                        .is_some_and(|glifos| glifos.contains(&c))
+            }) {
                 return None;
             }
         }
@@ -372,7 +383,11 @@ pub fn analisar_original(
             .get(b"FontDescriptor")
             .map(|o| dicionario(doc, o))
             .unwrap_or_default();
-        if direto.get(b"FontWeight").is_ok() || direto.get(b"XHeight").is_ok() {
+        if direto.get(b"FontFile2").is_ok()
+            || direto.get(b"FontFile3").is_ok()
+            || direto.get(b"FontWeight").is_ok()
+            || direto.get(b"XHeight").is_ok()
+        {
             direto
         } else if let Ok(descendentes) = dict
             .get(b"DescendantFonts")
@@ -401,6 +416,7 @@ pub fn analisar_original(
         .filter(|v| *v > 100.0 && *v < 1000.0)
         .map(|v| v / 1000.0);
     let peso = peso_descritor.unwrap_or_else(|| inferir_peso(&base_font, negrito));
+    let glifos_desenhaveis = glifos_desenhaveis(doc, &descritor, &codificador);
     Some(FonteOriginal {
         base_font,
         familia,
@@ -411,6 +427,7 @@ pub fn analisar_original(
         codificador,
         larguras,
         subset,
+        glifos_desenhaveis,
         id: match objeto {
             Object::Reference(id) => Some(*id),
             _ => None,
@@ -623,3 +640,33 @@ pub use crate::fonte_sistema::{
     Embutida, FonteSistema, InfoEmbutida, embutir_formatacao, embutir_glifos, embutir_sistema,
     embutir_sistema_detalhado, ler_fonte, localizar_formatacao, localizar_sistema,
 };
+
+/// Caracteres do mapa com glifo desenhável no FontFile
+/// embutido. Sem arquivo legível, `None` (quem chama cai
+/// na guarda conservadora do texto original).
+fn glifos_desenhaveis(
+    doc: &Document,
+    descritor: &Dictionary,
+    codificador: &Option<Codificador>,
+) -> Option<std::collections::HashSet<char>> {
+    let Some(Codificador::Mapa(mapa)) = codificador else {
+        return None;
+    };
+    let bytes = ["FontFile2", "FontFile3", "FontFile"]
+        .iter()
+        .find_map(|nome| {
+            let objeto = descritor.get(nome.as_bytes()).ok()?;
+            let fluxo = resolver(doc, objeto).as_stream().ok()?;
+            fluxo.decompressed_content().ok()
+        })?;
+    if bytes.is_empty() || bytes.len() > 64 * 1024 * 1024 {
+        return None;
+    }
+    let fonte = crate::fonte_sistema::ler_fonte(bytes, "original".into(), 0)?;
+    Some(
+        mapa.keys()
+            .copied()
+            .filter(|c| fonte.glifo_desenhavel(*c))
+            .collect(),
+    )
+}

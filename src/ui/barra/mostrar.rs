@@ -105,6 +105,7 @@ impl Barra {
             textos.excluir_preenchimento,
         );
         rotulo_botao(&self.botao_apagar_campo, textos.apagar_campo);
+        rotulo_botao(&self.botao_marcar_caixinha, textos.marcar_caixinha);
         rotulo_botao(&self.botao_apagar_bloco, textos.apagar_bloco);
         self.rotulo_espacamento.set_text(textos.espacamento_linhas);
         self.espacamento
@@ -484,6 +485,20 @@ impl Barra {
         }
         self.botao_excluir_preenchimento
             .set_visible(extras.campo_tem_texto);
+        self.botao_marcar_caixinha
+            .set_visible(extras.caixinha_vazia);
+        self.botao_marcar_caixinha
+            .set_sensitive(extras.pode_preencher);
+        // Caixa inserida apaga como caixa, igual ao clique
+        // direito; bloco do documento, como bloco.
+        rotulo_botao(
+            &self.botao_apagar_bloco,
+            if extras.bloco_inserido {
+                textos.apagar_caixa_texto
+            } else {
+                textos.apagar_bloco
+            },
+        );
         // Excluir campo aparece com campo selecionado, mesmo
         // vazio; excluir estrutura pede pode_modificar.
         self.botao_apagar_campo.set_visible(extras.eh_campo);
@@ -532,7 +547,9 @@ impl Barra {
                 .unwrap_or(desloc),
             _ => 0,
         };
-        self.fonte.set_selected(indice_fonte as u32);
+        if !self.fonte.has_focus() {
+            self.fonte.set_selected(indice_fonte as u32);
+        }
         // Valor real do parágrafo, inclusive quebrado (10,5):
         // arredondar aqui fazia parecer que o clique mudou.
         let tamanho = formato.tamanho;
@@ -557,13 +574,23 @@ impl Barra {
             .iter()
             .position(|v| (v - formato.espacamento_linhas).abs() < 0.01)
             .unwrap_or(0);
-        self.espacamento.set_selected(esp as u32);
+        if !self.espacamento.has_focus() {
+            self.espacamento.set_selected(esp as u32);
+        }
         self.recuo.set_active(formato.recuo_primeira_linha > 0.5);
         if let Some(area) = extras.imagem_area {
-            self.largura_cm.set_value(area.largura * 2.54 / 72.0);
-            self.altura_cm.set_value(area.altura * 2.54 / 72.0);
-            self.pos_x_cm.set_value(area.x * 2.54 / 72.0);
-            self.pos_y_cm.set_value(area.y * 2.54 / 72.0);
+            // Spin focado é digitação em andamento: atualizar
+            // não sobrescreve o que ainda não foi confirmado.
+            for (spin, valor) in [
+                (&self.largura_cm, area.largura * 2.54 / 72.0),
+                (&self.altura_cm, area.altura * 2.54 / 72.0),
+                (&self.pos_x_cm, area.x * 2.54 / 72.0),
+                (&self.pos_y_cm, area.y * 2.54 / 72.0),
+            ] {
+                if !spin.has_focus() {
+                    spin.set_value(valor);
+                }
+            }
         }
         if let Some((
             brilho,
@@ -673,7 +700,9 @@ impl Barra {
                 textos.cor_padrao_rotulo
             });
         if let Some((espessura, preenchimento)) = extras.forma {
-            self.espessura_forma.set_value(espessura);
+            if !self.espessura_forma.has_focus() {
+                self.espessura_forma.set_value(espessura);
+            }
             self.preenchimento_ligado
                 .set_active(preenchimento.is_some());
             if let Some(cor) = preenchimento {
@@ -694,7 +723,9 @@ impl Barra {
             extras.margens.2,
             extras.margens.3,
         ]) {
-            spin.set_value(pt * 2.54 / 72.0);
+            if !spin.has_focus() {
+                spin.set_value(pt * 2.54 / 72.0);
+            }
         }
         self.atualizando.set(false);
         // Permissão do PDF apaga a lateral igual ao menu:
@@ -710,7 +741,30 @@ impl Barra {
         self.grupo_cor.set_sensitive(formato_permitido);
         self.grupo_dados.set_sensitive(extras.pode_preencher);
         self.grupo_paragrafo.set_sensitive(extras.pode_modificar);
-        self.grupo_geometria.set_sensitive(extras.pode_modificar);
+        // Geometria mistura permissões: girar/tamanho/posição
+        // é modificar, mas substituir/apagar imagem colocada
+        // é camada de preencher — apagar o grupo inteiro com
+        // só-preencher travava a assinatura sem motivo.
+        self.grupo_geometria
+            .set_sensitive(extras.pode_modificar || extras.pode_preencher);
+        for controle in [
+            self.botao_girar_esq.clone().upcast::<gtk4::Widget>(),
+            self.botao_girar_dir.clone().upcast(),
+            self.largura_cm.clone().upcast(),
+            self.altura_cm.clone().upcast(),
+            self.manter_proporcao.clone().upcast(),
+            self.pos_x_cm.clone().upcast(),
+            self.pos_y_cm.clone().upcast(),
+        ] {
+            controle.set_sensitive(extras.pode_modificar);
+        }
+        let camada_imagem = if extras.imagem_do_documento {
+            extras.pode_modificar
+        } else {
+            extras.pode_preencher
+        };
+        self.botao_substituir.set_sensitive(camada_imagem);
+        self.botao_apagar.set_sensitive(camada_imagem);
         self.grupo_cor_imagem.set_sensitive(extras.pode_modificar);
         self.grupo_efeitos.set_sensitive(extras.pode_modificar);
         self.grupo_corte.set_sensitive(extras.pode_modificar);
@@ -723,8 +777,11 @@ impl Barra {
         // segue a permissão (qualquer uma das duas).
         if extras.selecao_area && self.botoes_selecao.len() == 3 {
             self.grupo_pagina.set_sensitive(true);
-            self.botoes_selecao[0].set_sensitive(true);
-            self.botoes_selecao[1].set_sensitive(extras.pode_modificar || extras.pode_preencher);
+            // Mesma decisão do menu de clique: copiar só
+            // com texto/imagem copiável, apagar só com a
+            // permissão de cada categoria presente.
+            self.botoes_selecao[0].set_sensitive(extras.selecao_copiar);
+            self.botoes_selecao[1].set_sensitive(extras.selecao_apagar);
             self.botoes_selecao[2].set_sensitive(true);
             // Botões de página dentro do mesmo grupo não
             // reacendem junto com a seleção.

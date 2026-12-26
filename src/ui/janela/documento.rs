@@ -133,10 +133,9 @@ fn abrir_documento_vista(
                 .as_ref()
                 .map(|v| v.pagina.min(paginas.saturating_sub(1)))
                 .unwrap_or(0);
-            a.selecao = Selecao::Nenhuma;
-            a.selecao_area = None;
-            a.editando_bloco = false;
-            a.editando_campo = false;
+            // Reset único: corte/inserção/edição do
+            // documento anterior não vazam pra este.
+            a.limpar_interacao();
             a.paginas_detectadas.clear();
             a.detectando.clear();
             a.imagens_originais.clear();

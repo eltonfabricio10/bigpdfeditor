@@ -31,6 +31,7 @@ fn trecho(texto: &str, x: f64, largura: f64, indice: usize, negrito: bool) -> Tr
         },
         area: Retangulo::new(x, 100.0, largura, 12.0),
         invisivel: false,
+        girado: false,
     }
 }
 

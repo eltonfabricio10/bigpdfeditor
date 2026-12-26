@@ -17,7 +17,7 @@ pub(super) enum AlvoClique {
     Nada,
 }
 
-/// Decisão pura do alvo, na prioridade da mesa única: imagem
+/// Decisão pura do alvo, na prioridade do clique: imagem
 /// (colocada ou original, está por cima) > caixinha > campo >
 /// parágrafo > nada. Mexer com imagem em cima de texto/campo
 /// mexe só com a imagem — texto embaixo não rouba o clique.
@@ -356,7 +356,14 @@ pub(super) fn sobre_alca(area: Retangulo, alcance: f64, x: f64, y: f64) -> bool 
 /// borda é da alça. Devolve -1 esquerda, 1 direita, 0 nada.
 pub(super) fn alca_largura_bloco(area: Retangulo, x: f64, y: f64, alcance: f64) -> i8 {
     let meio_y = area.y + area.altura / 2.0;
-    if (y - meio_y).abs() >= alcance + 6.0 {
+    // Tolerância vertical em px de tela (`alcance` já é
+    // 12px/zoom): o `+ 6.0` em pt de antes virava 36px no
+    // zoom 4 e a alça roubava o clique do vizinho de
+    // cima/baixo. Teto de 18px, sem passar muito da altura
+    // do bloco baixo (alça desenhada é pequena nele) e com
+    // piso de 9px pra continuar pegável no zoom baixo.
+    let tolerancia_y = (alcance * 1.5).min((area.altura / 2.0 + alcance / 3.0).max(alcance * 0.75));
+    if (y - meio_y).abs() >= tolerancia_y {
         return 0;
     }
     let esquerda = area.x - 2.0;
@@ -371,13 +378,26 @@ pub(super) fn alca_largura_bloco(area: Retangulo, x: f64, y: f64, alcance: f64) 
     }
 }
 
-/// Clique na alça da imagem selecionada: a alça fica metade
-/// fora da área, então sem isto o clique caía no branco e
-/// cancelava a seleção (e o arrasto nem começava).
+/// Clique na alça do elemento selecionado: a alça fica
+/// metade fora da área, então sem isto o clique caía no
+/// branco e cancelava a seleção (e o arrasto nem
+/// começava). Bloco entra pela alça de largura dele —
+/// botão direito nela mantinha a seleção da imagem/forma,
+/// mas no bloco caía no branco e desselecionava.
 pub(super) fn sobre_alca_selecionada(a: &App, pagina: usize, x: f64, y: f64) -> bool {
+    if let Selecao::Bloco(i) = a.selecao
+        && !a.editando_bloco
+        && let Some(bloco) = a.estado.blocos.get(i)
+        && bloco.pagina == pagina
+        && !bloco.apagado()
+    {
+        let desloc = deslocamentos_blocos(a).get(&i).copied().unwrap_or(0.0);
+        let area = reflow::area_bloco(bloco).deslocado(0.0, desloc);
+        return alca_largura_bloco(area, x, y, 12.0 / a.zoom.max(0.1)) != 0;
+    }
     let (area, pagina_imagem) = match a.selecao {
         Selecao::Imagem(i) => match a.estado.imagens.get(i) {
-            Some(img) => (a.cortando.unwrap_or(img.area), img.pagina),
+            Some(img) => (a.area_corte(i).unwrap_or(img.area), img.pagina),
             None => return false,
         },
         Selecao::ImagemOriginal(i) => match a.imagens_originais.get(i) {
@@ -397,25 +417,29 @@ pub(super) fn sobre_alca_selecionada(a: &App, pagina: usize, x: f64, y: f64) -> 
     sobre_alca(na_tela, 12.0 / a.zoom.max(0.1), x, y)
 }
 
-/// Direção da alça sob o ponto. Eixo fino (linha deitada/
-/// em pé) não redimensiona: a área tem poucos pt e o meio
-/// dela fica perto das duas bordas — arrastar o meio tem
-/// que mover, não esticar.
+/// Direção da alça sob o ponto. A pegada de cada eixo é
+/// no máximo um terço do eixo: o terço central sempre
+/// move, nunca redimensiona — igual à alça de largura do
+/// bloco. A guarda antiga era fixa em pt (eixo < 16pt não
+/// redimensionava): no zoom 4 um elemento de 15pt (60px na
+/// tela) tinha alça desenhada morta, e no zoom 0,3 um de
+/// 30pt (9px na tela, alcance de 40pt) era alça inteira,
+/// sem centro pra mover. Com o terço, eixo fino
+/// redimensiona só na borda e o meio move, em qualquer
+/// zoom. Hover, arrasto e clique usam esta mesma conta.
 pub(in super::super) fn direcao_alca(area: Retangulo, x: f64, y: f64, alcance: f64) -> (i8, i8) {
-    let dir_x = if area.largura < 16.0 {
-        0
-    } else if (x - area.x).abs() < alcance {
+    let alcance_x = alcance.min(area.largura / 3.0);
+    let alcance_y = alcance.min(area.altura / 3.0);
+    let dir_x = if (x - area.x).abs() < alcance_x {
         -1
-    } else if (x - area.direita()).abs() < alcance {
+    } else if (x - area.direita()).abs() < alcance_x {
         1
     } else {
         0
     };
-    let dir_y = if area.altura < 16.0 {
-        0
-    } else if (y - area.y).abs() < alcance {
+    let dir_y = if (y - area.y).abs() < alcance_y {
         -1
-    } else if (y - area.baixo()).abs() < alcance {
+    } else if (y - area.baixo()).abs() < alcance_y {
         1
     } else {
         0
@@ -596,6 +620,16 @@ pub(in super::super) fn selecionar_alvo(
     if a.documento.is_none() {
         return Selecao::Nenhuma;
     }
+    // Cortando, clique direito não troca a seleção: o
+    // corte é da imagem guardada e sair dele é confirmar
+    // ou cancelar (Enter/Esc/botões). Trocar aqui fazia o
+    // confirmar cair na imagem errada.
+    if a.cortando.is_some() {
+        let selecao = a.selecao;
+        drop(a);
+        atualizar(app, widgets);
+        return selecao;
+    }
     let (pagina, x, y) = para_pdf(&a, x_tela, y_tela);
     a.pagina = pagina;
     if sobre_alca_selecionada(&a, pagina, x, y) {
@@ -616,11 +650,9 @@ pub(in super::super) fn selecionar_alvo(
         AlvoClique::Paragrafo(i) => Selecao::Bloco(i),
         _ => Selecao::Nenhuma,
     };
-    a.selecao = selecao;
-    // Clique direito seleciona, não edita: flag de edição
-    // velha não pode focar editor de outro alvo.
-    a.editando_campo = false;
-    a.editando_bloco = false;
+    // Clique direito seleciona, não edita — e a seleção
+    // única nova mata a seleção de área velha.
+    a.selecionar_unico(selecao);
     drop(a);
     atualizar(app, widgets);
     selecao
@@ -628,7 +660,7 @@ pub(in super::super) fn selecionar_alvo(
 
 #[cfg(test)]
 mod tests {
-    use super::{AlvosPonto, alca_largura_bloco, imagem_eh_fundo};
+    use super::{AlvosPonto, alca_largura_bloco, direcao_alca, imagem_eh_fundo};
     use bigpdfeditor::modelo::Retangulo;
 
     #[test]
@@ -661,6 +693,48 @@ mod tests {
         assert_eq!(alca_largura_bloco(area, 119.0, 108.0, 12.0), 1);
         // Longe na vertical não é alça.
         assert_eq!(alca_largura_bloco(area, 99.0, 140.0, 12.0), 0);
+    }
+
+    #[test]
+    fn centro_de_elemento_pequeno_move_em_qualquer_zoom() {
+        // Zoom 0,3: alcance de 40pt num elemento de 30pt
+        // (9px na tela) — antes era alça inteira e o centro
+        // redimensionava em vez de mover.
+        let area = Retangulo::new(100.0, 100.0, 30.0, 30.0);
+        assert_eq!(direcao_alca(area, 115.0, 115.0, 40.0), (0, 0));
+        assert_eq!(direcao_alca(area, 102.0, 115.0, 40.0), (-1, 0));
+        assert_eq!(direcao_alca(area, 128.0, 128.0, 40.0), (1, 1));
+        // Zoom 4: alcance de 3pt num elemento de 15pt
+        // (60px na tela) — antes a guarda fixa de 16pt
+        // matava a alça desenhada.
+        let area = Retangulo::new(100.0, 100.0, 15.0, 15.0);
+        assert_eq!(direcao_alca(area, 101.0, 107.0, 3.0), (-1, 0));
+        assert_eq!(direcao_alca(area, 107.0, 107.0, 3.0), (0, 0));
+        // Eixo fino (linha deitada, 8pt de altura): meio
+        // move, borda de cima/baixo redimensiona.
+        let linha = Retangulo::new(100.0, 100.0, 200.0, 8.0);
+        assert_eq!(direcao_alca(linha, 200.0, 104.0, 12.0), (0, 0));
+        assert_eq!(direcao_alca(linha, 200.0, 101.0, 12.0), (0, -1));
+        assert_eq!(direcao_alca(linha, 200.0, 107.0, 12.0), (0, 1));
+    }
+
+    #[test]
+    fn alca_do_bloco_nao_rouba_vizinho_no_zoom_alto() {
+        // Bloco baixo (14pt) no zoom 4: alcance 3pt. A
+        // tolerância vertical antiga (alcance + 6pt) pegava
+        // 36px acima/abaixo do meio; agora são 18px no
+        // máximo e, em bloco baixo, pouco além da caixa.
+        let area = Retangulo::new(100.0, 100.0, 210.0, 14.0);
+        // Meio da lateral: alça.
+        assert_eq!(alca_largura_bloco(area, 98.0, 107.0, 3.0), -1);
+        // 5pt acima do meio (20px na tela), já fora da
+        // caixa: não é alça, é o vizinho de cima.
+        assert_eq!(alca_largura_bloco(area, 98.0, 102.0, 3.0), 0);
+        // Zoom 0,3 (alcance 40pt): piso de 9px de tela
+        // (30pt) mantém a alça pegável sem virar faixa
+        // vertical gigante em volta do bloco baixo.
+        assert_eq!(alca_largura_bloco(area, 98.0, 130.0, 40.0), -1);
+        assert_eq!(alca_largura_bloco(area, 98.0, 140.0, 40.0), 0);
     }
 
     #[test]

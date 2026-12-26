@@ -47,21 +47,51 @@ pub(super) use texto_imagem::*;
 const MARGEM_BAIXO: f64 = 36.0;
 
 /// Quanto um bloco editado empurra o conteúdo abaixo dele.
-/// Mesma conta da cópia salva: diferença de linhas vezes a
-/// altura da linha (corrigir uma letra sem mudar o nº de linhas
-/// não empurra nada); apagar o texto inteiro puxa tudo pela
-/// altura original do bloco.
-pub(super) fn delta_bloco(bloco: &Bloco) -> f64 {
+/// Mesma conta da cópia salva (`reflow::delta_empurra`):
+/// empurra só quando o terreno é seguro — coluna única
+/// empilhada, sem imagem, tabela, campo ou rodapé no
+/// caminho (decisão do Elton, 2026-12-26). Obstáculo
+/// original vem da detecção: imagem e desenho vetorial.
+pub(super) fn delta_bloco(a: &App, indice: usize) -> f64 {
+    decisao_bloco(a, indice).delta
+}
+
+/// Decisão completa do empurrão na prévia, mesma conta da
+/// cópia salva: delta e se sobrou sobreposição pro aviso
+/// no rodapé. Obstáculo original vem da detecção.
+pub(super) fn decisao_bloco(a: &App, indice: usize) -> reflow::DecisaoEmpurra {
+    let sem_decisao = reflow::DecisaoEmpurra {
+        delta: 0.0,
+        seguro: false,
+        motivo: None,
+        sobrepoe_vizinho: false,
+    };
+    let Some(bloco) = a.estado.blocos.get(indice) else {
+        return sem_decisao;
+    };
     // Caminho quente (cada clique/desenho pergunta o
     // deslocamento de cada campo): bloco inserido, não
-    // editado ou apagado tem delta que não depende do nº de
-    // linhas — `delta_empurra` decide sem requebrar o texto
-    // nem medir fonte. Só bloco editado com texto requebra.
+    // editado ou apagado não empurra — decide sem
+    // requebrar o texto nem medir fonte.
     if bloco.eh_inserido() || !bloco.foi_editado() || bloco.texto.trim().is_empty() {
-        return reflow::delta_empurra(bloco, 0);
+        return sem_decisao;
     }
     let linhas = reflow::linhas_bloco(bloco);
-    reflow::delta_empurra(bloco, linhas)
+    let pagina = bloco.pagina_original;
+    let obstaculos: Vec<Retangulo> = a
+        .imagens_originais
+        .iter()
+        .filter(|imagem| imagem.pagina == pagina)
+        .map(|imagem| imagem.area)
+        .chain(
+            a.caminhos
+                .iter()
+                .filter(|caminho| caminho.pagina == pagina)
+                .map(|caminho| caminho.area),
+        )
+        .collect();
+    let tamanho = a.tamanhos.get(pagina).copied().unwrap_or((0.0, 0.0));
+    reflow::decidir_empurra(&a.estado, indice, linhas, tamanho, &obstaculos)
 }
 
 /// Um bloco editado que empurra o resto da página.
@@ -74,8 +104,8 @@ struct DeltaBloco {
     delta: f64,
 }
 
-pub(super) fn delta_bruto_bloco(bloco: &Bloco) -> f64 {
-    delta_bloco(bloco)
+pub(super) fn delta_bruto_bloco(a: &App, indice: usize) -> f64 {
+    delta_bloco(a, indice)
 }
 
 /// Altura do editor preservando a quebra de quando abriu:
@@ -110,7 +140,7 @@ fn deltas_editados_em(a: &App, pagina: Option<usize>) -> Vec<DeltaBloco> {
         .enumerate()
         .filter(|(_, bloco)| pagina.map(|p| bloco.pagina_original == p).unwrap_or(true))
         .filter_map(|(indice, bloco)| {
-            let mut delta = delta_bloco(bloco);
+            let mut delta = delta_bloco(a, indice);
             // Editando e encolheu (apagar a última letra
             // apaga a quebra de linha): o vizinho não sobe
             // por trás do editor. Delta congela no valor de

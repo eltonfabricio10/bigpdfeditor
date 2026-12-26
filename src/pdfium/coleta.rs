@@ -194,7 +194,8 @@ pub(super) unsafe fn coletar_trechos(
         // (desenha 12) e o editor abria em 24 — aumentava ao
         // clicar.
         let mut matriz = ffi::MatrizPdf::default();
-        if (simbolos.FPDFPageObj_GetMatrix)(objeto, &mut matriz) != 0 {
+        let tem_matriz = (simbolos.FPDFPageObj_GetMatrix)(objeto, &mut matriz) != 0;
+        if tem_matriz {
             let escala = (matriz.c * matriz.c + matriz.d * matriz.d).sqrt();
             if escala > 0.01 && (escala - 1.0).abs() > 0.001 {
                 tamanho *= escala;
@@ -244,7 +245,40 @@ pub(super) unsafe fn coletar_trechos(
             cor,
             area: aberta.area_exibida(area_transformada(simbolos, objeto, caixa, matriz_form)),
             invisivel: matches!(modo, 3 | 7) || cor.a == 0,
+            girado: texto_girado(tem_matriz.then_some(&matriz), matriz_form),
         });
         ordens.push(minha_ordem);
     }
+}
+
+/// Texto fora da horizontal na folha: direção da base
+/// (matriz do objeto composta com a dos forms pais) longe
+/// do eixo x, de cabeça pra baixo ou cisalhada. Editar
+/// redesenharia horizontal — caso difícil para em vez de
+/// bagunçar (docs/abordagem.md). Inclinação de poucos
+/// graus (scan torto) continua editável.
+fn texto_girado(
+    matriz: Option<&ffi::MatrizPdf>,
+    matriz_form: (f64, f64, f64, f64, f64, f64),
+) -> bool {
+    let (a, b, c, d) = match matriz {
+        Some(m) => (m.a as f64, m.b as f64, m.c as f64, m.d as f64),
+        None => (1.0, 0.0, 0.0, 1.0),
+    };
+    let (pa, pb, pc, pd, _, _) = matriz_form;
+    // Total = form ∘ objeto, só a parte linear.
+    let (ta, tb, tc, td) = (
+        pa * a + pc * b,
+        pb * a + pd * b,
+        pa * c + pc * d,
+        pb * c + pd * d,
+    );
+    let base = (ta * ta + tb * tb).sqrt();
+    let vertical = (tc * tc + td * td).sqrt();
+    if base <= 0.01 || vertical <= 0.01 {
+        return false;
+    }
+    // Base apontando pra esquerda é texto de cabeça pra
+    // baixo; |seno| acima de ~3° é girado de verdade.
+    ta <= 0.0 || (tb / base).abs() > 0.05 || (tc / vertical).abs() > 0.05
 }

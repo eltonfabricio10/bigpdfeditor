@@ -60,14 +60,21 @@ fn editar_mantendo_linhas_nao_empurra_com_qualquer_espacamento() {
             passo + 13.5,
         );
         b.texto.push('!');
+        let estado = Estado {
+            blocos: vec![b],
+            ..Estado::default()
+        };
         assert_eq!(
-            reflow::delta_empurra(&b, 2),
+            reflow::delta_empurra(&estado, 0, 2, (595.0, 842.0), &[]),
             0.0,
             "espacamento {espacamento} empurrou sem linha nova"
         );
-        // Linha a mais também não empurra: caixa cresce,
-        // vizinho parado (bloco homogêneo sem reflow).
-        assert_eq!(reflow::delta_empurra(&b, 3), 0.0);
+        // Linha a mais sem vizinho abaixo também não
+        // empurra: não há pilha segura pra deslocar.
+        assert_eq!(
+            reflow::delta_empurra(&estado, 0, 3, (595.0, 842.0), &[]),
+            0.0
+        );
     }
 }
 
@@ -250,7 +257,19 @@ fn titulo_centrado_curto_que_cresce_expande_sem_quebrar() {
     b.largura_pagina = 612.0;
     b.texto = "AULA 29 teste de editar".to_string();
     assert_eq!(reflow::linhas_bloco(&b), 1);
-    assert_eq!(reflow::delta_empurra(&b, 1), 0.0);
+    assert_eq!(
+        reflow::delta_empurra(
+            &Estado {
+                blocos: vec![b.clone()],
+                ..Estado::default()
+            },
+            0,
+            1,
+            (612.0, 792.0),
+            &[]
+        ),
+        0.0
+    );
     let (x, largura) = reflow::geometria_bloco(&b);
     assert!(largura > 200.0, "largura {largura}");
     // Centro preservado: expande pros dois lados.
@@ -275,10 +294,34 @@ fn linha_unica_que_nao_cabe_na_folha_quebra_sem_empurrar() {
     b.texto.push_str(" teste de editar");
     let linhas = reflow::linhas_bloco(&b);
     assert_eq!(linhas, 2);
-    assert_eq!(reflow::delta_empurra(&b, linhas), 0.0);
+    assert_eq!(
+        reflow::delta_empurra(
+            &Estado {
+                blocos: vec![b.clone()],
+                ..Estado::default()
+            },
+            0,
+            linhas,
+            (612.0, 792.0),
+            &[]
+        ),
+        0.0
+    );
     // Um caractere a mais continua numa linha só.
     let mut c = b.clone();
     c.texto = format!("{}x", c.texto_original);
     assert_eq!(reflow::linhas_bloco(&c), 1);
-    assert_eq!(reflow::delta_empurra(&c, 1), 0.0);
+    assert_eq!(
+        reflow::delta_empurra(
+            &Estado {
+                blocos: vec![c],
+                ..Estado::default()
+            },
+            0,
+            1,
+            (612.0, 792.0),
+            &[]
+        ),
+        0.0
+    );
 }

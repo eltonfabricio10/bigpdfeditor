@@ -25,9 +25,8 @@ pub(in super::super) fn inserir_forma(app: &Compartilhado, widgets: &Tela, tipo:
     }
     a.inserindo_forma = Some(tipo);
     a.inserindo_caixa_texto = false;
-    a.selecao = Selecao::Nenhuma;
-    a.editando_bloco = false;
-    a.editando_campo = false;
+    a.cortando = None;
+    a.selecionar_unico(Selecao::Nenhuma);
     let dica = a.textos().clique_folha_forma;
     drop(a);
     widgets.area.set_cursor_from_name(Some("crosshair"));
@@ -64,7 +63,8 @@ pub(in super::super) fn colocar_forma(
     forma.area.x = forma.area.x.min((tamanho.0 - forma.area.largura).max(0.0));
     forma.area.y = forma.area.y.min((tamanho.1 - forma.area.altura).max(0.0));
     a.estado.formas.push(forma);
-    a.selecao = Selecao::Forma(a.estado.formas.len() - 1);
+    let nova = a.estado.formas.len() - 1;
+    a.selecionar_unico(Selecao::Forma(nova));
     drop(a);
     widgets.area.set_cursor_from_name(None);
     atualizar(app, widgets);
@@ -95,9 +95,8 @@ pub(in super::super) fn inserir_caixa_texto(app: &Compartilhado, widgets: &Tela)
     }
     a.inserindo_caixa_texto = true;
     a.inserindo_forma = None;
-    a.selecao = Selecao::Nenhuma;
-    a.editando_bloco = false;
-    a.editando_campo = false;
+    a.cortando = None;
+    a.selecionar_unico(Selecao::Nenhuma);
     let dica = a.textos().clique_folha_caixa_texto;
     drop(a);
     widgets.area.set_cursor_from_name(Some("text"));
@@ -138,7 +137,8 @@ pub(in super::super) fn colocar_caixa_texto(
         tamanho,
         formato,
     ));
-    a.selecao = Selecao::Bloco(a.estado.blocos.len() - 1);
+    let nova = a.estado.blocos.len() - 1;
+    a.selecionar_unico(Selecao::Bloco(nova));
     a.editando_bloco = true;
     drop(a);
     widgets.area.set_cursor_from_name(None);
@@ -184,8 +184,7 @@ pub(in super::super) fn apagar_bloco(app: &Compartilhado, widgets: &Tela) {
             bloco.deslocamento = (0.0, 0.0);
             bloco.largura_extra = 0.0;
         }
-        a.selecao = Selecao::Nenhuma;
-        a.editando_bloco = false;
+        a.selecionar_unico(Selecao::Nenhuma);
         a.hover = None;
     }
     drop(a);
@@ -209,8 +208,7 @@ pub(in super::super) fn apagar_campo(app: &Compartilhado, widgets: &Tela) {
     {
         a.registrar();
         a.estado.campos[i].excluir_campo();
-        a.selecao = Selecao::Nenhuma;
-        a.editando_campo = false;
+        a.selecionar_unico(Selecao::Nenhuma);
         a.hover = None;
     }
     drop(a);
@@ -249,7 +247,7 @@ pub(in super::super) fn apagar_forma(app: &Compartilhado, widgets: &Tela) {
         } else {
             a.estado.formas.remove(i);
         }
-        a.selecao = Selecao::Nenhuma;
+        a.selecionar_unico(Selecao::Nenhuma);
         a.hover = None;
     }
     drop(a);
@@ -271,8 +269,14 @@ pub(in super::super) fn ajustar_forma(
     if let Selecao::Forma(i) = a.selecao
         && i < a.estado.formas.len()
     {
-        a.retrato_publico();
-        mudar(&mut a.estado.formas[i]);
+        // Cor/espessura igual: sem retrato fantasma.
+        let antes = a.estado.formas[i].clone();
+        let mut depois = antes.clone();
+        mudar(&mut depois);
+        if depois != antes {
+            a.retrato_publico();
+            a.estado.formas[i] = depois;
+        }
     }
     drop(a);
     atualizar(app, widgets);

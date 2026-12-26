@@ -172,7 +172,12 @@ pub(in super::super) fn atualizar_arrasto(
         .copied()
         .unwrap_or((595.0, 842.0));
     if !mexeu {
-        a.registrar();
+        // Arrastar o retângulo do corte não mexe no estado:
+        // registrar aqui era passo fantasma (e ponto de
+        // alterado) se cancelasse o corte depois.
+        if a.cortando.is_none() {
+            a.registrar();
+        }
         if let Some(arr) = &mut a.arrasto {
             arr.mexeu = true;
         }
@@ -189,19 +194,36 @@ pub(in super::super) fn atualizar_arrasto(
                 .get(i)
                 .map(reflow::largura_minima_bloco)
                 .unwrap_or(20.0);
+            // Encaixe leve igual ao da imagem/forma: margem
+            // e borda da página, soltando ao continuar.
+            let margens = a.estado.margens;
+            let linhas: [f64; 2] = if alca.0 > 0 {
+                [largura_pag - margens.direita, largura_pag]
+            } else {
+                [margens.esquerda, 0.0]
+            };
+            let teto = if alca.0 > 0 {
+                largura_pag - inicial.x
+            } else {
+                inicial.direita()
+            };
+            let tolerancia = 5.0 / a.zoom.max(0.25);
             if let Some(bloco) = a.estado.blocos.get_mut(i) {
-                if alca.0 > 0 {
-                    let teto = (largura_pag - inicial.x).max(minimo);
-                    let largura = (inicial.largura + dx).clamp(minimo, teto);
-                    bloco.largura_extra = largura - bloco.area.largura;
-                } else {
-                    // Esquerda: borda direita parada.
-                    let direita = inicial.direita();
-                    let novo_x = (inicial.x + dx).clamp(0.0, (direita - minimo).max(0.0));
-                    let largura = direita - novo_x;
-                    bloco.largura_extra = largura - bloco.area.largura;
-                    bloco.deslocamento.0 = desloc_inicial.1 + (novo_x - inicial.x);
-                }
+                let (extra, desloc_x, guia_x) = super::arrastar_largura_bloco(
+                    inicial,
+                    bloco.area.largura,
+                    desloc_inicial.0,
+                    desloc_inicial.1,
+                    alca.0,
+                    dx,
+                    minimo,
+                    teto,
+                    &linhas,
+                    tolerancia,
+                );
+                bloco.largura_extra = extra;
+                bloco.deslocamento.0 = desloc_x;
+                a.guia = guia_x.map(|x| (pagina_inicial, Some(x), None));
             }
             a.pagina = pagina_inicial;
             drop(a);
@@ -264,7 +286,13 @@ pub(in super::super) fn atualizar_arrasto(
                     } else {
                         None
                     };
-                    super::prender_na_pagina(nova, inicial, alca, (largura_pag, altura_pag))
+                    super::prender_na_pagina(
+                        nova,
+                        inicial,
+                        alca,
+                        (largura_pag, altura_pag),
+                        a.manter_proporcao,
+                    )
                 }
             } else {
                 // Mover: atravessa pra página seguinte ou
@@ -282,10 +310,12 @@ pub(in super::super) fn atualizar_arrasto(
             if a.cortando.is_some() {
                 // Corte nunca sai da imagem; arrastar dentro
                 // move o retângulo do corte, não a imagem.
-                let area_img = match a.selecao {
-                    Selecao::Imagem(i) => a.estado.imagens.get(i).map(|img| img.area),
-                    _ => None,
-                };
+                // A dona do corte manda, não a seleção do
+                // momento.
+                let area_img = a
+                    .cortando
+                    .and_then(|corte| a.estado.imagens.get(corte.imagem))
+                    .map(|img| img.area);
                 let mut nova = nova;
                 if !redimensionando {
                     nova = Retangulo::new(
@@ -303,15 +333,15 @@ pub(in super::super) fn atualizar_arrasto(
                         // de cima junto (o clamp antigo encolhia
                         // e reposicionava o retângulo inteiro).
                         if alca.0 == 1 {
-                            nova.largura = nova.largura.min((img.direita() - nova.x).max(16.0));
+                            nova.largura = nova.largura.min((img.direita() - nova.x).max(1.0));
                         } else if alca.0 == -1 && nova.x < img.x {
-                            nova.largura = (nova.largura - (img.x - nova.x)).max(16.0);
+                            nova.largura = (nova.largura - (img.x - nova.x)).max(1.0);
                             nova.x = img.x;
                         }
                         if alca.1 == 1 {
-                            nova.altura = nova.altura.min((img.baixo() - nova.y).max(8.0));
+                            nova.altura = nova.altura.min((img.baixo() - nova.y).max(1.0));
                         } else if alca.1 == -1 && nova.y < img.y {
-                            nova.altura = (nova.altura - (img.y - nova.y)).max(8.0);
+                            nova.altura = (nova.altura - (img.y - nova.y)).max(1.0);
                             nova.y = img.y;
                         }
                     } else {
@@ -323,7 +353,9 @@ pub(in super::super) fn atualizar_arrasto(
                         nova.y = nova.y.clamp(img.y, (img.baixo() - nova.altura).max(img.y));
                     }
                 }
-                a.cortando = Some(nova);
+                if let Some(corte) = &mut a.cortando {
+                    corte.area = nova;
+                }
                 drop(a);
                 // Dimensões novas ao vivo na aba Recortar.
                 atualizar(app, widgets);
@@ -376,6 +408,7 @@ pub(in super::super) fn atualizar_arrasto(
                             },
                         };
                         a.estado.imagens.push(imagem);
+                        a.selecao_area = None;
                         a.selecao = Selecao::Imagem(a.estado.imagens.len() - 1);
                     }
                 }
@@ -404,7 +437,7 @@ pub(in super::super) fn atualizar_arrasto(
                 } else {
                     None
                 };
-                super::prender_na_pagina(nova, inicial, alca, (largura_pag, altura_pag))
+                super::prender_na_pagina(nova, inicial, alca, (largura_pag, altura_pag), false)
             } else {
                 // Entre páginas nos dois sentidos, igual aos
                 // outros objetos (antes prendia na página).

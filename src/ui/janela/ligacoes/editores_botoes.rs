@@ -54,7 +54,10 @@ pub(super) fn ligar_editores_botoes(app: &Compartilhado, widgets: &Tela, botoes:
         let widgets2 = widgets.clone();
         widgets.sugestao.connect_clicked(move |_| {
             let mut a = app.borrow_mut();
-            if let Selecao::Campo(i) = a.selecao
+            // Aplicar também exige pode_preencher, não só
+            // mostrar: permissão do PDF manda nos dois.
+            if a.pode_preencher()
+                && let Selecao::Campo(i) = a.selecao
                 && let Some(campo) = a.estado.campos.get(i).cloned()
                 && let Some(valor) = a.config.sugestao(&campo.rotulo).map(|s| s.to_string())
             {
@@ -100,18 +103,25 @@ pub(super) fn ligar_editores_botoes(app: &Compartilhado, widgets: &Tela, botoes:
                     // bloco: só escreve se ainda está editando.
                     if a.editando_bloco
                         && let Selecao::Bloco(i) = a.selecao
-                        && a.estado.blocos.get(i).map(|b| &b.texto) != Some(&texto)
+                        && let Some(bloco) = a.estado.blocos.get(i)
                     {
-                        a.retrato();
-                        if let Some(bloco) = a.estado.blocos.get_mut(i) {
-                            bloco.texto = bigpdfeditor::modelo::aplicar_case_original(
-                                &bloco.texto_original,
-                                &texto,
-                            );
+                        // Quebra dura da abertura é exibição:
+                        // volta a espaço no modelo, senão a
+                        // primeira tecla picava o parágrafo.
+                        let texto = bigpdfeditor::reflow::texto_do_editor(bloco, &texto);
+                        if bloco.texto != texto {
+                            a.retrato();
+                            if let Some(bloco) = a.estado.blocos.get_mut(i) {
+                                bloco.texto = bigpdfeditor::modelo::aplicar_case_original(
+                                    &bloco.texto_original,
+                                    &texto,
+                                );
+                            }
                         }
                     }
                     drop(a);
                     posicionar_editores(&app, &widgets2);
+                    atualizar_aviso_sobreposicao(&app, &widgets2);
                     widgets2.area.queue_draw();
                     gtk4::glib::ControlFlow::Break
                 });
@@ -199,7 +209,8 @@ pub(super) fn ligar_editores_botoes(app: &Compartilhado, widgets: &Tela, botoes:
     // Reconstrói a cada abertura, pra marca ser a de agora.
     {
         let popover = gtk4::Popover::new();
-        popover.set_has_arrow(false);
+        // Bico triangular apontando pro botão (gosto do Elton).
+        super::super::super::icones::com_bico(&popover);
         let app2 = app.clone();
         let widgets2 = widgets.clone();
         let popover2 = popover.clone();

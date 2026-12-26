@@ -178,6 +178,7 @@ pub(in super::super) fn abrir_configuracoes(app: &Compartilhado, widgets: &Tela)
             .position(|f| *f == guardado)
             .unwrap_or(0) as u32,
     );
+    super::super::icones::com_bico_dropdown(&escolha_data);
     grade.attach(&escolha_data, 1, linha.get(), 1, 1);
     linha.set(linha.get() + 1);
 
@@ -261,6 +262,7 @@ pub(in super::super) fn abrir_configuracoes(app: &Compartilhado, widgets: &Tela)
         None => 0,
         Some(idioma) => TODOS.iter().position(|i| *i == idioma).unwrap_or(0) as u32 + 1,
     });
+    super::super::icones::com_bico_dropdown(&escolha_idioma);
     grade.attach(&escolha_idioma, 1, linha.get(), 1, 1);
     linha.set(linha.get() + 1);
     // Posição da barra lateral: esquerda ou direita, na hora.
@@ -270,6 +272,7 @@ pub(in super::super) fn abrir_configuracoes(app: &Compartilhado, widgets: &Tela)
     let escolha_lateral =
         gtk4::DropDown::from_strings(&[textos.lado_direito, textos.lado_esquerdo]);
     escolha_lateral.set_selected(if config.painel_esquerda { 1 } else { 0 });
+    super::super::icones::com_bico_dropdown(&escolha_lateral);
     grade.attach(&escolha_lateral, 1, linha.get(), 1, 1);
     linha.set(linha.get() + 1);
     // Tema: automático segue o sistema; aqui é só prévia,
@@ -287,6 +290,7 @@ pub(in super::super) fn abrir_configuracoes(app: &Compartilhado, widgets: &Tela)
         bigpdfeditor::config::Tema::Claro => 1,
         bigpdfeditor::config::Tema::Escuro => 2,
     });
+    super::super::icones::com_bico_dropdown(&escolha_tema);
     grade.attach(&escolha_tema, 1, linha.get(), 1, 1);
     linha.set(linha.get() + 1);
     escolha_tema.connect_selected_notify(move |escolha| {
@@ -323,26 +327,15 @@ pub(in super::super) fn abrir_configuracoes(app: &Compartilhado, widgets: &Tela)
         .set_sensitive(!bigpdfeditor::memoria_padroes::MemoriaPadroes::carregar().vazia());
     grade.attach(&apagar_memoria, 1, linha.get(), 1, 1);
     linha.set(linha.get() + 1);
+    // Apagar a memória também só vale ao salvar (antes
+    // agia na hora, e Cancelar não desfazia): o clique só
+    // marca pendente e apaga o botão.
+    let apagar_memoria_pendente = std::rc::Rc::new(std::cell::Cell::new(false));
     {
-        let widgets_memoria = widgets.clone();
-        let textos_memoria = textos;
-        let rotulo_memoria = rotulo_erro.clone();
+        let pendente = apagar_memoria_pendente.clone();
         apagar_memoria.connect_clicked(move |botao| {
-            match bigpdfeditor::memoria_padroes::MemoriaPadroes::apagar() {
-                Ok(()) => {
-                    botao.set_sensitive(false);
-                    rotulo_memoria.set_text(textos_memoria.memoria_padroes_apagada);
-                    rotulo_memoria.set_visible(true);
-                    status(&widgets_memoria, textos_memoria.memoria_padroes_apagada);
-                }
-                Err(erro) => {
-                    rotulo_memoria.set_text(&preencher(
-                        textos_memoria.erro_salvar_config,
-                        &[("erro", &erro.to_string())],
-                    ));
-                    rotulo_memoria.set_visible(true);
-                }
-            }
+            pendente.set(true);
+            botao.set_sensitive(false);
         });
     }
 
@@ -375,67 +368,106 @@ pub(in super::super) fn abrir_configuracoes(app: &Compartilhado, widgets: &Tela)
     let janela2 = janela.clone();
     let rotulo_salvar = rotulo_erro.clone();
     let salvou2 = salvou.clone();
+    let apagar_memoria_salvar = apagar_memoria_pendente.clone();
+    let botao_memoria_salvar = apagar_memoria.clone();
     salvar.connect_clicked(move |_| {
-        let mut a = app2.borrow_mut();
-        a.config.nome = nome.text().to_string();
-        a.config.endereco = endereco.text().to_string();
-        a.config.telefone = telefone.text().to_string();
-        a.config.cidade = cidade.text().to_string();
-        a.config.assinatura = assinatura.text().to_string();
-        a.config.formato_data = valores_data
+        // Grava primeiro, aplica só no sucesso: montar a
+        // configuração nova numa cópia, salvar a cópia e só
+        // então trocar a em uso. Erro não deixa metade
+        // aplicada (idioma/cor/tema) com o diálogo aberto.
+        let mut nova = app2.borrow().config.clone();
+        nova.nome = nome.text().to_string();
+        nova.endereco = endereco.text().to_string();
+        nova.telefone = telefone.text().to_string();
+        nova.cidade = cidade.text().to_string();
+        nova.assinatura = assinatura.text().to_string();
+        nova.formato_data = valores_data
             .get(escolha_data.selected() as usize)
             .cloned()
             .unwrap_or_default();
-        a.config.pasta_copia = if mesma_pasta.is_active() {
+        nova.pasta_copia = if mesma_pasta.is_active() {
             String::new()
         } else {
             pasta_copia.text().to_string()
         };
         let rgba = escolha_cor.rgba();
-        a.config.formato_padrao.cor = Cor {
+        nova.formato_padrao.cor = Cor {
             r: rgba.red() as f64,
             g: rgba.green() as f64,
             b: rgba.blue() as f64,
         };
-        // Cor nova vale já nos campos ainda vazios do
-        // documento aberto; campo preenchido não muda.
-        let cor_nova = a.config.formato_padrao.cor;
-        for campo in a.estado.campos.iter_mut() {
-            if campo.texto.trim().is_empty() {
-                campo.formato.cor = cor_nova;
-            }
-        }
-        a.config.idioma = match escolha_idioma.selected() {
+        nova.idioma = match escolha_idioma.selected() {
             0 => None,
             n => TODOS.get((n - 1) as usize).copied(),
         };
-        a.config.painel_esquerda = escolha_lateral.selected() == 1;
-        a.config.barra_classica = barra_classica.is_active();
-        a.config.tema = match escolha_tema.selected() {
+        nova.painel_esquerda = escolha_lateral.selected() == 1;
+        nova.barra_classica = barra_classica.is_active();
+        nova.tema = match escolha_tema.selected() {
             1 => bigpdfeditor::config::Tema::Claro,
             2 => bigpdfeditor::config::Tema::Escuro,
             _ => bigpdfeditor::config::Tema::Automatico,
         };
-        a.idioma = a.config.idioma_em_uso();
-        let resultado = a.config.salvar();
-        let textos = a.textos();
-        drop(a);
-        // Aplica o idioma na hora, sem reabrir nem redesenhar a folha.
-        retraduzir(&app2, &widgets2);
-        atualizar(&app2, &widgets2);
-        match resultado {
+        match nova.salvar() {
             Ok(()) => {
+                // Memória de padrões pendente apaga agora,
+                // depois da configuração gravada.
+                if apagar_memoria_salvar.get() {
+                    match bigpdfeditor::memoria_padroes::MemoriaPadroes::apagar() {
+                        Ok(()) => apagar_memoria_salvar.set(false),
+                        Err(erro) => {
+                            // Configuração já vale; só a
+                            // memória ficou. Diálogo continua
+                            // aberto pra tentar de novo.
+                            botao_memoria_salvar.set_sensitive(true);
+                            let textos = app2.borrow().textos();
+                            let mensagem = preencher(
+                                textos.erro_salvar_config,
+                                &[("erro", &erro.to_string())],
+                            );
+                            rotulo_salvar.set_text(&mensagem);
+                            rotulo_salvar.set_visible(true);
+                            status(&widgets2, &mensagem);
+                            return;
+                        }
+                    }
+                }
+                let cor_nova = nova.formato_padrao.cor;
+                {
+                    let mut a = app2.borrow_mut();
+                    a.config = nova;
+                    a.idioma = a.config.idioma_em_uso();
+                    // Cor nova vale já nos campos ainda vazios
+                    // do documento aberto; campo preenchido
+                    // não muda. Entra no histórico/alterado:
+                    // desfazer volta à cor anterior.
+                    let muda = a
+                        .estado
+                        .campos
+                        .iter()
+                        .any(|c| c.texto.trim().is_empty() && c.formato.cor != cor_nova);
+                    if muda {
+                        a.registrar();
+                        for campo in a.estado.campos.iter_mut() {
+                            if campo.texto.trim().is_empty() {
+                                campo.formato.cor = cor_nova;
+                            }
+                        }
+                        a.retrato_pendente = false;
+                    }
+                }
+                // Aplica o idioma na hora, sem reabrir.
+                retraduzir(&app2, &widgets2);
+                atualizar(&app2, &widgets2);
                 salvou2.set(true);
+                let textos = app2.borrow().textos();
                 status(&widgets2, textos.configuracoes_salvas);
                 janela2.close();
             }
-            // Não salvou: a janela fica aberta com o digitado,
-            // em vez de fechar e perder tudo calado.
+            // Não gravou: nada foi aplicado, a janela fica
+            // aberta com o digitado (a prévia do tema
+            // continua só prévia até salvar ou cancelar).
             Err(erro) => {
-                // Não gravou: configuração em memória volta
-                // ao tema guardado (a prévia continua na
-                // tela até salvar ou cancelar).
-                app2.borrow_mut().config.tema = tema_original;
+                let textos = app2.borrow().textos();
                 let mensagem = preencher(textos.erro_salvar_config, &[("erro", &erro.to_string())]);
                 rotulo_salvar.set_text(&mensagem);
                 rotulo_salvar.set_visible(true);

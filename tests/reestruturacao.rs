@@ -1,7 +1,9 @@
-//! Reestruturação (decisão do Elton, 2026-12-25): bloco
-//! homogêneo por fonte/tamanho/cor/estilo/elevação/
-//! espaçamento, editável/movível/deletável sozinho, sem
-//! empurrar vizinho. PDF não é doc.
+//! Tudo dividido por bloco (decisão do Elton, 2026-12-26,
+//! substituindo a segmentação homogênea de 2026-12-25):
+//! parágrafo/item é um bloco só, negrito no meio mora em
+//! trecho de estilo dentro dele, sem picar em fragmentos
+//! sobrepostos. PDF real da Aula 29 provou a bagunça da
+//! regra antiga: bloco-mãe + fragmentos na mesma área.
 
 use bigpdfeditor::modelo::*;
 use bigpdfeditor::pdfium::{self, Documento};
@@ -18,7 +20,7 @@ fn pasta(nome: &str) -> PathBuf {
 }
 
 /// Blocos como a interface monta: trechos → linhas → blocos
-/// → detecção completa → fonte real + segmentação.
+/// → detecção completa → fonte real (sem picar por estilo).
 fn blocos_ui(caminho: &std::path::Path, pagina: usize) -> Vec<Bloco> {
     let documento = Documento::abrir(caminho, None).unwrap();
     let trechos = documento.trechos(pagina).unwrap();
@@ -51,7 +53,7 @@ fn texto_copia(caminho: &std::path::Path) -> String {
 }
 
 #[test]
-fn lista_mista_pica_em_homogeneos_e_editar_pedaco_nao_mexe_vizinho() {
+fn lista_mista_cada_item_um_bloco_com_negrito_dentro() {
     if !pdfium::disponivel() {
         return;
     }
@@ -59,27 +61,49 @@ fn lista_mista_pica_em_homogeneos_e_editar_pedaco_nao_mexe_vizinho() {
     let original = pasta.join("lista.pdf");
     pdf_teste::criar_lista_negrito(&original).unwrap();
     let blocos = blocos_ui(&original, 0);
-    // Nenhum bloco guarda trecho de estilo dentro: pica ou
-    // é homogêneo inteiro.
+    // Cada item numerado é um bloco; nenhum bloco funde
+    // dois itens nem pica o negrito pra fora.
+    let itens: Vec<&Bloco> = blocos
+        .iter()
+        .filter(|b| {
+            let t = b.texto.trim_start();
+            t.chars().next().is_some_and(|c| c.is_ascii_digit()) && t[1..].starts_with('.')
+        })
+        .collect();
+    assert_eq!(itens.len(), 5, "itens fundiram/picaram: {blocos:?}");
+    for item in &itens {
+        assert!(
+            !item.texto.contains('\n'),
+            "item fundiu com vizinho: {:?}",
+            item.texto
+        );
+    }
+    // Negrito mora em trecho de estilo dentro do bloco.
     assert!(
-        blocos.iter().all(|b| b.trechos.is_empty()),
-        "sobrou bloco misto: {:?}",
-        blocos
-            .iter()
-            .filter(|b| !b.trechos.is_empty())
-            .map(|b| &b.texto)
-            .collect::<Vec<_>>()
+        blocos.iter().any(|b| b.trechos.iter().any(|t| t.negrito)),
+        "negrito sumiu dos trechos: {blocos:?}"
     );
-    // O negrito virou bloco próprio.
-    let negritos: Vec<&Bloco> = blocos.iter().filter(|b| b.formato.negrito).collect();
-    assert!(!negritos.is_empty(), "negrito não virou bloco: {blocos:?}");
+    // Nenhum bloco sobreposto forte (fragmento dentro de
+    // bloco-mãe era a bagunça da Aula 29).
+    for i in 0..blocos.len() {
+        for j in i + 1..blocos.len() {
+            let (a, b) = (&blocos[i], &blocos[j]);
+            let menor = a.area.area().min(b.area.area());
+            assert!(
+                menor <= 0.0 || a.area.sobreposicao(&b.area) / menor <= 0.5,
+                "blocos sobrepostos: {:?} x {:?}",
+                a.texto,
+                b.texto
+            );
+        }
+    }
 
-    // Editar um pedaço regular: vizinhos ficam, cópia relê
-    // igual e o negrito continua lá uma vez só.
+    // Editar um item inteiro: vizinhos ficam, cópia relê
+    // igual e o texto dos outros itens continua uma vez.
     let indice = blocos
         .iter()
-        .position(|b| !b.formato.negrito && b.texto.chars().count() > 8)
-        .expect("pedaço regular");
+        .position(|b| b.texto.trim_start().starts_with("2."))
+        .expect("item 2");
     let mut estado = Estado {
         blocos: blocos.clone(),
         ..Default::default()
@@ -89,15 +113,6 @@ fn lista_mista_pica_em_homogeneos_e_editar_pedaco_nao_mexe_vizinho() {
     pdf_copia::salvar_copia(&original, &copia, &estado).unwrap();
     let texto = texto_copia(&copia);
     assert!(texto.contains("editado"), "{texto}");
-    for negrito in &negritos {
-        assert_eq!(
-            texto.matches(negrito.texto.trim()).count(),
-            1,
-            "negrito {:?} duplicou/sumiu: {texto}",
-            negrito.texto
-        );
-    }
-    // Reabrir a cópia: pedaço editado volta como bloco.
     let relidos = blocos_ui(&copia, 0);
     assert!(
         relidos.iter().any(|b| b.texto.contains("editado")),
@@ -106,7 +121,7 @@ fn lista_mista_pica_em_homogeneos_e_editar_pedaco_nao_mexe_vizinho() {
 }
 
 #[test]
-fn deletar_e_mover_pedaco_sem_fantasma() {
+fn deletar_e_mover_bloco_sem_fantasma() {
     if !pdfium::disponivel() {
         return;
     }
@@ -116,12 +131,12 @@ fn deletar_e_mover_pedaco_sem_fantasma() {
     let blocos = blocos_ui(&original, 0);
     let indice = blocos
         .iter()
-        .position(|b| b.formato.negrito)
-        .expect("pedaço negrito");
+        .position(|b| b.texto.trim_start().starts_with("3."))
+        .expect("item 3");
     let alvo = blocos[indice].texto.clone();
 
-    // Deletar (lápide vazia, como o Delete faz): some da
-    // cópia, vizinho continua.
+    // Deletar o bloco (lápide vazia, como o Delete faz):
+    // some da cópia, vizinho continua.
     let mut estado = Estado {
         blocos: blocos.clone(),
         ..Default::default()
@@ -135,8 +150,8 @@ fn deletar_e_mover_pedaco_sem_fantasma() {
         "fantasma do deletado: {texto}"
     );
 
-    // Mover (deslocamento, como o arrasto faz): sai do
-    // lugar, aparece no novo, uma vez só.
+    // Mover o bloco (deslocamento, como o arrasto faz):
+    // sai do lugar, aparece no novo, uma vez só.
     let mut estado = Estado {
         blocos,
         ..Default::default()
@@ -144,13 +159,19 @@ fn deletar_e_mover_pedaco_sem_fantasma() {
     estado.blocos[indice].deslocamento = (0.0, 120.0);
     let copia = pasta.join("movido.pdf");
     pdf_copia::salvar_copia(&original, &copia, &estado).unwrap();
-    let texto = texto_copia(&copia);
-    assert_eq!(texto.matches(alvo.trim()).count(), 1, "{texto}");
     let relidos = blocos_ui(&copia, 0);
+    assert_eq!(
+        relidos
+            .iter()
+            .filter(|b| b.texto.trim() == alvo.trim())
+            .count(),
+        1,
+        "{relidos:?}"
+    );
     let movido = relidos
         .iter()
         .find(|b| b.texto.trim() == alvo.trim())
-        .expect("pedaço movido relido");
+        .expect("bloco movido relido");
     assert!(
         movido.area.y > estado.blocos[indice].area.y + 100.0,
         "não moveu: {:?} vs {:?}",

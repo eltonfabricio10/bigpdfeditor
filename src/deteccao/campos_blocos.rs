@@ -213,6 +213,20 @@ pub fn campos_e_caixinhas_com_padroes(
 /// clicar pra editar — e juntava ou não conforme a largura da
 /// linha mais longa, então duas listas iguais na mesma página
 /// eram reconhecidas de jeitos diferentes.
+/// Item numerado de lista ("1. ...", "2) ..."): abre bloco
+/// próprio como o marcador — tudo dividido por bloco, item
+/// de lista é um bloco, não funde com o item de cima.
+/// Ano/medida no começo da linha ("2026. ...", "1.5 kg")
+/// não é item: número curto, ponto/parêntese e espaço.
+pub(super) fn eh_item_numerado(texto: &str) -> bool {
+    let t = texto.trim_start();
+    let digitos: String = t.chars().take_while(|c| c.is_ascii_digit()).collect();
+    !digitos.is_empty()
+        && digitos.len() <= 2
+        && t[digitos.len()..].starts_with(['.', ')'])
+        && t[digitos.len() + 1..].starts_with([' ', '\t'])
+}
+
 pub(super) fn eh_item_marcador(texto: &str) -> bool {
     let t = texto.trim_start();
     let mut chars = t.chars();
@@ -418,7 +432,8 @@ pub fn blocos_com_padroes_largura(
     let mut resultado: Vec<Bloco> = Vec::new();
     // (x da 1ª linha, menor x, maior direita, nº linhas,
     // margens (x, direita) de cada linha pro justificado)
-    type MetaBloco = (f64, f64, f64, usize, Vec<(f64, f64)>);
+    // + último vão entre linhas (fronteira de parágrafo).
+    type MetaBloco = (f64, f64, f64, usize, Vec<(f64, f64)>, f64);
     let mut metas: Vec<MetaBloco> = Vec::new();
     // Um lado por coluna; o último lado é o dos abrangentes.
     for indice in 0..=total_colunas {
@@ -446,8 +461,12 @@ pub fn blocos_com_padroes_largura(
         let mut ultima_linha: Option<&LinhaTexto> = None;
         for linha in do_lado {
             let junta = aberto
-                .and_then(|(i, n)| resultado.get(i).map(|b| (b, n)))
-                .map(|(b, n_linhas)| {
+                .and_then(|(i, n)| {
+                    resultado
+                        .get(i)
+                        .map(|b| (b, n, metas.get(i).map(|m| m.5).unwrap_or(-1.0)))
+                })
+                .map(|(b, n_linhas, ultimo_gap)| {
                     let gap = linha.area.y - b.area.baixo();
                     let separador_entre = abrangentes
                         .iter()
@@ -499,7 +518,24 @@ pub fn blocos_com_padroes_largura(
                     // abre bloco próprio, no recuo dele. A linha
                     // de continuação do item (sem marcador) é
                     // que junta nele.
+                    // Tudo dividido por bloco: respiro maior
+                    // que a entrelinha já estabelecida do
+                    // bloco é parágrafo novo, não continuação
+                    // — dois parágrafos próximos fundiam num
+                    // só e clicar arrastava o vizinho junto.
+                    // Título curto colado em parágrafo largo,
+                    // com respiro, também é bloco próprio.
+                    let respiro_paragrafo = (n_linhas >= 2
+                        && ultimo_gap >= 0.0
+                        && gap > ultimo_gap + linha.tamanho * 0.4)
+                        || (n_linhas == 1
+                            && gap > linha.tamanho * 0.65
+                            && ultima_linha.is_some_and(|l| {
+                                linha.area.direita() > l.area.direita() + linha.tamanho * 4.0
+                            }));
                     !eh_item_marcador(&linha.texto)
+                        && !eh_item_numerado(&linha.texto)
+                        && !respiro_paragrafo
                         && !celula
                         // Tinta caligráfica sobrepõe a linha
                         // seguinte (ascendente/descendente):
@@ -514,7 +550,10 @@ pub fn blocos_com_padroes_largura(
                         // isso e não pode grudar no bloco.
                         && gap < linha.tamanho * 0.95
                         && alinhado
-                        && (linha.tamanho - b.formato.tamanho).abs() < 1.5
+                        // 0,6 e não 1,5: título 15 + subtítulo
+                        // 14 do Gabarito fundiam num bloco só;
+                        // linha de parágrafo tem o mesmo corpo.
+                        && (linha.tamanho - b.formato.tamanho).abs() < 0.6
                         && !separador_entre
                 });
             if junta == Some(true) {
@@ -577,6 +616,8 @@ pub fn blocos_com_padroes_largura(
                     meta.2 = meta.2.max(linha.area.direita());
                     meta.3 += 1;
                     meta.4.push((linha.area.x, linha.area.direita()));
+                    meta.5 =
+                        linha.area.y - ultima_linha.map(|l| l.area.baixo()).unwrap_or(linha.area.y);
                 }
             } else {
                 let formato = Formatacao {
@@ -610,6 +651,7 @@ pub fn blocos_com_padroes_largura(
                     linha.area.direita(),
                     1,
                     vec![(linha.area.x, linha.area.direita())],
+                    -1.0,
                 ));
                 aberto = Some((resultado.len() - 1, 1));
             }

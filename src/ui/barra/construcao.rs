@@ -67,6 +67,7 @@ impl Barra {
         // (Pango/fontconfig, uma vez só), com busca: em máquina
         // com centenas de fontes, rolar sem buscar não serve.
         let fonte = gtk4::DropDown::new(None::<gtk4::StringList>, None::<gtk4::Expression>);
+        icones::com_bico_dropdown(&fonte);
         fonte.set_enable_search(true);
         // Sem a expressão, a busca digita mas não filtra.
         fonte.set_expression(Some(gtk4::PropertyExpression::new(
@@ -187,6 +188,7 @@ impl Barra {
         let rotulo_espacamento = etiqueta(textos.espacamento_linhas);
         grupo_paragrafo.append(&rotulo_espacamento);
         let espacamento = gtk4::DropDown::from_strings(&["1", "1,15", "1,5", "2"]);
+        icones::com_bico_dropdown(&espacamento);
         espacamento.set_tooltip_text(Some(textos.espacamento_linhas));
         sem_esticar(&espacamento);
         grupo_paragrafo.append(&espacamento);
@@ -218,6 +220,10 @@ impl Barra {
         }
         let botao_excluir_preenchimento = botao_nomeado("trash", textos.excluir_preenchimento);
         grupo_dados.append(&botao_excluir_preenchimento);
+        // Caixinha vazia: sem isto a aba dela nascia vazia
+        // (só o Excluir, escondido sem preenchimento).
+        let botao_marcar_caixinha = botao_nomeado("forms", textos.marcar_caixinha);
+        grupo_dados.append(&botao_marcar_caixinha);
         let botao_apagar_campo = botao_nomeado("trash", textos.apagar_campo);
         grupo_dados.append(&botao_apagar_campo);
 
@@ -477,6 +483,7 @@ impl Barra {
             rotulo_dados,
             botoes_dados,
             botao_excluir_preenchimento,
+            botao_marcar_caixinha,
             botao_apagar_campo,
             botao_apagar_bloco,
             rotulo_espacamento,

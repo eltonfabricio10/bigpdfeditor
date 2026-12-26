@@ -10,7 +10,7 @@ pub(super) fn ligar_menu(app: &Compartilhado, widgets: &Tela) {
     // em `atualizar`, via `widgets.acoes_menu`.
     {
         let grupo = gtk4::gio::SimpleActionGroup::new();
-        let acoes: [(&str, AcaoJanela); 30] = [
+        let acoes: [(&str, AcaoJanela); 32] = [
             ("abrir", escolher_abrir),
             ("configuracoes", abrir_configuracoes),
             ("sobre", mostrar_sobre),
@@ -26,7 +26,9 @@ pub(super) fn ligar_menu(app: &Compartilhado, widgets: &Tela) {
             ("desfazer", desfazer),
             ("refazer", refazer),
             ("copiar", copiar_atual),
+            ("colar", colar_area_transferencia),
             ("apagar-selecao", apagar_atual),
+            ("apagar-campo", apagar_campo),
             ("inserir-caixa-texto", inserir_caixa_texto),
             ("inserir-imagem", escolher_imagem),
             ("pagina-branco", inserir_pagina_branco),

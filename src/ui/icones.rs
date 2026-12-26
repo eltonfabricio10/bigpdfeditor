@@ -134,6 +134,28 @@ fn pixbuf_icone(nome: &str) -> Pixbuf {
 }
 
 /// Imagem do ícone na cor do tema, tamanho em pixels.
+/// Bico triangular do menu aberto (gosto do Elton: "eu
+/// quero que seja assim"): todo popover do programa abre
+/// com a setinha apontando pro botão/ponto clicado, em
+/// qualquer tema e em RTL — quem desenha e posiciona é o
+/// GTK, virando o lado perto da borda sem cortar o canto.
+pub fn com_bico(popover: &gtk4::Popover) {
+    popover.set_has_arrow(true);
+}
+
+/// DropDown do GTK nasce sem bico no popover interno dele
+/// (provado em teste): liga a setinha igual aos menus
+/// próprios, pra abrir tudo do mesmo jeito.
+pub fn com_bico_dropdown(dropdown: &gtk4::DropDown) {
+    let mut filho = dropdown.first_child();
+    while let Some(widget) = filho {
+        if let Ok(popover) = widget.clone().downcast::<gtk4::Popover>() {
+            com_bico(&popover);
+        }
+        filho = widget.next_sibling();
+    }
+}
+
 pub fn imagem(nome: &str, tamanho: i32) -> gtk4::Image {
     let pixbuf = pixbuf_icone(nome);
     let imagem = gtk4::Image::from_pixbuf(Some(&pixbuf));

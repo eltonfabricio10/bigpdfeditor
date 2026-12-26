@@ -59,7 +59,11 @@ pub(in super::super) fn clicar_folha(
     }
     // Alça de largura do bloco selecionado: clicar/arrastar
     // nela não desseleciona (metade fica fora da área).
+    // Editando não há alça (hover/arrasto já sabiam): sem
+    // isto, clicar perto da lateral no meio da altura não
+    // punha o cursor no texto, só mantinha a seleção.
     if let Selecao::Bloco(i) = a.selecao
+        && !a.editando_bloco
         && let Some(bloco) = a.estado.blocos.get(i)
         && bloco.pagina == pagina
         && !bloco.apagado()
@@ -87,7 +91,7 @@ pub(in super::super) fn clicar_folha(
     // nada muda.
     macro_rules! sem_permissao {
         () => {{
-            a.selecao = Selecao::Nenhuma;
+            a.selecionar_unico(Selecao::Nenhuma);
             let aviso = a.textos().pdf_nao_permite_alteracao;
             drop(a);
             atualizar(app, widgets);
@@ -101,8 +105,7 @@ pub(in super::super) fn clicar_folha(
     let alvos = resolver_alvos(&a, pagina, x, y);
     match alvos.alvo() {
         AlvoClique::ImagemColocada(i) => {
-            a.editando_bloco = false;
-            a.selecao = Selecao::Imagem(i);
+            a.selecionar_unico(Selecao::Imagem(i));
             drop(a);
             atualizar(app, widgets);
         }
@@ -110,8 +113,7 @@ pub(in super::super) fn clicar_folha(
             if !pode_modificar {
                 sem_permissao!();
             }
-            a.editando_bloco = false;
-            a.selecao = Selecao::Forma(i);
+            a.selecionar_unico(Selecao::Forma(i));
             drop(a);
             atualizar(app, widgets);
         }
@@ -140,7 +142,7 @@ pub(in super::super) fn clicar_folha(
                     padroes.registrar(bigpdfeditor::memoria_padroes::Padrao::CaixinhaApertada);
                 }
             }
-            a.selecao = Selecao::Caixinha(i);
+            a.selecionar_unico(Selecao::Caixinha(i));
             drop(a);
             // Foco na folha pra digitar o número em seguida.
             widgets.area.grab_focus();
@@ -154,8 +156,7 @@ pub(in super::super) fn clicar_folha(
             // qualquer lugar do campo mantém e põe o cursor
             // onde clicou (não sai da edição).
             let ja_editando = a.selecao == Selecao::Campo(i) && a.editando_campo;
-            a.editando_bloco = false;
-            a.selecao = Selecao::Campo(i);
+            a.selecionar_unico(Selecao::Campo(i));
             a.editando_campo = n_press >= 2 || ja_editando;
             let editando = a.editando_campo;
             drop(a);
@@ -169,8 +170,7 @@ pub(in super::super) fn clicar_folha(
             if !pode_modificar {
                 sem_permissao!();
             }
-            a.editando_bloco = false;
-            a.selecao = Selecao::ImagemOriginal(i);
+            a.selecionar_unico(Selecao::ImagemOriginal(i));
             drop(a);
             atualizar(app, widgets);
         }
@@ -181,9 +181,8 @@ pub(in super::super) fn clicar_folha(
             // Clicou 1 vez move/estica, clicou 2x edita
             // (definição do Elton). Preencher segue 1 clique.
             let ja_editando = a.selecao == Selecao::Bloco(i) && a.editando_bloco;
-            a.selecao = Selecao::Bloco(i);
+            a.selecionar_unico(Selecao::Bloco(i));
             a.editando_bloco = n_press >= 2 || ja_editando;
-            a.editando_campo = false;
             let editando = a.editando_bloco;
             drop(a);
             atualizar(app, widgets);
@@ -197,9 +196,7 @@ pub(in super::super) fn clicar_folha(
             // páginas): não cria campo, não abre editor nem
             // barra, não marca alterado. Só fecha a seleção,
             // como clicar fora.
-            a.selecao = Selecao::Nenhuma;
-            a.editando_bloco = false;
-            a.editando_campo = false;
+            a.selecionar_unico(Selecao::Nenhuma);
             drop(a);
             atualizar(app, widgets);
         }

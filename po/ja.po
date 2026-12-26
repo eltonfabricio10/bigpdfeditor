@@ -27,32 +27,32 @@ msgid "Undo (Ctrl+Z)"
 msgstr "元に戻す (Ctrl+Z)"
 
 #. campo: refazer_dica
-msgid "Redo (Ctrl+Shift+Z)"
-msgstr "やり直す (Ctrl+Shift+Z)"
+msgid "Redo (Ctrl+Shift+Z or Ctrl+Y)"
+msgstr "やり直す (Ctrl+Shift+Z / Ctrl+Y)"
 
 #. campo: configuracoes
 msgid "Settings"
 msgstr "設定"
 
 #. campo: pagina_anterior
-msgid "Previous page"
-msgstr "前のページ"
+msgid "Previous page (Page Up)"
+msgstr "前のページ (Page Up)"
 
 #. campo: proxima_pagina
-msgid "Next page"
-msgstr "次のページ"
+msgid "Next page (Page Down)"
+msgstr "次のページ (Page Down)"
 
 #. campo: sem_documento
 msgid "No document"
 msgstr "ドキュメントなし"
 
 #. campo: diminuir_zoom
-msgid "Zoom out"
-msgstr "縮小"
+msgid "Zoom out (Ctrl+-)"
+msgstr "縮小 (Ctrl+-)"
 
 #. campo: aumentar_zoom
-msgid "Zoom in"
-msgstr "拡大"
+msgid "Zoom in (Ctrl++)"
+msgstr "拡大 (Ctrl++)"
 
 #. campo: restaurar_zoom
 msgid "Restore zoom"
@@ -559,6 +559,10 @@ msgstr "画像を置き換える"
 msgid "Delete filling"
 msgstr "入力を削除"
 
+#. campo: marcar_caixinha
+msgid "Mark checkbox"
+msgstr "チェックボックスにチェック"
+
 #. campo: apagar_campo
 msgid "Delete field"
 msgstr "フィールドを削除"
@@ -764,12 +768,12 @@ msgid "Right margin (cm)"
 msgstr "右余白（cm）"
 
 #. campo: mostrar_lateral
-msgid "Show side panel"
-msgstr "サイドパネルを表示"
+msgid "Show side panel (F9)"
+msgstr "サイドパネルを表示 (F9)"
 
 #. campo: ocultar_lateral
-msgid "Hide side panel"
-msgstr "サイドパネルを隠す"
+msgid "Hide side panel (F9)"
+msgstr "サイドパネルを隠す (F9)"
 
 #. campo: posicao_lateral
 msgid "Side panel position"
@@ -989,12 +993,12 @@ msgid "Close"
 msgstr "閉じる"
 
 #. campo: ajuda_atalhos_texto
-msgid "Ctrl+O — Open a PDF\nCtrl+S — Save a copy (the original is not touched)\nCtrl+Shift+S — Save to the original (asks for confirmation first)\nCtrl+Z — Undo\nCtrl+Shift+Z or Ctrl+Y — Redo\nCtrl+C — Copy the selected text or area\nCtrl+V — Paste text or an image\nDelete — Delete the selected item; while filling in, clear the field or checkbox\nShift+Delete — Delete the whole field\nTab / Shift+Tab — Next / previous field while filling in\nEnter in a field — Next field\nCtrl++ / Ctrl+- — Zoom in / out\nCtrl+0 — Restore zoom to 100%\nCtrl+2 — Fit to width\nCtrl+mouse wheel — Zoom at the cursor\nPage Up / Page Down — Previous / next page\nF9 — Show or hide the side panel\nF1 — How to use\nSpace+drag — Move the sheet\nEsc — Cancel inserting or cropping, or clear the selection\nCtrl+Q — Quit"
-msgstr "Ctrl+O — PDFを開く\nCtrl+S — コピーを保存（元ファイルには触れません）\nCtrl+Shift+S — 元ファイルに保存（先に確認します）\nCtrl+Z — 元に戻す\nCtrl+Shift+Z または Ctrl+Y — やり直す\nCtrl+C — 選択したテキストや領域をコピー\nCtrl+V — テキストや画像を貼り付け\nDelete — 選択項目を削除；入力中はフィールドやチェックボックスを空に\nShift+Delete — フィールド全体を削除\nTab / Shift+Tab — 入力中の次 / 前のフィールド\nフィールドでEnter — 次のフィールド\nCtrl++ / Ctrl+- — 拡大 / 縮小\nCtrl+0 — ズームを100%に戻す\nCtrl+2 — 幅に合わせる\nCtrl+マウスホイール — カーソル位置でズーム\nPage Up / Page Down — 前 / 次のページ\nF9 — サイドパネルの表示 / 非表示\nF1 — 使い方\nSpace+ドラッグ — シートを移動\nEsc — 挿入や切り取りをキャンセル、または選択を解除\nCtrl+Q — 終了"
+msgid "Ctrl+O — Open a PDF\nCtrl+S — Save a copy (the original is not touched)\nCtrl+Shift+S — Save to the original (asks for confirmation first)\nCtrl+Z — Undo (also while typing)\nCtrl+Shift+Z or Ctrl+Y — Redo (also while typing)\nCtrl+C — Copy the selected text or area (while typing, copy the typed text)\nCtrl+V — Paste text or an image (while typing, paste into the text)\nDelete — Delete the selected item; while filling in, clear the field or checkbox (while typing, delete text)\nShift+Delete — Delete the whole field\nTab / Shift+Tab — Next / previous field (typing or with a field selected)\nEnter in a field — Next field\nEnter while cropping — Confirm the crop (Esc cancels it)\nCtrl++ / Ctrl+- — Zoom in / out\nCtrl+0 — Restore zoom to 100%\nCtrl+2 — Fit to width\nCtrl+mouse wheel — Zoom at the cursor (outside typing)\nPage Up / Page Down — Previous / next page\nF9 — Show or hide the side panel\nF1 — How to use\nSpace+drag — Move the sheet\nEsc — Cancel inserting or cropping, or clear the selection\nCtrl+Q — Quit"
+msgstr "Ctrl+O — PDFを開く\nCtrl+S — コピーを保存（元ファイルには触れません）\nCtrl+Shift+S — 元ファイルに保存（先に確認します）\nCtrl+Z — 元に戻す（入力中も可）\nCtrl+Shift+Z または Ctrl+Y — やり直し（入力中も可）\nCtrl+C — 選択したテキストや範囲をコピー（入力中は入力テキストをコピー）\nCtrl+V — テキストや画像を貼り付け（入力中はテキスト内に貼り付け）\nDelete — 選択項目を削除；入力中はフィールドやチェックボックスを空に（入力中はテキストを削除）\nShift+Delete — フィールド全体を削除\nTab / Shift+Tab — 次 / 前のフィールド（入力中、またはフィールド選択時）\nフィールドでEnter — 次のフィールド\n切り抜き中に Enter — 切り抜きを確定（Esc でキャンセル）\nCtrl++ / Ctrl+- — 拡大 / 縮小\nCtrl+0 — ズームを100%に戻す\nCtrl+2 — 幅に合わせる\nCtrl+マウスホイール — カーソル位置でズーム（入力中でないとき）\nPage Up / Page Down — 前 / 次のページ\nF9 — サイドパネルの表示 / 非表示\nF1 — 使い方\nSpace+ドラッグ — シートを移動\nEsc — 挿入や切り取りをキャンセル、または選択を解除\nCtrl+Q — 終了"
 
 #. campo: ajuda_como_usar_texto
-msgid "Open a PDF with the button, Ctrl+O, or by dragging the file into the window.\n\nTwo desks: Fill in only touches fields and checkboxes. Edit only touches text blocks, images and shapes. Switch desks at the top of the window.\n\nFilling in: click a line or box to select it, click twice to type. Tab moves to the next field. A checkbox is marked with one click. With a field selected, Today's date fills it and Signature places your saved signature. Saved data is suggested, never filled in hidden.\n\nEditing text: each block has one font, size, color and style; mixed formatting is split into separate blocks. Click twice to rewrite a block in place — its neighbours never move. One click selects it: drag to move it (guides help it line up with the sheet and the blocks around it), drag the side handles to change its width, Delete removes it. Font, size and color are in the side panel.\n\nInserting: choose Insert text box or shape, then click where it goes. Insert image asks for a file and places it in the middle of the page, or replaces the selected image. Drag to move, drag the handles to resize. Right-click shows the actions for what is under the pointer. Dragging on a blank area selects several items at once.\n\nPages: the Page menu rotates, duplicates and deletes pages, and Insert adds a blank page.\n\nSaving: Save a copy writes a new file and never touches the original. Save to the original only happens if you confirm. The PDF's own permissions are always respected."
-msgstr "ボタン、Ctrl+O、またはファイルをウィンドウにドラッグしてPDFを開きます。\n\n2つの机：入力はフィールドとチェックボックスだけに触れます。編集はテキストブロック、画像、図形だけに触れます。ウィンドウ上部で机を切り替えます。\n\n入力：線やチェックボックスをクリックして選択し、2回クリックして入力します。Tabで次のフィールドへ。チェックボックスは1クリックで付けます。フィールド選択中は、今日の日付がそれを埋め、署名が保存した署名を置きます。保存データは提案されるだけで、隠れて入力されることはありません。\n\nテキスト編集：各ブロックはフォント、サイズ、色、スタイルが1つずつです。混ざった書式は別々のブロックに切り分けられます。ダブルクリックでその場で書き直せます。隣は決して動きません。1クリックで選択：ドラッグで移動（ガイドがシートや周りのブロックとの整列を助けます）、横のハンドルで幅を変更、Deleteで削除。フォント、サイズ、色はサイドパネルにあります。\n\n挿入：テキストボックスまたは図形の挿入を選び、置く場所をクリックします。画像の挿入はファイルを選んでページの中央に置くか、選択中の画像と置き換えます。ドラッグで移動、ハンドルでサイズ変更。右クリックでポインターの下にあるものの操作を表示。空白をドラッグすると複数項目を一度に選択できます。\n\nページ：ページメニューで回転、複製、削除ができ、挿入で空白ページを追加できます。\n\n保存：コピーを保存は新しいファイルに書き、元ファイルには決して触れません。元ファイルに保存は確認したときだけ行われます。PDF自体の権限は常に尊重されます。"
+msgid "Open a PDF with the button, Ctrl+O, or by dragging the file into the window.\n\nTwo desks: the Fill in / Edit switch at the top decides what a click can hit. In Fill in, fields and checkboxes fill in; in Edit, a text block rewrites and an image or shape moves. A placed image (signature or inserted) moves in both. Switching desks clears the selection.\n\nFilling in: click a line or box to select it, click twice to type. Filling goes on a layer over the page and never rewrites the original. Tab moves to the next field. A checkbox is marked with one click. With a field selected, Today's date fills it and Signature places your saved signature. Saved data is suggested, never filled in hidden.\n\nEditing text: the page is divided into blocks — a paragraph is one block, a title another — and different styles inside a block (bold in the middle, for example) stay inside that same block. Click twice to rewrite only that block; opening it changes nothing until you type. If the text grows and there is clear room below, the blocks below move down with it; when that is not safe, nothing else moves and, if the text ends up over the content below, the block frame turns red and the status bar warns you — shorten the text or move the block. One click selects the block: drag to move it (guides help it line up), drag the handles to change its width, Delete removes it. Font, size and color are in the side panel.\n\nInserting: choose Insert text box or shape, then click where it goes. Insert image asks for a file and places it in the middle of the page, or replaces the selected image. Drag to move, drag the handles to resize. Right-click shows the actions for what is under the pointer. Dragging on a blank area selects several items at once.\n\nSide panel: it shows what belongs to the selection — field, paragraph, image or shape; with nothing selected, the saved data in Fill in, or the page and layout controls in Edit. F9 shows or hides it.\n\nPages: the Page menu inserts a blank page and rotates, duplicates and deletes pages, and sets the margins.\n\nSaving: Save a copy writes a new file and never touches the original. Save to the original only happens if you confirm. The PDF's own permissions are always respected."
+msgstr "ボタン、Ctrl+O、またはファイルをウィンドウにドラッグして PDF を開きます。\n\n2つの机：上部の「入力 / 編集」切り替えが、クリックで当たるものを決めます。「入力」ではフィールドとチェックボックスに入力し、「編集」ではテキストブロックを書き換え、画像や図形を移動します。配置した画像（署名や挿入画像）はどちらでも移動できます。机を切り替えると選択は消えます。\n\n入力：行や枠をクリックして選び、2 回クリックして入力します。入力はページの上のレイヤーとして入り、元の内容を書き換えることはありません。Tab で次のフィールドへ移ります。チェックボックスは 1 回のクリックでチェックされます。フィールドを選んでいると、今日の日付がそれを埋め、署名が保存済みの署名を置きます。保存済みデータは提案されるだけで、隠れて入力されることはありません。\n\nテキストの編集：ページはブロックに分かれています。段落が一つのブロック、見出しが別のブロックです。ブロック内の異なるスタイル（途中の太字など）は同じブロックの中に残ります。ダブルクリックでそのブロックだけを書き換えます。開いても、入力するまで何も変わりません。テキストが伸びて下に空きがあれば、下のブロックも一緒に下がります。それが安全でないときは他は何も動かず、テキストが下の内容に重なるとブロックの枠が赤くなり、ステータスバーが知らせます。テキストを短くするか、ブロックを移動してください。1 回のクリックでブロックを選びます。ドラッグで移動（ガイドが揃えるのを助けます）、ハンドルのドラッグで幅を変更、Delete で削除します。フォント、サイズ、色はサイドパネルにあります。\n\n挿入：テキストボックスを挿入または図形を選んで、置く場所をクリックします。画像を挿入はファイルを求め、ページの真ん中に置くか、選んだ画像と置き換えます。ドラッグで移動、ハンドルのドラッグでサイズ変更です。右クリックでポインターの下にあるものへの操作が表示されます。空白の場所でドラッグすると複数の項目を一度に選べます。\n\nサイドパネル：選択したものに属するもの（フィールド、段落、画像、図形）を表示します。何も選択していないときは、「入力」では保存データ、「編集」ではページとレイアウトの操作を表示します。F9 で表示/非表示を切り替えます。\n\nページ：ページメニューでは空白ページを挿入し、ページを回転、複製、削除し、余白を設定できます。\n\n保存：コピーを保存は新しいファイルを書き、元のファイルには決して触れません。元のファイルへの保存は、確認したときだけ行われます。PDF 自体の権限は常に尊重されます。"
 
 #. campo: memoria_padroes
 msgid "Pattern memory"
@@ -1013,3 +1017,7 @@ msgstr "貼り付けるものがありません。"
 
 msgid "That page does not exist in this PDF."
 msgstr "この PDF にはそのページがありません。"
+
+#. campo: texto_sobrepoe_aviso
+msgid "The text grew over the content below it. Shorten the text or move the block."
+msgstr "テキストが下の内容に重なって伸びました。テキストを短くするか、ブロックを移動してください。"

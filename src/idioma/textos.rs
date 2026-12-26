@@ -145,6 +145,7 @@ pub struct Textos {
     pub caractere_sem_fonte: &'static str,
     pub fonte_restrita: &'static str,
     pub excluir_preenchimento: &'static str,
+    pub marcar_caixinha: &'static str,
     pub apagar_campo: &'static str,
     pub dados_guardados: &'static str,
     pub espacamento_linhas: &'static str,
@@ -264,6 +265,7 @@ pub struct Textos {
     pub original_ja_salvo: &'static str,
     pub editou_enquanto_salvava: &'static str,
     pub arquivo_somente_leitura: &'static str,
+    pub texto_sobrepoe_aviso: &'static str,
 }
 
 impl Textos {
@@ -417,6 +419,7 @@ impl Textos {
             ("caractere_sem_fonte", self.caractere_sem_fonte),
             ("fonte_restrita", self.fonte_restrita),
             ("excluir_preenchimento", self.excluir_preenchimento),
+            ("marcar_caixinha", self.marcar_caixinha),
             ("apagar_campo", self.apagar_campo),
             ("dados_guardados", self.dados_guardados),
             ("espacamento_linhas", self.espacamento_linhas),
@@ -539,6 +542,7 @@ impl Textos {
             ("original_ja_salvo", self.original_ja_salvo),
             ("editou_enquanto_salvava", self.editou_enquanto_salvava),
             ("arquivo_somente_leitura", self.arquivo_somente_leitura),
+            ("texto_sobrepoe_aviso", self.texto_sobrepoe_aviso),
         ]
     }
 }

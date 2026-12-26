@@ -32,20 +32,39 @@ use std::rc::Rc;
 // Menu de clique (botão direito) na folha
 // ---------------------------------------------------------------------
 
-pub(super) type ItemMenu = (
-    String,
-    Option<&'static str>,
-    bool,
-    Box<dyn Fn(&Compartilhado, &Tela)>,
-);
+mod itens;
+pub(super) use itens::{AlvoMenu, ContextoMenu, ItemDecidido, itens_do_alvo};
 
-pub(in super::super) fn item(
+/// Linha do menu: item com ícone próprio (antes o ícone era
+/// adivinhado comparando o rótulo traduzido — rótulo igual
+/// ou contido em outro trocava o ícone) ou separador.
+type AcaoMenu = Box<dyn Fn(&Compartilhado, &Tela)>;
+
+pub(super) enum ItemMenu {
+    Item {
+        rotulo: String,
+        icone: &'static str,
+        atalho: Option<&'static str>,
+        sensivel: bool,
+        acao: AcaoMenu,
+    },
+    Separador,
+}
+
+fn item(
     rotulo: &str,
+    icone: &'static str,
     atalho: Option<&'static str>,
     sensivel: bool,
     acao: impl Fn(&Compartilhado, &Tela) + 'static,
 ) -> ItemMenu {
-    (rotulo.to_string(), atalho, sensivel, Box::new(acao))
+    ItemMenu::Item {
+        rotulo: rotulo.to_string(),
+        icone,
+        atalho,
+        sensivel,
+        acao: Box::new(acao),
+    }
 }
 
 pub(in super::super) fn copiar_para_area(widgets: &Tela, texto: &str) {
@@ -98,6 +117,28 @@ pub(in super::super) fn colar_area_transferencia(app: &Compartilhado, widgets: &
                     status(&widgets, aviso);
                     return;
                 }
+                // Colar o mesmo texto por cima: sem passo
+                // fantasma no desfazer.
+                let igual = match a.selecao {
+                    Selecao::Campo(i) => a
+                        .estado
+                        .campos
+                        .get(i)
+                        .is_some_and(|c| c.texto == texto.trim()),
+                    Selecao::Bloco(i) => a
+                        .estado
+                        .blocos
+                        .get(i)
+                        .is_some_and(|b| b.texto == texto.trim()),
+                    _ => false,
+                };
+                if igual {
+                    drop(a);
+                    atualizar(&app, &widgets);
+                    return;
+                }
+                a.cortando = None;
+                a.selecao_area = None;
                 a.registrar();
                 match a.selecao {
                     Selecao::Campo(i) => {
@@ -127,7 +168,8 @@ pub(in super::super) fn colar_area_transferencia(app: &Compartilhado, widgets: &
                         );
                         bloco.texto = texto.trim().to_string();
                         a.estado.blocos.push(bloco);
-                        a.selecao = Selecao::Bloco(a.estado.blocos.len() - 1);
+                        let nova = a.estado.blocos.len() - 1;
+                        a.selecionar_unico(Selecao::Bloco(nova));
                     }
                     _ => {
                         // Branco na mesa Preencher: texto colado
@@ -153,7 +195,8 @@ pub(in super::super) fn colar_area_transferencia(app: &Compartilhado, widgets: &
                             apagado: false,
                             valor_no_fluxo: false,
                         });
-                        a.selecao = Selecao::Campo(a.estado.campos.len() - 1);
+                        let nova = a.estado.campos.len() - 1;
+                        a.selecionar_unico(Selecao::Campo(nova));
                     }
                 }
                 drop(a);
@@ -327,8 +370,8 @@ pub(in super::super) fn apagar_selecao(app: &Compartilhado, widgets: &Tela) {
             });
         }
     }
-    a.selecao_area = None;
-    a.selecao = Selecao::Nenhuma;
+    a.cortando = None;
+    a.selecionar_unico(Selecao::Nenhuma);
     drop(a);
     atualizar(app, widgets);
 }
@@ -336,28 +379,28 @@ pub(in super::super) fn apagar_selecao(app: &Compartilhado, widgets: &Tela) {
 pub(in super::super) fn mostrar_menu_clique(app: &Compartilhado, widgets: &Tela, x: f64, y: f64) {
     flush_editor(app, widgets);
     let (ox, oy) = origem_visual(app, widgets);
-    // Dentro do retângulo de seleção: menu da seleção.
+    // Menu da seleção só com o clique DENTRO do retângulo
+    // dela: fora, o clique direito acerta o alvo de baixo
+    // (antes qualquer clique direito com seleção aberta
+    // mostrava o menu da seleção, mesmo longe dela).
     let dentro_selecao = {
         let a = app.borrow();
-        a.selecao_area
-            .as_ref()
-            .map(|sel| !sel.vazia())
-            .unwrap_or(false)
+        match a.selecao_area.as_ref().filter(|sel| !sel.vazia()) {
+            Some(sel) => {
+                let pagina = a.pagina_em_y(y - oy);
+                let (px, py) = a.origem_pagina(sel.pagina);
+                let ponto = ((x - ox - px) / a.zoom, (y - oy - py) / a.zoom);
+                pagina == sel.pagina && sel.retangulo.contem(ponto.0, ponto.1)
+            }
+            None => false,
+        }
     };
     let selecao = if dentro_selecao {
         Selecao::Nenhuma
     } else {
         super::super::clique::selecionar_alvo(app, widgets, x - ox, y - oy)
     };
-    let (
-        textos,
-        pode_preencher,
-        pode_modificar,
-        texto_alvo,
-        bloco_editado,
-        bloco_inserido,
-        tem_preenchimento,
-    ) = {
+    let (textos, contexto, texto_alvo) = {
         let a = app.borrow();
         if a.documento.is_none() {
             return;
@@ -377,229 +420,327 @@ pub(in super::super) fn mostrar_menu_clique(app: &Compartilhado, widgets: &Tela,
                 .unwrap_or_default(),
             _ => String::new(),
         };
-        let bloco_editado = match selecao {
-            Selecao::Bloco(i) => a
-                .estado
-                .blocos
-                .get(i)
-                .map(|b| b.foi_editado())
-                .unwrap_or(false),
-            _ => false,
-        };
-        let bloco_inserido = match selecao {
-            Selecao::Bloco(i) => a
-                .estado
-                .blocos
-                .get(i)
-                .map(|b| b.eh_inserido())
-                .unwrap_or(false),
-            _ => false,
-        };
-        // Excluir preenchimento só acende com valor pra
-        // excluir: texto, texto deslocado ou X marcado.
-        let tem_preenchimento = match selecao {
-            Selecao::Campo(i) => {
-                a.estado.campos.get(i).map(|c| {
+        // Seleção de área: copiar só com texto ou imagem
+        // única copiável; apagar pede a permissão de cada
+        // categoria presente (igual ao apagar_selecao).
+        let (selecao_tem_texto, selecao_imagem_copiavel, apagar_permitido) =
+            match a.selecao_area.as_ref().filter(|_| dentro_selecao) {
+                Some(sel) => {
+                    let tem_texto = sel.blocos.iter().any(|&i| {
+                        a.estado
+                            .blocos
+                            .get(i)
+                            .is_some_and(|b| !b.texto.trim().is_empty())
+                    }) || sel.campos.iter().any(|&i| {
+                        a.estado
+                            .campos
+                            .get(i)
+                            .is_some_and(|c| !c.texto.trim().is_empty())
+                    });
+                    let imagem_copiavel = sel.imagens.len() == 1
+                        && a.estado
+                            .imagens
+                            .get(sel.imagens[0])
+                            .is_some_and(|img| !img.rgba.is_empty());
+                    let precisa_modificar = !sel.blocos.is_empty()
+                        || !sel.formas.is_empty()
+                        || !sel.originais.is_empty();
+                    let precisa_preencher = !sel.campos.is_empty() || !sel.caixinhas.is_empty();
+                    let permitido = (!precisa_modificar || a.pode_modificar())
+                        && (!precisa_preencher || a.pode_preencher())
+                        && (a.pode_modificar() || a.pode_preencher());
+                    (tem_texto, imagem_copiavel, permitido)
+                }
+                None => (false, false, false),
+            };
+        let contexto = ContextoMenu {
+            pode_preencher: a.pode_preencher(),
+            pode_modificar: a.pode_modificar(),
+            tem_texto: dentro_selecao && selecao_tem_texto || !texto_alvo.is_empty(),
+            tem_preenchimento: match selecao {
+                // Excluir preenchimento só com valor pra
+                // excluir: texto, texto deslocado ou X marcado.
+                Selecao::Campo(i) => a.estado.campos.get(i).is_some_and(|c| {
                     !c.texto.is_empty()
                         || c.deslocamento != (0.0, 0.0)
                         || c.pagina != c.pagina_original
-                }) == Some(true)
-            }
-            Selecao::Caixinha(i) => a
-                .estado
-                .caixinhas
-                .get(i)
-                .map(|c| c.marcada || !c.texto.is_empty())
-                .unwrap_or(false),
-            _ => false,
+                }),
+                Selecao::Caixinha(i) => a
+                    .estado
+                    .caixinhas
+                    .get(i)
+                    .is_some_and(|c| c.marcada || !c.texto.is_empty()),
+                _ => false,
+            },
+            bloco_editado: match selecao {
+                Selecao::Bloco(i) => a.estado.blocos.get(i).is_some_and(|b| b.foi_editado()),
+                _ => false,
+            },
+            bloco_inserido: match selecao {
+                Selecao::Bloco(i) => a.estado.blocos.get(i).is_some_and(|b| b.eh_inserido()),
+                _ => false,
+            },
+            imagem_do_documento: match selecao {
+                Selecao::ImagemOriginal(_) => true,
+                Selecao::Imagem(i) => a
+                    .estado
+                    .imagens
+                    .get(i)
+                    .is_some_and(|img| img.original.is_some()),
+                _ => false,
+            },
+            imagem_copiavel: dentro_selecao && selecao_imagem_copiavel
+                || match selecao {
+                    Selecao::Imagem(i) => a
+                        .estado
+                        .imagens
+                        .get(i)
+                        .is_some_and(|img| !img.rgba.is_empty()),
+                    _ => false,
+                },
+            apagar_selecao_permitido: apagar_permitido,
+            branco_eh_editar: a.mesa == Mesa::Editar,
         };
-        (
-            a.textos(),
-            a.pode_preencher(),
-            a.pode_modificar(),
-            texto_alvo,
-            bloco_editado,
-            bloco_inserido,
-            tem_preenchimento,
+        (a.textos(), contexto, texto_alvo)
+    };
+    let alvo = if dentro_selecao {
+        AlvoMenu::SelecaoArea
+    } else {
+        match selecao {
+            Selecao::Campo(_) => AlvoMenu::Campo,
+            Selecao::Caixinha(_) => AlvoMenu::Caixinha,
+            Selecao::Bloco(_) => AlvoMenu::Bloco,
+            Selecao::Imagem(_) | Selecao::ImagemOriginal(_) => AlvoMenu::Imagem,
+            Selecao::Forma(_) => AlvoMenu::Forma,
+            Selecao::Nenhuma => AlvoMenu::Branco,
+        }
+    };
+    // Destrutivo separado do resto por uma linha, quando
+    // há item antes dele no mesmo menu.
+    let destrutivo = |decidido: ItemDecidido| {
+        matches!(
+            decidido,
+            ItemDecidido::ApagarSelecionados
+                | ItemDecidido::ExcluirPreenchimento
+                | ItemDecidido::ApagarCampo
+                | ItemDecidido::ApagarBloco
+                | ItemDecidido::ApagarCaixaTexto
+                | ItemDecidido::ApagarImagem
         )
     };
     let mut itens: Vec<ItemMenu> = Vec::new();
-    if dentro_selecao {
-        itens.push(item(textos.copiar, Some("Ctrl+C"), true, |app, widgets| {
-            copiar_selecao(app, widgets)
-        }));
-        itens.push(item(
-            textos.apagar_selecionados,
-            Some("Delete"),
-            pode_modificar || pode_preencher,
-            apagar_selecao,
-        ));
-        itens.push(item(
-            textos.limpar_selecao,
-            Some("Esc"),
-            true,
-            |app, widgets| {
-                app.borrow_mut().selecao_area = None;
-                atualizar(app, widgets);
-            },
-        ));
-    }
-    match selecao {
-        Selecao::Campo(_) => {
-            itens.push(item(textos.preencher, None, pode_preencher, editar_selecao));
-            itens.push(item(
-                textos.excluir_preenchimento,
+    let mut separou = false;
+    for (decidido, sensivel) in itens_do_alvo(alvo, &contexto) {
+        if destrutivo(decidido) && !itens.is_empty() && !separou {
+            itens.push(ItemMenu::Separador);
+            separou = true;
+        }
+        let texto = texto_alvo.clone();
+        itens.push(match decidido {
+            ItemDecidido::Copiar => item(textos.copiar, "copy", Some("Ctrl+C"), sensivel, {
+                move |app, widgets| {
+                    if dentro_selecao {
+                        copiar_selecao(app, widgets)
+                    } else {
+                        copiar_atual(app, widgets)
+                    }
+                }
+            }),
+            ItemDecidido::ApagarSelecionados => item(
+                textos.apagar_selecionados,
+                "trash",
                 Some("Delete"),
-                pode_preencher && tem_preenchimento,
+                sensivel,
+                apagar_selecao,
+            ),
+            ItemDecidido::LimparSelecao => item(
+                textos.limpar_selecao,
+                "eraser",
+                Some("Esc"),
+                sensivel,
+                |app, widgets| {
+                    app.borrow_mut().selecao_area = None;
+                    atualizar(app, widgets);
+                },
+            ),
+            ItemDecidido::Preencher => {
+                item(textos.preencher, "forms", None, sensivel, editar_selecao)
+            }
+            ItemDecidido::DataHoje => item(
+                textos.data_de_hoje,
+                "calendar",
+                None,
+                sensivel,
+                inserir_data,
+            ),
+            ItemDecidido::MarcarCaixinha => item(
+                textos.marcar_caixinha,
+                "forms",
+                None,
+                sensivel,
+                |app, widgets| aplicar_barra(app, widgets, AcaoBarra::AlternarCaixinha),
+            ),
+            ItemDecidido::CopiarTexto => item(
+                textos.copiar_texto,
+                "copy",
+                Some("Ctrl+C"),
+                sensivel,
+                move |_, widgets| copiar_para_area(widgets, &texto),
+            ),
+            ItemDecidido::Colar => item(
+                textos.colar,
+                "clipboard",
+                Some("Ctrl+V"),
+                sensivel,
+                colar_area_transferencia,
+            ),
+            ItemDecidido::ExcluirPreenchimento => item(
+                textos.excluir_preenchimento,
+                "trash",
+                Some("Delete"),
+                sensivel,
                 |app, widgets| aplicar_barra(app, widgets, AcaoBarra::ExcluirPreenchimento),
-            ));
+            ),
             // Excluir o campo inteiro, como o Editar exclui o
             // bloco — faltava no Preencher.
-            itens.push(item(
+            ItemDecidido::ApagarCampo => item(
                 textos.apagar_campo,
+                "trash",
                 Some("Shift+Delete"),
-                pode_modificar,
+                sensivel,
                 |app, widgets| aplicar_barra(app, widgets, AcaoBarra::ApagarCampo),
-            ));
-            let texto = texto_alvo.clone();
-            itens.push(item(
-                textos.copiar_texto,
-                Some("Ctrl+C"),
-                !texto.is_empty(),
-                move |_, widgets| copiar_para_area(widgets, &texto),
-            ));
-        }
-        Selecao::Caixinha(_) => {
-            itens.push(item(
-                textos.excluir_preenchimento,
-                Some("Delete"),
-                pode_preencher && tem_preenchimento,
-                |app, widgets| aplicar_barra(app, widgets, AcaoBarra::ExcluirPreenchimento),
-            ));
-        }
-        Selecao::Bloco(_) => {
-            itens.push(item(
+            ),
+            ItemDecidido::EditarTexto => item(
                 textos.editar_texto,
+                "pencil",
                 None,
-                pode_modificar,
+                sensivel,
                 editar_selecao,
-            ));
-            let texto = texto_alvo.clone();
-            itens.push(item(
-                textos.copiar_texto,
-                Some("Ctrl+C"),
-                !texto.is_empty(),
-                move |_, widgets| copiar_para_area(widgets, &texto),
-            ));
-            // Excluir o bloco inteiro sempre — intacto,
-            // editado ou caixa inserida.
-            itens.push(item(
-                if bloco_inserido {
-                    textos.apagar_caixa_texto
-                } else {
-                    textos.apagar_bloco
+            ),
+            ItemDecidido::RestaurarOriginal => item(
+                textos.restaurar_texto_original,
+                "arrow-back-up",
+                None,
+                sensivel,
+                |app, widgets| {
+                    let mut a = app.borrow_mut();
+                    if let Selecao::Bloco(i) = a.selecao
+                        && a.estado.blocos.get(i).is_some_and(|b| {
+                            b.texto != b.texto_original
+                                || b.formato != b.formato_original
+                                || b.trechos != b.trechos_originais
+                                || b.deslocamento != (0.0, 0.0)
+                        })
+                    {
+                        a.registrar();
+                        if let Some(bloco) = a.estado.blocos.get_mut(i) {
+                            bloco.texto = bloco.texto_original.clone();
+                            bloco.formato = bloco.formato_original.clone();
+                            bloco.trechos = bloco.trechos_originais.clone();
+                            bloco.deslocamento = (0.0, 0.0);
+                        }
+                    }
+                    drop(a);
+                    atualizar(app, widgets);
                 },
+            ),
+            ItemDecidido::ApagarBloco => item(
+                textos.apagar_bloco,
+                "trash",
                 Some("Delete"),
-                pode_modificar,
+                sensivel,
                 apagar_bloco,
-            ));
-            if bloco_editado && !bloco_inserido {
-                itens.push(item(
-                    textos.restaurar_texto_original,
+            ),
+            ItemDecidido::ApagarCaixaTexto => item(
+                textos.apagar_caixa_texto,
+                "trash",
+                Some("Delete"),
+                sensivel,
+                apagar_bloco,
+            ),
+            ItemDecidido::CortarImagem => item(
+                textos.cortar_imagem,
+                "crop",
+                None,
+                sensivel,
+                |app, widgets| aplicar_barra(app, widgets, AcaoBarra::CortarImagem),
+            ),
+            ItemDecidido::GirarDireita => item(
+                textos.girar_direita,
+                "rotate-clockwise",
+                None,
+                sensivel,
+                |app, widgets| girar_imagem(app, widgets, 90),
+            ),
+            ItemDecidido::SubstituirImagem => item(
+                textos.substituir_imagem,
+                "photo",
+                None,
+                sensivel,
+                escolher_imagem,
+            ),
+            ItemDecidido::ApagarImagem => item(
+                textos.apagar_imagem,
+                "trash",
+                Some("Delete"),
+                sensivel,
+                apagar_imagem,
+            ),
+            // Propriedades por último (decisão do Elton).
+            ItemDecidido::Propriedades => {
+                item(
+                    textos.propriedades,
+                    "info-circle",
                     None,
-                    pode_modificar,
+                    sensivel,
                     |app, widgets| {
-                        let mut a = app.borrow_mut();
-                        if let Selecao::Bloco(i) = a.selecao {
-                            a.registrar();
-                            if let Some(bloco) = a.estado.blocos.get_mut(i) {
-                                bloco.texto = bloco.texto_original.clone();
-                                bloco.formato = bloco.formato_original.clone();
-                                bloco.trechos = bloco.trechos_originais.clone();
-                                bloco.deslocamento = (0.0, 0.0);
+                        // Abre de verdade: lateral visível, aba
+                        // Propriedades na frente (antes só trocava o
+                        // texto de status e parecia morto).
+                        {
+                            let mut nova = app.borrow().config.clone();
+                            nova.painel_oculto = false;
+                            if nova.salvar().is_ok() {
+                                app.borrow_mut().config = nova;
+                            } else {
+                                app.borrow_mut().config.painel_oculto = false;
                             }
                         }
-                        drop(a);
+                        let textos = app.borrow().textos();
+                        widgets.barra.mostrar_propriedades(textos);
                         atualizar(app, widgets);
                     },
-                ));
+                )
             }
-        }
-        Selecao::Imagem(_) | Selecao::ImagemOriginal(_) => {
-            itens.push(item(
-                textos.cortar_imagem,
-                None,
-                pode_modificar,
-                |app, widgets| aplicar_barra(app, widgets, AcaoBarra::CortarImagem),
-            ));
-            itens.push(item(
-                textos.girar_direita,
-                None,
-                pode_modificar,
-                |app, widgets| girar_imagem(app, widgets, 90),
-            ));
-            itens.push(item(
-                textos.substituir_imagem,
-                None,
-                pode_modificar,
-                escolher_imagem,
-            ));
-            itens.push(item(
-                textos.apagar_imagem,
-                Some("Delete"),
-                pode_modificar,
-                apagar_imagem,
-            ));
-            // Propriedades por último (decisão do Elton).
-            itens.push(item(textos.propriedades, None, true, |app, widgets| {
-                // Abre de verdade: lateral visível, aba
-                // Propriedades na frente (antes só trocava o
-                // texto de status e parecia morto).
-                {
-                    let mut a = app.borrow_mut();
-                    a.config.painel_oculto = false;
-                    let _ = a.config.salvar();
-                }
-                let textos = app.borrow().textos();
-                widgets.barra.mostrar_propriedades(textos);
-                atualizar(app, widgets);
-            }));
-        }
-        Selecao::Forma(_) => {
-            itens.push(item(
+            ItemDecidido::ApagarForma => item(
                 textos.apagar_forma,
+                "trash",
                 Some("Delete"),
-                pode_modificar,
+                sensivel,
                 apagar_forma,
-            ));
-        }
-        Selecao::Nenhuma if dentro_selecao => {}
-        Selecao::Nenhuma => {
-            itens.push(item(
+            ),
+            ItemDecidido::InserirCaixaTexto => item(
                 textos.inserir_caixa_texto,
+                "cursor-text",
                 None,
-                pode_modificar,
+                sensivel,
                 inserir_caixa_texto,
-            ));
-            itens.push(item(
+            ),
+            ItemDecidido::InserirImagem => item(
                 textos.inserir_imagem,
+                "photo",
                 None,
-                pode_preencher,
+                sensivel,
                 escolher_imagem,
-            ));
-            itens.push(item(
+            ),
+            ItemDecidido::InserirPaginaBranco => item(
                 textos.inserir_pagina_branco,
+                "files",
                 None,
-                pode_modificar,
+                sensivel,
                 inserir_pagina_branco,
-            ));
-            itens.push(item(
-                textos.colar,
-                Some("Ctrl+V"),
-                pode_preencher || pode_modificar,
-                colar_area_transferencia,
-            ));
-        }
+            ),
+        });
     }
 
     let caixa = gtk4::Box::new(gtk4::Orientation::Vertical, 2);
@@ -616,71 +757,22 @@ pub(in super::super) fn mostrar_menu_clique(app: &Compartilhado, widgets: &Tela,
         gtk4::TextDirection::Ltr
     });
     popover.set_parent(&widgets.area);
-    popover.set_has_arrow(false);
+    // Bico triangular apontando pro botão/ponto (gosto do Elton).
+    super::super::icones::com_bico(&popover);
     popover.set_pointing_to(Some(&gtk4::gdk::Rectangle::new(x as i32, y as i32, 1, 1)));
-    let textos = app.borrow().textos();
-    for (rotulo, atalho, sensivel, acao) in itens {
-        let linha = gtk4::Box::new(gtk4::Orientation::Horizontal, 10);
-        // Ícone Tabler em cada item, igual ao menu principal.
-        let icone = if rotulo == textos.copiar || rotulo == textos.copiar_texto {
-            "copy"
-        } else if rotulo == textos.apagar_selecionados
-            || rotulo == textos.apagar_imagem
-            || rotulo == textos.apagar_bloco
-            || rotulo == textos.excluir_preenchimento
-            || rotulo == textos.apagar_campo
-        {
-            "trash"
-        } else if rotulo == textos.limpar_selecao {
-            "eraser"
-        } else if rotulo == textos.data_de_hoje {
-            "calendar"
-        } else if rotulo == textos.assinatura {
-            "signature"
-        } else if rotulo == textos.inserir_caixa_texto {
-            "cursor-text"
-        } else if rotulo == textos.inserir_imagem || rotulo == textos.substituir_imagem {
-            "photo"
-        } else if rotulo == textos.apagar_caixa_texto || rotulo == textos.apagar_forma {
-            "trash"
-        } else if rotulo.contains(textos.retangulo) {
-            "square"
-        } else if rotulo.contains(textos.elipse) {
-            "circle"
-        } else if rotulo.contains(textos.seta) {
-            "arrow-narrow-right"
-        } else if rotulo.contains(textos.triangulo) {
-            "triangle"
-        } else if rotulo.contains(textos.linha_forma) {
-            "line"
-        } else if rotulo == textos.duplicar_pagina {
-            "copy-plus"
-        } else if rotulo == textos.inserir_pagina_branco {
-            "files"
-        } else if rotulo == textos.girar_pagina || rotulo == textos.girar_direita {
-            "rotate-clockwise"
-        } else if rotulo == textos.cortar_imagem {
-            "crop"
-        } else if rotulo == textos.propriedades {
-            "info-circle"
-        } else if rotulo == textos.colar {
-            "clipboard"
-        } else if rotulo.contains(textos.centro_horizontal) {
-            "layout-align-center"
-        } else if rotulo.contains(textos.centro_vertical) {
-            "layout-align-middle"
-        } else if rotulo.contains(textos.margem_esquerda) {
-            "layout-align-left"
-        } else if rotulo.contains(textos.margem_direita) {
-            "layout-align-right"
-        } else if rotulo == textos.restaurar_texto_original {
-            "arrow-back-up"
-        } else if rotulo == textos.preencher {
-            "forms"
-        } else {
-            // Editar texto.
-            "pencil"
+    for linha_menu in itens {
+        let ItemMenu::Item {
+            rotulo,
+            icone,
+            atalho,
+            sensivel,
+            acao,
+        } = linha_menu
+        else {
+            caixa.append(&gtk4::Separator::new(gtk4::Orientation::Horizontal));
+            continue;
         };
+        let linha = gtk4::Box::new(gtk4::Orientation::Horizontal, 10);
         linha.append(&icones::imagem(icone, 16));
         let nome = gtk4::Label::new(Some(&rotulo));
         nome.set_xalign(0.0);
@@ -711,7 +803,9 @@ pub(in super::super) fn mostrar_menu_clique(app: &Compartilhado, widgets: &Tela,
 }
 
 /// Menu Editar → Copiar: seleção de área, senão o texto do
-/// parágrafo/campo selecionado.
+/// parágrafo/campo selecionado ou a imagem colocada
+/// selecionada (a seleção de área com uma imagem já
+/// copiava a imagem; a imagem sozinha, não).
 pub(in super::super) fn copiar_atual(app: &Compartilhado, widgets: &Tela) {
     if app
         .borrow()
@@ -723,15 +817,35 @@ pub(in super::super) fn copiar_atual(app: &Compartilhado, widgets: &Tela) {
         copiar_selecao(app, widgets);
         return;
     }
-    let texto = {
+    let (texto, imagem) = {
         let a = app.borrow();
         match a.selecao {
-            Selecao::Bloco(i) => a.estado.blocos.get(i).map(|b| b.texto.clone()),
-            Selecao::Campo(i) => a.estado.campos.get(i).map(|c| c.texto.clone()),
-            _ => None,
+            Selecao::Bloco(i) => (a.estado.blocos.get(i).map(|b| b.texto.clone()), None),
+            Selecao::Campo(i) => (a.estado.campos.get(i).map(|c| c.texto.clone()), None),
+            Selecao::Imagem(i) => (
+                None,
+                a.estado.imagens.get(i).and_then(|img| {
+                    if img.rgba.is_empty() {
+                        None
+                    } else {
+                        Some((img.largura_px, img.altura_px, img.rgba.clone()))
+                    }
+                }),
+            ),
+            _ => (None, None),
         }
     };
-    if let Some(texto) = texto.filter(|t| !t.is_empty()) {
+    if let Some((largura, altura, rgba)) = imagem {
+        let bytes = gtk4::glib::Bytes::from(&rgba[..]);
+        let textura = gtk4::gdk::MemoryTexture::new(
+            largura as i32,
+            altura as i32,
+            gtk4::gdk::MemoryFormat::R8g8b8a8,
+            &bytes,
+            largura as usize * 4,
+        );
+        widgets.area.clipboard().set_texture(&textura);
+    } else if let Some(texto) = texto.filter(|t| !t.is_empty()) {
         copiar_para_area(widgets, &texto);
     }
 }

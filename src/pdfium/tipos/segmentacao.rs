@@ -1,5 +1,6 @@
-//! Segmentação homogênea: texto misturado pica em blocos
-//! por fonte/tamanho/cor/estilo/elevação/espaçamento.
+//! Fonte real por bloco: o bloco é a unidade (Elton,
+//! 2026-12-26, “tudo dividido por bloco”); estilo
+//! diferente dentro dele mora em trechos, sem picar.
 
 use super::Trecho;
 use crate::fonte_tela::nome_exibicao;
@@ -16,16 +17,16 @@ use crate::modelo::{Bloco, Formatacao, Retangulo};
 /// pela do sistema sem necessidade — e ela pode ser a
 /// substituta larga (Gabarito: `DejaVu Sans` pra
 /// `DejaVuSansCondensed`).
-/// Fonte real do PDFium por cima dos blocos detectados e
-/// SEGMENTAÇÃO HOMOGÊNEA (decisão do Elton, 2026-12-25):
-/// texto com formatação misturada pica em blocos por
-/// fonte/tamanho/cor/estilo/elevação — cada pedaço editável
-/// sozinho, sem fundir trechos diferentes, igual aos
-/// editores maduros. Bloco homogêneo (parágrafo inteiro na
-/// mesma letra) continua um bloco só, com as linhas dele.
-/// Misturado, cada pedaço é de uma linha só: a caixa é a
-/// tinta do pedaço, clicar acerta ele e a cobertura da
-/// prévia não pinta por cima do vizinho de outro estilo.
+/// Fonte real do PDFium por cima dos blocos detectados,
+/// SEM picar o bloco por estilo. A segmentação homogênea
+/// de 2026-12-25 foi substituída em 2026-12-26 pela regra
+/// do Elton “tudo dividido por bloco”, depois do PDF real
+/// da Aula 29: parágrafo justificado com palavras em
+/// negrito virava bloco-mãe mais fragmentos sobrepostos
+/// na mesma área, e reescrever redesenhava por cima do
+/// fragmento que ficava na folha — a bagunça ao abrir e
+/// editar. Negrito/cor/tamanho/elevação diferentes vivem
+/// em `Bloco::trechos`, dentro do bloco inteiro.
 pub fn aplicar_fonte_real(blocos: &mut Vec<Bloco>, trechos: &[Trecho]) {
     let originais = std::mem::take(blocos);
     for mut bloco in originais {
@@ -58,7 +59,6 @@ struct GlifoCasado {
     area: Retangulo,
     chave: ChaveEstilo,
     formato: Formatacao,
-    fonte_nome: String,
 }
 
 /// Nome da fonte pra chave homogênea: só letras/números
@@ -78,10 +78,19 @@ fn aplicar_e_segmentar(bloco: &mut Bloco, trechos: &[Trecho], saida: &mut Vec<Bl
     // glifo: glifo por objeto tem área igual pra regular e
     // negrito, e o desempate pegava o negrito — bloco
     // inteiro abria em negrito.
-    let mut por_estilo: Vec<((bool, bool, String), f64)> = Vec::new();
+    // Cor e tamanho na chave: sombra cinza deslocada do
+    // Gabarito tem mesma fonte/peso do texto preto e, sem
+    // cor na chave, o primeiro trecho (a sombra) virava o
+    // dominante e o redesenho saía cinza claro.
+    type ChaveDominante = (bool, bool, String, crate::modelo::Cor, i64);
+    let mut por_estilo: Vec<(ChaveDominante, f64)> = Vec::new();
+    // Sem filtrar texto vazio: o principal preto do
+    // Gabarito vem sem unicode (texto_len=0) e só a
+    // sombra cinza traz texto — filtrar entregava a cor
+    // da sombra pro bloco.
     for t in trechos
         .iter()
-        .filter(|t| t.pagina == bloco.pagina && !t.invisivel && !t.texto.trim().is_empty())
+        .filter(|t| t.pagina == bloco.pagina && !t.invisivel && !t.girado)
     {
         let sobreposicao = t.area.sobreposicao(&bloco.area);
         if sobreposicao <= 0.0 {
@@ -92,6 +101,8 @@ fn aplicar_e_segmentar(bloco: &mut Bloco, trechos: &[Trecho], saida: &mut Vec<Bl
             formato_t.negrito,
             formato_t.italico,
             chave_nome_fonte(&t.fonte.nome),
+            formato_t.cor,
+            (formato_t.tamanho * 2.0).round() as i64,
         );
         if let Some((_, total)) = por_estilo.iter_mut().find(|(c, _)| *c == chave) {
             *total += sobreposicao;
@@ -99,23 +110,53 @@ fn aplicar_e_segmentar(bloco: &mut Bloco, trechos: &[Trecho], saida: &mut Vec<Bl
             por_estilo.push((chave, sobreposicao));
         }
     }
-    let estilo_dominante = por_estilo
-        .into_iter()
-        .max_by(|a, b| a.1.total_cmp(&b.1))
-        .map(|(chave, _)| chave);
+    let estilo_dominante = {
+        let maior = por_estilo.iter().map(|(_, a)| *a).fold(0.0f64, f64::max);
+        // Sombra: mesmo estilo, cor mais clara, área até
+        // maior que a do principal (trecho único contra
+        // palavras). Entre gêmeos de área comparável, o
+        // principal é o mais escuro.
+        let luminancia = |cor: &crate::modelo::Cor| cor.r + cor.g + cor.b;
+        por_estilo
+            .into_iter()
+            .filter(|(_, area)| *area >= maior * 0.5)
+            .max_by(|a, b| {
+                let gemeos = a.0.0 == b.0.0 && a.0.1 == b.0.1 && a.0.2 == b.0.2 && a.0.4 == b.0.4;
+                if gemeos {
+                    luminancia(&b.0.3).total_cmp(&luminancia(&a.0.3))
+                } else {
+                    a.1.total_cmp(&b.1)
+                }
+            })
+            .map(|(chave, _)| chave)
+    };
     let dominante = estilo_dominante.as_ref().and_then(|chave| {
-        trechos.iter().find(|t| {
-            let formato_t = t.formato();
-            t.pagina == bloco.pagina
-                && !t.invisivel
-                && !t.texto.trim().is_empty()
-                && t.area.sobreposicao(&bloco.area) > 0.0
-                && (
-                    formato_t.negrito,
-                    formato_t.italico,
-                    chave_nome_fonte(&t.fonte.nome),
-                ) == *chave
-        })
+        // Maior sobreposição; empate fica com o último
+        // desenhado (texto principal sobre a sombra).
+        trechos
+            .iter()
+            .enumerate()
+            .filter(|(_, t)| {
+                let formato_t = t.formato();
+                t.pagina == bloco.pagina
+                    && !t.invisivel
+                    && !t.girado
+                    && t.area.sobreposicao(&bloco.area) > 0.0
+                    && (
+                        formato_t.negrito,
+                        formato_t.italico,
+                        chave_nome_fonte(&t.fonte.nome),
+                        formato_t.cor,
+                        (formato_t.tamanho * 2.0).round() as i64,
+                    ) == *chave
+            })
+            .max_by(|(ia, a), (ib, b)| {
+                a.area
+                    .sobreposicao(&bloco.area)
+                    .total_cmp(&b.area.sobreposicao(&bloco.area))
+                    .then(ia.cmp(ib))
+            })
+            .map(|(_, t)| t)
     });
     let Some(trecho) = dominante else {
         saida.push(bloco.clone());
@@ -130,6 +171,21 @@ fn aplicar_e_segmentar(bloco: &mut Bloco, trechos: &[Trecho], saida: &mut Vec<Bl
     bloco.formato.italico = formato.italico;
     bloco.formato.nome_fonte = None;
     bloco.formato_original = bloco.formato.clone();
+    // Trecho de estilo herdado cobrindo o bloco inteiro
+    // com cor diferente da dominante é a sombra (Gabarito:
+    // herança trazia cinza, dominante é o preto): cor do
+    // bloco manda, trecho volta a herdar.
+    let total_chars = bloco.texto.chars().count();
+    for trecho in bloco
+        .trechos
+        .iter_mut()
+        .chain(bloco.trechos_originais.iter_mut())
+    {
+        if trecho.cor.is_some() && trecho.inicio == 0 && trecho.fim >= total_chars.saturating_sub(1)
+        {
+            trecho.cor = None;
+        }
+    }
     if bloco.marcado {
         // Bloco relido do marcador: texto/quebra exatos e
         // separado do vizinho sobreposto. Picar por estilo
@@ -147,6 +203,7 @@ fn aplicar_e_segmentar(bloco: &mut Bloco, trechos: &[Trecho], saida: &mut Vec<Bl
         .filter(|t| {
             t.pagina == bloco.pagina
                 && !t.invisivel
+                && !t.girado
                 && !t.texto.trim().is_empty()
                 && t.area.x >= bloco.area.x - 4.0
                 && t.area.x <= bloco.area.direita() + 2.0
@@ -244,7 +301,6 @@ fn aplicar_e_segmentar(bloco: &mut Bloco, trechos: &[Trecho], saida: &mut Vec<Bl
                 espacamento: 0,
             },
             formato: formato_t,
-            fonte_nome: t.fonte.nome.clone(),
         });
     }
     // Espaçamento estimado: folga entre a tinta deste glifo
@@ -290,223 +346,81 @@ fn aplicar_e_segmentar(bloco: &mut Bloco, trechos: &[Trecho], saida: &mut Vec<Bl
             }
         }
     }
-    let misturado = glifos.windows(2).any(|par| par[0].chave != par[1].chave);
-    if !misturado {
-        // Homogêneo: um bloco só, sem trecho de estilo
-        // dentro — a formatação é a do bloco inteiro.
-        // Verso centrado homogêneo: quebra original é
-        // Enter (ver pedaço centrado abaixo).
-        if bloco.formato.alinhamento == crate::modelo::Alinhamento::Centro {
-            let mut chars: Vec<char> = bloco.texto.chars().collect();
-            for par in glifos.windows(2) {
-                let dy = ((par[0].area.y + par[0].area.altura / 2.0)
-                    - (par[1].area.y + par[1].area.altura / 2.0))
-                    .abs();
-                if dy > bloco.formato.tamanho * 0.6
-                    && par[0].fim < chars.len()
-                    && chars[par[0].fim] == ' '
-                {
-                    chars[par[0].fim] = '\n';
-                }
-            }
-            bloco.texto = chars.into_iter().collect();
-            bloco.texto_original = bloco.texto.clone();
-        }
-        bloco.trechos.clear();
-        bloco.trechos_originais.clear();
-        saida.push(bloco.clone());
-        return;
-    }
-    // Pica: pedaço novo quando o estilo muda. Linha nova
-    // com o mesmo estilo continua o pedaço quando o
-    // parágrafo é centrado/justificado: picar cada linha
-    // do justificado por causa de um negrito no meio
-    // perdia a justificação e a largura da linha (E).
-    // Adjacência no texto garante que nenhum pedaço de
-    // outro estilo ficou entre as linhas.
-    let chars: Vec<char> = bloco.texto.chars().collect();
-    let mut partes: Vec<Vec<&GlifoCasado>> = Vec::new();
-    for glifo in &glifos {
-        let continua = partes
-            .last()
-            .and_then(|p: &Vec<&GlifoCasado>| p.last())
-            .is_some_and(|ultimo| {
-                if ultimo.chave != glifo.chave {
-                    return false;
-                }
-                let dy = ((ultimo.area.y + ultimo.area.altura / 2.0)
-                    - (glifo.area.y + glifo.area.altura / 2.0))
-                    .abs();
-                if dy <= bloco.formato.tamanho * 0.6 {
-                    return true;
-                }
-                matches!(
-                    bloco.formato.alinhamento,
-                    crate::modelo::Alinhamento::Centro | crate::modelo::Alinhamento::Justificado
-                ) && dy <= bloco.formato.tamanho * 2.4
-                    && glifo.inicio <= ultimo.fim + 1
-            });
-        if continua {
-            partes.last_mut().unwrap().push(glifo);
-        } else {
-            partes.push(vec![glifo]);
-        }
-    }
-    let antes = saida.len();
-    for parte in partes {
-        let primeiro = parte.first().unwrap();
-        let ultimo = parte.last().unwrap();
-        // Texto do pedaço: só os glifos dele (mais espaços
-        // colados). Ir até o próximo pedaço engolia texto
-        // estranho sobreposto entre os dois — cópia extrema
-        // da Aula 29: "ENHORA" virava "ENHORA 999..." porque
-        // a linha de 9 sobreposta entrou no texto do bloco
-        // entre ENHORA e o A de Aparecida, sem glifo casado
-        // neste pedaço. Editar o pedaço reescreveria os 9.
-        let inicio = primeiro.inicio;
-        let mut fim = ultimo.fim;
-        while fim < chars.len() && chars[fim] == ' ' {
-            fim += 1;
-        }
-        let mut texto_chars: Vec<char> = bloco
-            .texto
-            .chars()
-            .skip(inicio)
-            .take(fim.saturating_sub(inicio))
-            .collect();
-        // Verso centrado: a quebra de linha original é
-        // Enter, não espaço — juntar com espaço fazia o
-        // verso refluir pra 3 linhas largas ao editar (D).
-        if bloco.formato.alinhamento == crate::modelo::Alinhamento::Centro {
-            for par in parte.windows(2) {
-                let dy = ((par[0].area.y + par[0].area.altura / 2.0)
-                    - (par[1].area.y + par[1].area.altura / 2.0))
-                    .abs();
-                if dy > bloco.formato.tamanho * 0.6 {
-                    let pos = par[0].fim.saturating_sub(inicio);
-                    if pos < texto_chars.len() && texto_chars[pos] == ' ' {
-                        texto_chars[pos] = '\n';
-                    }
-                }
-            }
-        }
-        let texto: String = texto_chars.into_iter().collect();
-        let texto = texto.trim().to_string();
-        if texto.is_empty() {
-            continue;
-        }
-        let mut area = primeiro.area;
-        for glifo in &parte[1..] {
-            let direita = area.direita().max(glifo.area.direita());
-            area.x = area.x.min(glifo.area.x);
-            area.largura = direita - area.x;
-            let baixo = area.baixo().max(glifo.area.baixo());
-            area.y = area.y.min(glifo.area.y);
-            area.altura = baixo - area.y;
-        }
-        let mut novo = bloco.clone();
-        novo.area = area;
-        novo.texto_original = texto.clone();
-        novo.texto = texto;
-        novo.formato.familia = primeiro.formato.familia;
-        novo.formato.tamanho = primeiro.formato.tamanho;
-        novo.formato.cor = primeiro.formato.cor;
-        novo.formato.negrito = primeiro.formato.negrito;
-        novo.formato.italico = primeiro.formato.italico;
-        novo.formato.nome_fonte = None;
-        // Pedaço de linha: âncora é a posição dele na folha.
-        // Centro/direita do parágrafo inteiro deslocariam o
-        // pedaço ao crescer. Justificado só fica no pedaço
-        // que é a linha cheia do parágrafo (nasce na margem
-        // esquerda/recuo e encosta na direita): ele distribui
-        // os espaços na largura dele sem sair do lugar.
-        // Pedaço curto (última linha, negrito no meio) é
-        // esquerda, como a última linha do justificado.
-        // Largura >= 85% da do parágrafo também conta:
-        // linha editada na cópia (letra acrescentada em
-        // fonte equivalente pica em pedaço próprio) fica
-        // um pouco mais curta que a margem, mas continua
-        // sendo a linha cheia justificada.
-        let linha_cheia_justificada = bloco.formato.alinhamento
-            == crate::modelo::Alinhamento::Justificado
-            && area.x <= bloco.area.x + bloco.formato.recuo_primeira_linha.max(3.0) + 3.0
-            && (area.direita() >= bloco.area.direita() - 3.0
-                || area.largura >= bloco.area.largura * 0.85);
-        let varias_linhas = parte.windows(2).any(|par| {
-            ((par[0].area.y + par[0].area.altura / 2.0)
+    // Tudo dividido por bloco (Elton, 2026-12-26): o bloco
+    // é a unidade de reconhecimento, seleção e edição.
+    // Negrito/cor/tamanho no meio NÃO pica o parágrafo em
+    // pedaços sobrepostos — era isso que bagunçava a Aula
+    // 29 real: parágrafo justificado virava bloco-mãe mais
+    // fragmentos das palavras em negrito dentro da mesma
+    // área, clicar acertava fragmento e reescrever o
+    // bloco-mãe redesenhava por cima do fragmento que
+    // continuava na folha. Estilo diferente mora em
+    // `trechos` dentro do bloco inteiro, como o modelo
+    // já previa; a herança (lopdf) já os preenche, e aqui
+    // só completamos pelos glifos do motor quando ela não
+    // achou nada.
+    if bloco.formato.alinhamento == crate::modelo::Alinhamento::Centro {
+        // Verso centrado: quebra original é Enter, não
+        // espaço — juntar com espaço fazia o verso refluir
+        // pra linhas largas ao editar.
+        let mut chars: Vec<char> = bloco.texto.chars().collect();
+        for par in glifos.windows(2) {
+            let dy = ((par[0].area.y + par[0].area.altura / 2.0)
                 - (par[1].area.y + par[1].area.altura / 2.0))
-                .abs()
-                > bloco.formato.tamanho * 0.6
-        });
-        // Centro do parágrafo só desce pro pedaço que é a
-        // linha (ou várias): pedaço small-caps no meio da
-        // linha centrado deslocava 4pt ao editar (ENHORA).
-        novo.formato.alinhamento = if bloco.formato.alinhamento
-            == crate::modelo::Alinhamento::Centro
-            && (varias_linhas || area.largura >= bloco.area.largura * 0.6)
-        {
-            crate::modelo::Alinhamento::Centro
-        } else if linha_cheia_justificada
-            || (varias_linhas
-                && bloco.formato.alinhamento == crate::modelo::Alinhamento::Justificado)
-        {
-            crate::modelo::Alinhamento::Justificado
-        } else {
-            crate::modelo::Alinhamento::Esquerda
-        };
-        novo.formato.recuo_primeira_linha = 0.0;
-        novo.formato_original = novo.formato.clone();
-        novo.fonte_original = Some(nome_exibicao(&primeiro.fonte_nome));
-        // Recurso guardado era do estilo dominante; o do
-        // pedaço a cópia acha pelo grupo na área dele.
-        novo.fonte_recurso = None;
-        novo.quebras_originais = bloco
-            .quebras_originais
-            .iter()
-            .filter(|pos| **pos > inicio && **pos < fim)
-            .map(|pos| pos - inicio)
-            .collect();
-        novo.trechos.clear();
-        novo.trechos_originais.clear();
-        // Âncora do pedaço, não a do bloco-mãe: clonar as
-        // âncoras da lista inteira fazia mover ", abra"
-        // redesenhar na origem da lista (x=90) em vez da
-        // dele. Origem = tinta do primeiro glifo da linha;
-        // base = âncora da linha no bloco-mãe.
-        {
-            let mut ancoras: Vec<(f64, f64)> = Vec::new();
-            for glifo in &parte {
-                let centro_y = glifo.area.y + glifo.area.altura / 2.0;
-                match ancoras.last_mut() {
-                    Some((origem, base))
-                        if (centro_y - (*base - bloco.formato.tamanho * 0.35)).abs()
-                            <= bloco.formato.tamanho.max(1.0) * 0.6 =>
-                    {
-                        *origem = origem.min(glifo.area.x);
-                    }
-                    _ => {
-                        let base_mae = bloco
-                            .ancoras_linhas
-                            .iter()
-                            .map(|(_, b)| *b)
-                            .min_by(|a, b| {
-                                (a - glifo.area.baixo())
-                                    .abs()
-                                    .total_cmp(&(b - glifo.area.baixo()).abs())
-                            })
-                            .filter(|b| (b - glifo.area.baixo()).abs() <= bloco.formato.tamanho)
-                            .unwrap_or_else(|| glifo.area.baixo());
-                        ancoras.push((glifo.area.x, base_mae));
-                    }
-                }
+                .abs();
+            if dy > bloco.formato.tamanho * 0.6
+                && par[0].fim < chars.len()
+                && chars[par[0].fim] == ' '
+            {
+                chars[par[0].fim] = '\n';
             }
-            novo.ancoras_linhas = ancoras;
         }
-        novo.deslocamento = (0.0, 0.0);
-        novo.largura_extra = 0.0;
-        saida.push(novo);
+        bloco.texto = chars.into_iter().collect();
+        bloco.texto_original = bloco.texto.clone();
     }
-    if saida.len() == antes {
-        saida.push(bloco.clone());
+    if bloco.trechos.is_empty() {
+        let mut trechos: Vec<crate::modelo::TrechoEstilo> = Vec::new();
+        for glifo in &glifos {
+            let cor = crate::modelo::Cor {
+                r: glifo.chave.cor.0 as f64 / 255.0,
+                g: glifo.chave.cor.1 as f64 / 255.0,
+                b: glifo.chave.cor.2 as f64 / 255.0,
+            };
+            let cor_trecho = (cor != bloco.formato.cor).then_some(cor);
+            let tamanho_trecho = ((glifo.formato.tamanho - bloco.formato.tamanho).abs() > 0.5)
+                .then_some(glifo.formato.tamanho);
+            let elevacao = glifo.chave.elevacao_meio as f64 / 2.0;
+            if glifo.formato.negrito == bloco.formato.negrito
+                && glifo.formato.italico == bloco.formato.italico
+                && cor_trecho.is_none()
+                && tamanho_trecho.is_none()
+                && elevacao == 0.0
+            {
+                continue;
+            }
+            if let Some(ultimo) = trechos.last_mut()
+                && ultimo.fim == glifo.inicio
+                && ultimo.negrito == glifo.formato.negrito
+                && ultimo.italico == glifo.formato.italico
+                && ultimo.cor == cor_trecho
+                && ultimo.tamanho == tamanho_trecho
+                && (ultimo.elevacao - elevacao).abs() < 0.5
+            {
+                ultimo.fim = glifo.fim;
+            } else {
+                trechos.push(crate::modelo::TrechoEstilo {
+                    inicio: glifo.inicio,
+                    fim: glifo.fim,
+                    negrito: glifo.formato.negrito,
+                    italico: glifo.formato.italico,
+                    cor: cor_trecho,
+                    tamanho: tamanho_trecho,
+                    elevacao,
+                });
+            }
+        }
+        bloco.trechos = trechos.clone();
+        bloco.trechos_originais = trechos;
     }
+    saida.push(bloco.clone());
 }

@@ -79,7 +79,7 @@ pub(in super::super::super) fn retraduzir(app: &Compartilhado, widgets: &Tela) {
         .entrada_pagina
         .set_tooltip_text(Some(textos.ir_para_pagina));
     widgets.menu.set_tooltip_text(Some(textos.menu));
-    widgets.menu_estado.set(None);
+    *widgets.menu_estado.borrow_mut() = None;
     widgets
         .botao_data
         .set_tooltip_text(Some(textos.data_de_hoje));
@@ -103,7 +103,7 @@ pub(in super::super::super) fn retraduzir(app: &Compartilhado, widgets: &Tela) {
         .set_tooltip_text(Some(textos.preencher));
     widgets
         .mesa_editar
-        .set_tooltip_text(Some(textos.editar_texto));
+        .set_tooltip_text(Some(textos.menu_editar));
     widgets.rotulo_data.set_text(textos.data_de_hoje);
     widgets.rotulo_assinatura.set_text(textos.assinatura);
     widgets.vazio.set_title(textos.tela_vazia_titulo);

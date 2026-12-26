@@ -134,7 +134,9 @@ pub(in super::super) fn aplicar_lateral(app: &Compartilhado, widgets: &Tela, tem
             agendar_recolocar_lateral(app, widgets);
         }
     }
-    widgets.botao_lateral.set_sensitive(tem_doc);
+    // Mostrar/ocultar é preferência: vale sem documento
+    // (o painel só aparece com documento, aplicar acima).
+    widgets.botao_lateral.set_sensitive(true);
     let textos = app.borrow().textos();
     widgets.botao_lateral.set_tooltip_text(Some(if oculto {
         textos.mostrar_lateral
@@ -162,13 +164,20 @@ pub(in super::super) fn ajustar_margem_horizontal(widgets: &Tela) {
 }
 
 pub(in super::super) fn alternar_lateral(app: &Compartilhado, widgets: &Tela) {
-    {
-        let mut a = app.borrow_mut();
-        if a.documento.is_none() {
+    // Grava primeiro, aplica só no sucesso (igual às
+    // Configurações): erro não deixa preferência fantasma.
+    let mut nova = app.borrow().config.clone();
+    nova.painel_oculto = !nova.painel_oculto;
+    match nova.salvar() {
+        Ok(()) => app.borrow_mut().config = nova,
+        Err(erro) => {
+            let textos = app.borrow().textos();
+            status(
+                widgets,
+                &preencher(textos.erro_salvar_config, &[("erro", &erro.to_string())]),
+            );
             return;
         }
-        a.config.painel_oculto = !a.config.painel_oculto;
-        let _ = a.config.salvar();
     }
     atualizar(app, widgets);
 }
@@ -186,23 +195,27 @@ pub(in super::super) fn guardar_geometria(app: &Compartilhado, widgets: &Tela) {
     } else {
         0
     };
-    let mut a = app.borrow_mut();
+    // Grava primeiro, aplica só no sucesso: geometria que
+    // não gravou não vira verdade em memória.
+    let mut nova = app.borrow().config.clone();
     if (640..=7680).contains(&largura) {
-        a.config.janela_largura = largura;
+        nova.janela_largura = largura;
     }
     if (480..=4320).contains(&altura) {
-        a.config.janela_altura = altura;
+        nova.janela_altura = altura;
     }
-    a.config.janela_maximizada = maximizada;
+    nova.janela_maximizada = maximizada;
     // Nunca guarda lateral exagerada: arrastar alarga na
     // sessão, mas o guardado fica no teto de abertura —
     // config antiga larga não se perpetua regravando.
-    a.config.painel_largura = if painel >= 180 {
+    nova.painel_largura = if painel >= 180 {
         painel.clamp(260, 280)
     } else {
-        a.config.painel_abertura()
+        nova.painel_abertura()
     };
-    let _ = a.config.salvar();
+    if nova.salvar().is_ok() {
+        app.borrow_mut().config = nova;
+    }
 }
 
 pub(in super::super) fn agendar_geometria(app: &Compartilhado, widgets: &Tela) {
@@ -231,17 +244,12 @@ pub(in super::super) fn desfazer(app: &Compartilhado, widgets: &Tela) {
     } {
         let paginas_antes = a.estado.paginas.clone();
         a.estado = anterior;
-        // Desfez tudo: alterado limpa.
-        if !a.historico.pode_desfazer() {
-            a.alterado = false;
-        }
-        // Tela voltou a diferir do arquivo no disco.
+        // Desfazer depois de salvar volta a diferir do
+        // salvo: fechar tem que perguntar. (Desfazer até o
+        // começo também pergunta — seguro, nunca perde.)
+        a.alterado = true;
         a.original_desatualizado = true;
-        a.selecao = Selecao::Nenhuma;
-        a.selecao_area = None;
-        a.cortando = None;
-        a.inserindo_caixa_texto = false;
-        a.inserindo_forma = None;
+        a.limpar_interacao();
         a.superficies_imagem.clear();
         a.superficies_imagem_ordem.clear();
         if a.estado.paginas != paginas_antes {
@@ -275,12 +283,9 @@ pub(in super::super) fn refazer(app: &Compartilhado, widgets: &Tela) {
     } {
         let paginas_antes = a.estado.paginas.clone();
         a.estado = proximo;
+        a.alterado = true;
         a.original_desatualizado = true;
-        a.selecao = Selecao::Nenhuma;
-        a.selecao_area = None;
-        a.cortando = None;
-        a.inserindo_caixa_texto = false;
-        a.inserindo_forma = None;
+        a.limpar_interacao();
         a.superficies_imagem.clear();
         a.superficies_imagem_ordem.clear();
         if a.estado.paginas != paginas_antes {
@@ -301,9 +306,23 @@ pub(in super::super) fn refazer(app: &Compartilhado, widgets: &Tela) {
     }
 }
 
+/// Destino de PageUp/PageDown: fora das pontas é `None`
+/// (não rola a página à toa). Pura e testável.
+pub(in super::super) fn pagina_destino(atual: usize, delta: i64, total: usize) -> Option<usize> {
+    let destino = atual as i64 + delta;
+    (total > 0 && destino >= 0 && destino < total as i64).then_some(destino as usize)
+}
+
 pub(in super::super) fn mudar_pagina(app: &Compartilhado, widgets: &Tela, delta: i64) {
-    let atual = app.borrow().pagina as i64;
-    ir_para_pagina(app, widgets, atual + delta);
+    let (atual, total) = {
+        let a = app.borrow();
+        (a.pagina, a.total_paginas())
+    };
+    // Na ponta, PageUp/PageDown não faz nada — nem rolar
+    // pro começo da mesma página.
+    if let Some(destino) = pagina_destino(atual, delta, total) {
+        ir_para_pagina(app, widgets, destino as i64);
+    }
 }
 
 /// Rola até a página (contínuo: não troca de tela, só rola).
@@ -459,6 +478,11 @@ pub(in super::super) fn definir_zoom_no_ponto(
     zoom: f64,
     ancora: (f64, f64),
 ) -> f64 {
+    // Sem documento, atalho de zoom não age — igual aos
+    // botões, que apagam na tela vazia.
+    if app.borrow().documento.is_none() {
+        return app.borrow().zoom;
+    }
     // Ponto (página + pt) sob a âncora, no zoom antigo.
     let ancora_doc = {
         let a = app.borrow();
@@ -530,8 +554,8 @@ pub(in super::super) fn rolagem_ancorada(
 
 mod editor_texto;
 pub(in super::super) use editor_texto::{
-    aplicar_espacamento_editor, aplicar_tamanho_absoluto, aplicar_trechos_editor, flush_editor,
-    ler_trechos_editor, tag_editor,
+    aplicar_espacamento_editor, aplicar_justificado_editor, aplicar_tamanho_absoluto,
+    aplicar_trechos_editor, flush_editor, ler_trechos_editor, tag_editor,
 };
 
 // ---------------------------------------------------------------------
@@ -542,14 +566,24 @@ pub(in super::super) use editor_texto::{
 /// do Documento, sem seleção no caminho.
 pub(in super::super) fn mostrar_margens(app: &Compartilhado, widgets: &Tela) {
     flush_editor(app, widgets);
+    {
+        // Mostrar a lateral grava primeiro; se não gravar,
+        // mostra mesmo assim nesta sessão sem fingir que
+        // a preferência ficou guardada.
+        let mut nova = app.borrow().config.clone();
+        nova.painel_oculto = false;
+        if nova.salvar().is_ok() {
+            app.borrow_mut().config = nova;
+        } else {
+            app.borrow_mut().config.painel_oculto = false;
+        }
+    }
     let textos = {
         let mut a = app.borrow_mut();
         if a.documento.is_none() {
             return;
         }
-        a.selecao = Selecao::Nenhuma;
-        a.config.painel_oculto = false;
-        let _ = a.config.salvar();
+        a.selecionar_unico(Selecao::Nenhuma);
         a.textos()
     };
     widgets.barra.mostrar_layout(textos);
@@ -559,10 +593,18 @@ pub(in super::super) fn mostrar_margens(app: &Compartilhado, widgets: &Tela) {
 /// Menu Ver → lateral esquerda/direita (mesma escolha das
 /// Configurações, valendo na hora).
 pub(in super::super) fn definir_lado_lateral(app: &Compartilhado, widgets: &Tela, esquerda: bool) {
-    {
-        let mut a = app.borrow_mut();
-        a.config.painel_esquerda = esquerda;
-        let _ = a.config.salvar();
+    let mut nova = app.borrow().config.clone();
+    nova.painel_esquerda = esquerda;
+    match nova.salvar() {
+        Ok(()) => app.borrow_mut().config = nova,
+        Err(erro) => {
+            let textos = app.borrow().textos();
+            status(
+                widgets,
+                &preencher(textos.erro_salvar_config, &[("erro", &erro.to_string())]),
+            );
+            return;
+        }
     }
     atualizar(app, widgets);
 }
@@ -573,11 +615,36 @@ pub(in super::super) fn definir_tema(
     widgets: &Tela,
     tema: bigpdfeditor::config::Tema,
 ) {
-    icones::aplicar_tema(tema);
-    {
-        let mut a = app.borrow_mut();
-        a.config.tema = tema;
-        let _ = a.config.salvar();
+    let mut nova = app.borrow().config.clone();
+    nova.tema = tema;
+    match nova.salvar() {
+        Ok(()) => {
+            app.borrow_mut().config = nova;
+            icones::aplicar_tema(tema);
+        }
+        Err(erro) => {
+            let textos = app.borrow().textos();
+            status(
+                widgets,
+                &preencher(textos.erro_salvar_config, &[("erro", &erro.to_string())]),
+            );
+            return;
+        }
     }
     atualizar(app, widgets);
+}
+
+#[cfg(test)]
+mod testes_pagina_destino {
+    use super::pagina_destino;
+
+    #[test]
+    fn pontas_nao_rolam() {
+        assert_eq!(pagina_destino(0, -1, 5), None);
+        assert_eq!(pagina_destino(4, 1, 5), None);
+        assert_eq!(pagina_destino(0, 1, 5), Some(1));
+        assert_eq!(pagina_destino(4, -1, 5), Some(3));
+        assert_eq!(pagina_destino(0, 1, 0), None);
+        assert_eq!(pagina_destino(0, 1, 1), None);
+    }
 }

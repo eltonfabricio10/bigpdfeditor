@@ -34,16 +34,35 @@ pub(in super::super) fn bloco(texto: &str, texto_original: &str) -> Bloco {
 
 #[test]
 pub(in super::super) fn delta_igual_conta_da_copia() {
+    // Conta única com contexto: pilha segura (vizinho na
+    // mesma coluna, respiro claro, sem obstáculo) empurra
+    // pelo delta de linhas; sem vizinho, não empurra.
+    let delta = |texto: &str, original: &str, linhas: usize, com_vizinho: bool| {
+        let mut blocos = vec![bloco(texto, original)];
+        if com_vizinho {
+            let mut vizinho = bloco("vizinho\nabaixo", "vizinho\nabaixo");
+            vizinho.area = Retangulo::new(56.0, 160.0, 483.0, 36.0);
+            blocos.push(vizinho);
+        }
+        let estado = Estado {
+            blocos,
+            ..Estado::default()
+        };
+        reflow::delta_empurra(&estado, 0, linhas, (595.0, 842.0), &[])
+    };
     // Corrigir sem mudar o nº de linhas não empurra nada.
-    assert_eq!(delta_bloco(&bloco("um\ndois!", "um\ndois")), 0.0);
-    // Crescer, encolher ou apagar: vizinho nunca mexe
-    // (bloco homogêneo sem empurrar, decisão do Elton).
-    assert_eq!(delta_bloco(&bloco("a\nb\nc\nd\ne", "a\nb")), 0.0);
-    assert_eq!(delta_bloco(&bloco("só uma", "a\nb")), 0.0);
-    assert_eq!(delta_bloco(&bloco("", "a\nb")), 0.0);
-    assert_eq!(delta_bloco(&bloco("   ", "a\nb")), 0.0);
+    assert_eq!(delta("um\ndois!", "um\ndois", 2, true), 0.0);
+    // Crescer 3 linhas na pilha segura empurra 3 alturas.
+    assert_eq!(delta("a\nb\nc\nd\ne", "a\nb", 5, true), 45.0);
+    // Encolher 1 linha puxa o vizinho pra cima.
+    assert_eq!(delta("só uma", "a\nb", 1, true), -15.0);
+    // Apagar o parágrafo inteiro não arrasta o vizinho.
+    assert_eq!(delta("", "a\nb", 0, true), 0.0);
+    assert_eq!(delta("   ", "a\nb", 0, true), 0.0);
+    // Sem vizinho abaixo, nada pra empurrar.
+    assert_eq!(delta("a\nb\nc\nd\ne", "a\nb", 5, false), 0.0);
     // Sem edição, sem delta.
-    assert_eq!(delta_bloco(&bloco("a\nb", "a\nb")), 0.0);
+    assert_eq!(delta("a\nb", "a\nb", 2, true), 0.0);
 }
 
 #[test]

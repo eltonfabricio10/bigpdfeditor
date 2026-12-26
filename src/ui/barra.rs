@@ -27,6 +27,8 @@ pub enum AcaoBarra {
     /// Dado guardado nomeado: 0 nome, 1 endereço, 2 telefone, 3 cidade.
     DadoNomeado(usize),
     ExcluirPreenchimento,
+    /// Marcar a caixinha selecionada (vazia).
+    AlternarCaixinha,
     ApagarCampo,
     ApagarBloco,
     Espacamento(f64),
@@ -103,6 +105,13 @@ pub struct PainelExtras {
     pub dados: Vec<(usize, String, String)>,
     pub campo_tem_texto: bool,
     pub eh_campo: bool,
+    /// Caixinha selecionada ainda sem marca nem número.
+    pub caixinha_vazia: bool,
+    /// Bloco selecionado é caixa inserida (rótulo do apagar).
+    pub bloco_inserido: bool,
+    /// Imagem selecionada é do documento (original ou
+    /// substituta): substituir/apagar pede modificar.
+    pub imagem_do_documento: bool,
     pub imagem_area: Option<Retangulo>,
     /// Área do corte em andamento (novas dimensões ao vivo
     /// na aba Recortar); `None` fora do modo corte.
@@ -116,6 +125,10 @@ pub struct PainelExtras {
     /// Margens do layout (pt): cima, baixo, esquerda, direita.
     pub margens: (f64, f64, f64, f64),
     pub selecao_area: bool,
+    /// Copiar/apagar da seleção de área acesos de verdade
+    /// (mesma decisão pura do menu de clique direito).
+    pub selecao_copiar: bool,
+    pub selecao_apagar: bool,
     /// (espessura, preenchimento) da forma selecionada.
     pub forma: Option<(f64, Option<Cor>)>,
     /// Permissão do PDF: a lateral apaga (desabilita) o que
@@ -181,6 +194,7 @@ pub struct Barra {
     rotulo_dados: gtk4::Label,
     botoes_dados: Vec<gtk4::Button>,
     botao_excluir_preenchimento: gtk4::Button,
+    botao_marcar_caixinha: gtk4::Button,
     botao_apagar_campo: gtk4::Button,
     botao_apagar_bloco: gtk4::Button,
     rotulo_espacamento: gtk4::Label,

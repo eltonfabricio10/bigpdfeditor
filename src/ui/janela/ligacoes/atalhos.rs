@@ -37,6 +37,16 @@ pub(super) fn ligar_atalhos(app: &Compartilhado, widgets: &Tela) {
                         || !(w == &widgets2.texto.clone().upcast::<gtk4::Widget>()
                             || w == &widgets2.entrada.clone().upcast::<gtk4::Widget>()))
             });
+            // Editor da folha focado (campo/parágrafo aberto):
+            // Ctrl+Z/Y ali desfaz/refaz o DOCUMENTO (com flush
+            // antes, dentro de desfazer/refazer) — antes não
+            // fazia nada, o editor engolia e o documento não
+            // desfazia. Controle da lateral continua com o
+            // desfazer dele mesmo.
+            let foco_editor_folha = foco.as_ref().is_some_and(|w| {
+                w == &widgets2.texto.clone().upcast::<gtk4::Widget>()
+                    || w == &widgets2.entrada.clone().upcast::<gtk4::Widget>()
+            });
             let botao_focado = foco.as_ref().is_some_and(|w| {
                 w.is::<gtk4::Button>() || w.is::<gtk4::CheckButton>() || w.is::<gtk4::Scale>()
             });
@@ -47,11 +57,18 @@ pub(super) fn ligar_atalhos(app: &Compartilhado, widgets: &Tela) {
                     gtk4::gdk::Key::v if !digitando => {
                         super::super::menu_clique::colar_area_transferencia(&app, &widgets2)
                     }
-                    // Digitando, Ctrl+Z/Y é do editor, não
-                    // desfaz o documento inteiro.
-                    gtk4::gdk::Key::z if shift && !digitando => refazer(&app, &widgets2),
-                    gtk4::gdk::Key::z if !digitando => desfazer(&app, &widgets2),
-                    gtk4::gdk::Key::y if !digitando => refazer(&app, &widgets2),
+                    // Digitando na folha, Ctrl+Z/Y desfaz/
+                    // refaz o documento; digitando num
+                    // controle da lateral, é do controle.
+                    gtk4::gdk::Key::z if shift && (!digitando || foco_editor_folha) => {
+                        refazer(&app, &widgets2)
+                    }
+                    gtk4::gdk::Key::z if !digitando || foco_editor_folha => {
+                        desfazer(&app, &widgets2)
+                    }
+                    gtk4::gdk::Key::y if !digitando || foco_editor_folha => {
+                        refazer(&app, &widgets2)
+                    }
                     gtk4::gdk::Key::o => escolher_abrir(&app, &widgets2),
                     gtk4::gdk::Key::q => widgets2.janela.close(),
                     // Shift+S antes do S puro: Ctrl+Shift+S é
@@ -90,17 +107,28 @@ pub(super) fn ligar_atalhos(app: &Compartilhado, widgets: &Tela) {
                 if caractere.is_some() || tecla == gtk4::gdk::Key::BackSpace {
                     let mut a = app.borrow_mut();
                     if a.pode_preencher() && a.estado.caixinhas.get(i).is_some() {
-                        a.registrar();
-                        let caixa = &mut a.estado.caixinhas[i];
-                        if let Some(c) = caractere {
-                            if caixa.texto.chars().count() < 4 {
-                                caixa.texto.push(c);
+                        // Sem mudança (texto cheio, Backspace
+                        // no vazio): sem passo fantasma.
+                        let muda = match caractere {
+                            Some(_) => {
+                                a.estado.caixinhas[i].texto.chars().count() < 4
+                                    || a.estado.caixinhas[i].marcada
                             }
-                            caixa.marcada = false;
-                        } else {
-                            caixa.texto.pop();
+                            None => !a.estado.caixinhas[i].texto.is_empty(),
+                        };
+                        if muda {
+                            a.registrar();
+                            let caixa = &mut a.estado.caixinhas[i];
+                            if let Some(c) = caractere {
+                                if caixa.texto.chars().count() < 4 {
+                                    caixa.texto.push(c);
+                                }
+                                caixa.marcada = false;
+                            } else {
+                                caixa.texto.pop();
+                            }
+                            a.retrato_pendente = false;
                         }
-                        a.retrato_pendente = false;
                     }
                     drop(a);
                     atualizar(&app, &widgets2);
@@ -112,6 +140,16 @@ pub(super) fn ligar_atalhos(app: &Compartilhado, widgets: &Tela) {
             if tecla == gtk4::gdk::Key::space && !digitando && !botao_focado {
                 app.borrow_mut().espaco = true;
                 widgets2.area.set_cursor_from_name(Some("grab"));
+                return gtk4::glib::Propagation::Stop;
+            }
+            // Tab com campo só selecionado (1 clique) também
+            // pula pro próximo campo digitando — antes só
+            // digitando, e o Tab caía no foco do GTK.
+            if (tecla == gtk4::gdk::Key::Tab || tecla == gtk4::gdk::Key::ISO_Left_Tab)
+                && !digitando
+                && matches!(app.borrow().selecao, Selecao::Campo(_))
+            {
+                proximo_campo(&app, &widgets2, shift);
                 return gtk4::glib::Propagation::Stop;
             }
             match tecla {
@@ -143,13 +181,7 @@ pub(super) fn ligar_atalhos(app: &Compartilhado, widgets: &Tela) {
                 }
                 gtk4::gdk::Key::Escape => {
                     flush_editor(&app, &widgets2);
-                    {
-                        let mut a = app.borrow_mut();
-                        a.selecao = Selecao::Nenhuma;
-                        a.selecao_area = None;
-                        a.editando_bloco = false;
-                        a.editando_campo = false;
-                    }
+                    app.borrow_mut().limpar_interacao();
                     atualizar(&app, &widgets2);
                     widgets2.area.grab_focus();
                     gtk4::glib::Propagation::Stop
@@ -198,6 +230,45 @@ pub(super) fn ligar_atalhos(app: &Compartilhado, widgets: &Tela) {
             }
         });
         widgets.janela.add_controller(teclas);
+    }
+    // Ctrl+Z/Y digitando na folha: captura antes do editor
+    // (Entry/TextView engolem a tecla no caminho de bolha e
+    // o desfazer do documento nunca chegava). Só com o
+    // editor da folha focado e editando de verdade; controle
+    // da lateral mantém o desfazer dele.
+    {
+        let app = app.clone();
+        let widgets2 = widgets.clone();
+        let teclas_editor = gtk4::EventControllerKey::new();
+        teclas_editor.set_propagation_phase(gtk4::PropagationPhase::Capture);
+        teclas_editor.connect_key_pressed(move |_, tecla, _, estado| {
+            if !estado.contains(gtk4::gdk::ModifierType::CONTROL_MASK) {
+                return gtk4::glib::Propagation::Proceed;
+            }
+            let tecla = tecla.to_lower();
+            if tecla != gtk4::gdk::Key::z && tecla != gtk4::gdk::Key::y {
+                return gtk4::glib::Propagation::Proceed;
+            }
+            let foco = gtk4::prelude::GtkWindowExt::focus(
+                &widgets2.janela.clone().upcast::<gtk4::Window>(),
+            );
+            let foco_editor = foco.as_ref().is_some_and(|w| {
+                w == &widgets2.texto.clone().upcast::<gtk4::Widget>()
+                    || w == &widgets2.entrada.clone().upcast::<gtk4::Widget>()
+            });
+            let editando = app.borrow().editando_bloco || app.borrow().editando_campo;
+            if !foco_editor || !editando {
+                return gtk4::glib::Propagation::Proceed;
+            }
+            let shift = estado.contains(gtk4::gdk::ModifierType::SHIFT_MASK);
+            if tecla == gtk4::gdk::Key::y || shift {
+                refazer(&app, &widgets2);
+            } else {
+                desfazer(&app, &widgets2);
+            }
+            gtk4::glib::Propagation::Stop
+        });
+        widgets.janela.add_controller(teclas_editor);
     }
     // Corte ativo: Enter confirma e Esc cancela SEMPRE, mesmo
     // com foco em botão/campo da lateral (que consumia o

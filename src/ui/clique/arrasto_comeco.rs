@@ -353,10 +353,14 @@ pub(in super::super) fn comecar_arrasto(
     // Resolver central: imagem de fundo sob texto não rouba
     // o arrasto do texto, igual ao clique/hover.
     let alvos = super::resolver_alvos(&a, pagina, x, y);
-    if let Some(i) = alvos.imagem_colocada {
-        a.selecao = Selecao::Imagem(i);
+    if let Some(corte) = a.cortando {
+        // Cortando, arrastar só mexe no retângulo da imagem
+        // dona do corte: nada de trocar a seleção no meio.
+        a.selecao = Selecao::Imagem(corte.imagem);
+    } else if let Some(i) = alvos.imagem_colocada {
+        a.selecionar_unico(Selecao::Imagem(i));
     } else if let Some(i) = alvos.imagem_original {
-        a.selecao = Selecao::ImagemOriginal(i);
+        a.selecionar_unico(Selecao::ImagemOriginal(i));
     }
     // Seleção antiga de imagem não sequestra o ponto: só
     // arrasta imagem se o resolver diz que ela manda aqui
@@ -381,11 +385,13 @@ pub(in super::super) fn comecar_arrasto(
         _ => a.pode_preencher() || a.pode_modificar(),
     };
     let imagem_do_ponto = imagem_permitida
-        && (alvos.imagem_mandando() || super::sobre_alca_selecionada(&a, pagina, x, y));
+        && (a.cortando.is_some()
+            || alvos.imagem_mandando()
+            || super::sobre_alca_selecionada(&a, pagina, x, y));
     let area_imagem = if imagem_do_ponto {
         match a.selecao {
             Selecao::Imagem(i) => a
-                .cortando
+                .area_corte(i)
                 .or_else(|| a.estado.imagens.get(i).map(|img| img.area)),
             Selecao::ImagemOriginal(i) => a.imagens_originais.get(i).map(|o| o.area),
             _ => None,
@@ -403,20 +409,11 @@ pub(in super::super) fn comecar_arrasto(
             na_tela.altura + alcance * 2.0,
         );
         if expandida.contem(x, y) {
-            let dir_x = if (x - na_tela.x).abs() < alcance {
-                -1
-            } else if (x - na_tela.direita()).abs() < alcance {
-                1
-            } else {
-                0
-            };
-            let dir_y = if (y - na_tela.y).abs() < alcance {
-                -1
-            } else if (y - na_tela.baixo()).abs() < alcance {
-                1
-            } else {
-                0
-            };
+            // Mesma conta do hover/forma: a cópia inline de
+            // antes não tinha o terço central, então imagem
+            // fina/pequena mostrava mão de mover no hover e
+            // redimensionava ao arrastar o centro.
+            let (dir_x, dir_y) = super::direcao_alca(na_tela, x, y, alcance);
             let mut arrasto = arrasto_base(
                 super::super::janela::TipoArrasto::Imagem,
                 area,
@@ -428,6 +425,12 @@ pub(in super::super) fn comecar_arrasto(
             a.arrasto = Some(arrasto);
             return true;
         }
+    }
+    // Cortando e o arrasto não pegou o retângulo do corte:
+    // não vira forma/seleção/campo — sair do corte é
+    // confirmar ou cancelar.
+    if a.cortando.is_some() {
+        return false;
     }
     // Forma: sob o cursor ou já selecionada (alças fora da
     // área), move/redimensiona como imagem. Linha do
@@ -445,8 +448,8 @@ pub(in super::super) fn comecar_arrasto(
         let prioridade = eh_original
             && a.selecao != Selecao::Forma(i)
             && (alvos.campo.is_some() || alvos.caixinha.is_some() || alvos.paragrafo.is_some());
-        if !prioridade {
-            a.selecao = Selecao::Forma(i);
+        if !prioridade && a.cortando.is_none() {
+            a.selecionar_unico(Selecao::Forma(i));
         } else {
             forma_bloqueada = true;
         }

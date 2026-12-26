@@ -217,7 +217,8 @@ fn popover_itens(
     caixa.set_margin_start(6);
     caixa.set_margin_end(6);
     let popover = gtk4::Popover::new();
-    popover.set_has_arrow(false);
+    // Bico triangular apontando pro botão/ponto (gosto do Elton).
+    super::super::icones::com_bico(&popover);
     let direita_esquerda = rtl(app);
     let direcao = if direita_esquerda {
         gtk4::TextDirection::Rtl
@@ -396,7 +397,9 @@ fn popover_itens(
 /// Monta os dois jeitos do menu: botão hambúrguer (grupos
 /// que abrem pro lado) e barra clássica (Arquivo|Editar|…
 /// no topo). Qual aparece é a escolha guardada.
-pub(crate) fn montar_menus(app: &Compartilhado, widgets: &Tela) {
+/// Devolve se remontou (menu aberto não se remonta por
+/// baixo do clique — quem chamou não grava a assinatura).
+pub(crate) fn montar_menus(app: &Compartilhado, widgets: &Tela) -> bool {
     // Menu aberto não se remonta por baixo do clique.
     let aberto = widgets
         .menu
@@ -416,7 +419,7 @@ pub(crate) fn montar_menus(app: &Compartilhado, widgets: &Tela) {
             .iter()
             .any(|sub| sub.is_visible());
     if aberto {
-        return;
+        return false;
     }
     cancelar_hover_pendente();
     // Nenhum menu visível: submenu que sobrou na lista é de
@@ -522,7 +525,8 @@ pub(crate) fn montar_menus(app: &Compartilhado, widgets: &Tela) {
         caixa.append(&botao);
     }
     let popover = gtk4::Popover::new();
-    popover.set_has_arrow(false);
+    // Bico triangular apontando pro botão/ponto (gosto do Elton).
+    super::super::icones::com_bico(&popover);
     popover.set_direction(direcao);
     popover.set_child(Some(&caixa));
     // Sem controlador de hover no hambúrguer nem no popover
@@ -629,4 +633,5 @@ pub(crate) fn montar_menus(app: &Compartilhado, widgets: &Tela) {
     }
     widgets.barra_classica.set_visible(classica);
     widgets.menu.set_visible(!classica);
+    true
 }

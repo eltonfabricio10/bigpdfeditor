@@ -153,6 +153,40 @@ pub(super) fn preparar_pagina<'a>(
             .map(|b| b.area)
             .chain(campos_com_valor_antigo.iter().map(|c| c.area))
             .collect();
+        // Empurrão decidido aqui também: vizinho que mora
+        // dentro do Form só desce se o clone do form
+        // deslocar os grupos abaixo do corte (Poemas: o
+        // delta era decidido e ninguém descia). Mesma
+        // decisão da reconstrução (reflow::decidir_empurra).
+        let obstaculos: Vec<Retangulo> = grupos
+            .iter()
+            .filter(|grupo| {
+                matches!(
+                    grupo.tipo,
+                    Tipo::Imagem | Tipo::Caminho | Tipo::Formulario | Tipo::Outro
+                )
+            })
+            .filter_map(|grupo| grupo.area)
+            .collect();
+        let empurroes: Vec<(Retangulo, f64)> = editados
+            .iter()
+            .filter(|&&i| {
+                estado.blocos[i].pagina_original == indice && estado.blocos[i].pagina == indice
+            })
+            .map(|&i| {
+                let bloco = &estado.blocos[i];
+                let linhas = crate::reflow::linhas_bloco(bloco);
+                let delta = crate::reflow::delta_empurra(
+                    estado,
+                    i,
+                    linhas,
+                    (largura_pag, altura_pag),
+                    &obstaculos,
+                );
+                (bloco.area, delta)
+            })
+            .filter(|(_, delta)| delta.abs() > 0.5)
+            .collect();
         if !areas_limpar.is_empty() {
             let mut recursos_antigos_form: Vec<String> = Vec::new();
             for grupo in grupos.iter_mut().filter(|g| g.tipo == Tipo::Formulario) {
@@ -168,6 +202,7 @@ pub(super) fn preparar_pagina<'a>(
                     &recursos,
                     grupo,
                     &areas_limpar,
+                    &empurroes,
                     altura_pag,
                     nomes_ocupados,
                     indice,

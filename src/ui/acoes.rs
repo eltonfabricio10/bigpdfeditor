@@ -158,6 +158,9 @@ fn ler_pixels(caminho: &PathBuf) -> Result<(u32, u32, Vec<u8>), String> {
 }
 
 pub(super) fn inserir_assinatura(app: &Compartilhado, widgets: &Tela) {
+    // Trocar a seleção sem fechar o editor perdia a
+    // digitação pendente e deixava flag de edição órfã.
+    flush_editor(app, widgets);
     if app.borrow().documento.is_none() {
         status(widgets, app.borrow().textos().abra_pdf_primeiro);
         return;
@@ -203,6 +206,8 @@ pub(super) fn inserir_assinatura(app: &Compartilhado, widgets: &Tela) {
                 base.0.clamp(0.0, (largura_pag - largura).max(0.0)),
                 base.1.clamp(0.0, (altura_pag - altura).max(0.0)),
             );
+            // Inserir cancela corte armado e seleção velha.
+            a.cortando = None;
             a.estado.imagens.push(Imagem {
                 pagina,
                 area: Retangulo::new(base.0, base.1, largura, altura),
@@ -226,7 +231,8 @@ pub(super) fn inserir_assinatura(app: &Compartilhado, widgets: &Tela) {
                 sombra_direcao: 45.0,
                 sombra_suavidade: 0.0,
             });
-            a.selecao = Selecao::Imagem(a.estado.imagens.len() - 1);
+            let nova = a.estado.imagens.len() - 1;
+            a.selecionar_unico(Selecao::Imagem(nova));
             drop(a);
             atualizar(app, widgets);
             status(widgets, app.borrow().textos().assinatura_colocada);
@@ -242,6 +248,7 @@ pub(super) fn inserir_assinatura(app: &Compartilhado, widgets: &Tela) {
 }
 
 pub(super) fn escolher_imagem(app: &Compartilhado, widgets: &Tela) {
+    flush_editor(app, widgets);
     if app.borrow().documento.is_none() {
         status(widgets, app.borrow().textos().abra_pdf_primeiro);
         return;
@@ -350,6 +357,7 @@ pub(super) fn inserir_pixels(
     altura_px: u32,
     rgba: Vec<u8>,
 ) {
+    flush_editor(app, widgets);
     {
         {
             let mut a = app.borrow_mut();
@@ -454,7 +462,9 @@ pub(super) fn inserir_pixels(
                 sombra_direcao: 45.0,
                 sombra_suavidade: 0.0,
             });
-            a.selecao = Selecao::Imagem(a.estado.imagens.len() - 1);
+            a.cortando = None;
+            let nova = a.estado.imagens.len() - 1;
+            a.selecionar_unico(Selecao::Imagem(nova));
             a.superficies_imagem.clear();
             a.superficies_imagem_ordem.clear();
             drop(a);
@@ -535,7 +545,8 @@ pub(super) fn apagar_imagem(app: &Compartilhado, widgets: &Tela) {
         }
         _ => unreachable!(),
     }
-    a.selecao = Selecao::Nenhuma;
+    a.cortando = None;
+    a.selecionar_unico(Selecao::Nenhuma);
     drop(a);
     atualizar(app, widgets);
 }
@@ -562,6 +573,7 @@ fn imagem_selecionada(a: &mut super::janela::App) -> Option<usize> {
                     .unwrap_or(false)
                     && !img.apagada
             }) {
+                a.selecao_area = None;
                 a.selecao = Selecao::Imagem(pos);
                 return Some(pos);
             }
@@ -602,6 +614,7 @@ fn imagem_selecionada(a: &mut super::janela::App) -> Option<usize> {
                 sombra_suavidade: 0.0,
             });
             let pos = a.estado.imagens.len() - 1;
+            a.selecao_area = None;
             a.selecao = Selecao::Imagem(pos);
             Some(pos)
         }
@@ -627,6 +640,9 @@ pub(super) fn girar_imagem(app: &Compartilhado, widgets: &Tela, graus: i64) {
         return;
     }
     let mut a = app.borrow_mut();
+    // Girar com corte armado: o retângulo do corte não
+    // vale na orientação nova — cancela o corte.
+    a.cortando = None;
     a.registrar();
     let Some(i) = imagem_selecionada(&mut a) else {
         return;
@@ -662,6 +678,7 @@ pub(super) fn alinhar_na_folha(app: &Compartilhado, widgets: &Tela, tipo: u8) {
     }
     flush_editor(app, widgets);
     let mut a = app.borrow_mut();
+    a.cortando = None;
     a.registrar();
     let margens = a.estado.margens;
     match a.selecao {
@@ -706,8 +723,17 @@ pub(super) fn margem_layout(app: &Compartilhado, widgets: &Tela, qual: u8, cm: f
     if a.documento.is_none() || !a.pode_modificar() {
         return;
     }
-    a.retrato_publico();
     let pt = (cm.clamp(0.0, 10.0)) * 72.0 / 2.54;
+    let atual = match qual {
+        0 => a.estado.margens.cima,
+        1 => a.estado.margens.baixo,
+        2 => a.estado.margens.esquerda,
+        _ => a.estado.margens.direita,
+    };
+    if (atual - pt).abs() < f64::EPSILON {
+        return;
+    }
+    a.retrato_publico();
     match qual {
         0 => a.estado.margens.cima = pt,
         1 => a.estado.margens.baixo = pt,
@@ -733,6 +759,7 @@ pub(super) fn tamanho_imagem_cm(app: &Compartilhado, widgets: &Tela, largura: bo
         return;
     }
     let mut a = app.borrow_mut();
+    a.cortando = None;
     // Spin emite vários sinais: um retrato só por sequência.
     a.retrato_publico();
     let Some(i) = imagem_selecionada(&mut a) else {

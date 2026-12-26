@@ -124,7 +124,9 @@ pub(in super::super) fn girar_pagina(app: &Compartilhado, widgets: &Tela) {
             *faixa = girar(*faixa);
         }
     }
-    a.selecao = Selecao::Nenhuma;
+    // Ação estrutural: seleção de área/corte/inserção
+    // armada não sobrevive à página mexida.
+    a.limpar_interacao();
     a.normalizar_paginas();
     a.cache.clear();
     a.cache_ordem.clear();
@@ -148,7 +150,8 @@ pub(in super::super) fn inserir_pagina_branco(app: &Compartilhado, widgets: &Tel
         .paginas
         .insert(pagina + 1, PaginaDoc::em_branco(largura, altura));
     a.pagina = pagina + 1;
-    a.selecao = Selecao::Nenhuma;
+    // Ação estrutural limpa a interação inteira.
+    a.limpar_interacao();
     a.paginas_detectadas.insert(pagina + 1);
     // Sem sincronizar, `tamanhos` continuava com o total
     // antigo: a página nova existia no estado mas a folha
@@ -207,7 +210,8 @@ pub(in super::super) fn duplicar_pagina(app: &Compartilhado, widgets: &Tela) {
         a.paginas_detectadas.insert(pagina + 1);
     }
     a.pagina = pagina + 1;
-    a.selecao = Selecao::Nenhuma;
+    // Ação estrutural limpa a interação inteira.
+    a.limpar_interacao();
     a.sincronizar_paginas();
     a.pagina = pagina + 1;
     a.cache.clear();
@@ -285,7 +289,8 @@ pub(in super::super) fn apagar_pagina_agora(app: &Compartilhado, widgets: &Tela,
     a.estado.paginas.remove(pagina);
     deslocar_indices(&mut a, pagina, -1);
     a.pagina = pagina.min(a.estado.paginas.len().saturating_sub(1));
-    a.selecao = Selecao::Nenhuma;
+    // Ação estrutural limpa a interação inteira.
+    a.limpar_interacao();
     a.normalizar_paginas();
     a.cache.clear();
     a.cache_ordem.clear();
@@ -330,6 +335,35 @@ pub(in super::super) fn ajustar_imagem(app: &Compartilhado, widgets: &Tela, tipo
         return;
     }
     let mut a = app.borrow_mut();
+    // Valor igual ao atual: sem retrato fantasma nem
+    // materialização à toa.
+    if let Selecao::Imagem(i) = a.selecao
+        && let Some(img) = a.estado.imagens.get(i)
+    {
+        let atual = match tipo {
+            0 => img.brilho,
+            1 => img.contraste,
+            2 => img.saturacao,
+            3 => img.transparencia,
+            4 => img.sombra,
+            5 => img.sombra_distancia,
+            6 => img.sombra_direcao,
+            _ => img.sombra_suavidade,
+        };
+        let alvo = match tipo {
+            0 | 1 => valor.clamp(-1.0, 1.0),
+            2 => valor.clamp(0.0, 2.0),
+            5 => valor.clamp(0.0, 40.0),
+            6 => valor.clamp(0.0, 360.0),
+            _ => valor.clamp(0.0, 1.0),
+        };
+        if (atual - alvo).abs() < f64::EPSILON {
+            return;
+        }
+    }
+    a.cortando = None;
+    // Retrato ANTES de materializar a original: cancelar/
+    // desfazer volta ao estado sem materialização.
     a.retrato_publico();
     let Some(i) = imagem_selecionada(&mut a) else {
         return;
@@ -357,6 +391,21 @@ pub(in super::super) fn preto_branco_imagem(app: &Compartilhado, widgets: &Tela,
         return;
     }
     let mut a = app.borrow_mut();
+    // Já está assim: sem passo fantasma (original sem
+    // materializar nasce desligada).
+    let ja = match a.selecao {
+        Selecao::Imagem(i) => a
+            .estado
+            .imagens
+            .get(i)
+            .map(|img| img.preto_branco == ligado),
+        Selecao::ImagemOriginal(_) => Some(!ligado),
+        _ => None,
+    };
+    if ja == Some(true) {
+        return;
+    }
+    a.cortando = None;
     a.registrar();
     let Some(i) = imagem_selecionada(&mut a) else {
         return;
@@ -372,6 +421,23 @@ pub(in super::super) fn voltar_original_imagem(app: &Compartilhado, widgets: &Te
         return;
     }
     let mut a = app.borrow_mut();
+    // Já está no original: sem passo fantasma.
+    if let Selecao::Imagem(i) = a.selecao
+        && let Some(img) = a.estado.imagens.get(i)
+        && img.brilho == 0.0
+        && img.contraste == 0.0
+        && img.saturacao == 1.0
+        && !img.preto_branco
+        && img.transparencia == 0.0
+        && img.sombra == 0.0
+        && img.sombra_distancia == 8.0
+        && img.sombra_direcao == 45.0
+        && img.sombra_suavidade == 0.0
+        && img.corte.is_none()
+    {
+        return;
+    }
+    a.cortando = None;
     a.registrar();
     let Some(i) = imagem_selecionada(&mut a) else {
         return;
@@ -398,14 +464,31 @@ pub(in super::super) fn iniciar_corte(app: &Compartilhado, widgets: &Tela) {
         return;
     }
     let mut a = app.borrow_mut();
+    // Materializar a original no corte entra no histórico
+    // ANTES: cancelar o corte não deixa materialização
+    // sem desfazer (nem ponto de alterado órfão).
+    let materializa = match a.selecao {
+        Selecao::ImagemOriginal(_) => true,
+        Selecao::Imagem(i) => a
+            .estado
+            .imagens
+            .get(i)
+            .is_some_and(|img| img.rgba.is_empty() && img.original.is_some()),
+        _ => false,
+    };
+    if materializa {
+        a.registrar();
+    }
     let Some(i) = imagem_selecionada(&mut a) else {
         return;
     };
     preparar_ajuste(&mut a, i);
     let area = a.estado.imagens[i].area;
     // Começa na imagem inteira: confirmar sem arrastar
-    // não corta nada escondido.
-    a.cortando = Some(area);
+    // não corta nada escondido. O índice da dona viaja
+    // junto: confirmar aplica nela, não na seleção atual.
+    a.cortando = Some(super::super::janela::Corte { imagem: i, area });
+    a.selecao_area = None;
     drop(a);
     // Aba Recortar na frente: dimensões e botões na cara.
     let textos = app.borrow().textos();
@@ -415,14 +498,28 @@ pub(in super::super) fn iniciar_corte(app: &Compartilhado, widgets: &Tela) {
 
 pub(in super::super) fn confirmar_corte(app: &Compartilhado, widgets: &Tela) {
     let mut a = app.borrow_mut();
-    let Some(corte_area) = a.cortando.take() else {
+    let Some(corte) = a.cortando.take() else {
         return;
     };
-    let Some(i) = imagem_selecionada(&mut a) else {
+    // Aplica na imagem dona do corte, nunca na seleção
+    // que porventura tenha mudado no meio.
+    let i = corte.imagem;
+    let corte_area = corte.area;
+    if a.estado.imagens.get(i).is_none() {
+        drop(a);
+        atualizar(app, widgets);
         return;
-    };
-    a.registrar();
+    }
+    a.selecao = Selecao::Imagem(i);
     let area = a.estado.imagens[i].area;
+    // Confirmar sem arrastar (retângulo = imagem inteira)
+    // não muda nada: sem passo fantasma.
+    if corte_area == area {
+        drop(a);
+        atualizar(app, widgets);
+        return;
+    }
+    a.registrar();
     // Corte relativo compõe com corte anterior.
     let anterior = a.estado.imagens[i]
         .corte
@@ -461,6 +558,7 @@ pub(in super::super) fn posicao_imagem_cm(app: &Compartilhado, widgets: &Tela, x
         return;
     }
     let mut a = app.borrow_mut();
+    a.cortando = None;
     a.retrato_publico();
     let Some(i) = imagem_selecionada(&mut a) else {
         return;

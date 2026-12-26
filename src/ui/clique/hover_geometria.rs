@@ -21,30 +21,38 @@ pub(in super::super) fn redimensionar_area(
     let (dir_x, dir_y) = alca;
     let (mut x, mut y) = (inicial.x, inicial.y);
     let (mut largura, mut altura) = (inicial.largura, inicial.altura);
+    // Mínimo sem pulo: elemento já menor que o mínimo de
+    // conforto (16x8) não cresce sozinho ao pegar a alça —
+    // o piso acompanha o tamanho inicial (metade dele, com
+    // chão absoluto pra nunca inverter/zerar). O piso fixo
+    // empurrava a borda pra fora da página e o encaixe
+    // leve nem acendia a guia.
+    let piso_largura = (inicial.largura / 2.0).clamp(4.0, 16.0);
+    let piso_altura = (inicial.altura / 2.0).clamp(2.0, 8.0);
     if dir_x == 1 {
-        largura = (inicial.largura + dx).max(16.0);
+        largura = (inicial.largura + dx).max(piso_largura);
     } else if dir_x == -1 {
-        largura = (inicial.largura - dx).max(16.0);
+        largura = (inicial.largura - dx).max(piso_largura);
         x = inicial.direita() - largura;
     }
     if dir_y == 1 {
-        altura = (inicial.altura + dy).max(8.0);
+        altura = (inicial.altura + dy).max(piso_altura);
     } else if dir_y == -1 {
-        altura = (inicial.altura - dy).max(8.0);
+        altura = (inicial.altura - dy).max(piso_altura);
         y = inicial.baixo() - altura;
     }
     if manter_proporcao && dir_x != 0 && dir_y == 0 && inicial.altura > 0.0 {
         // Alça de lado com proporção: altura acompanha a
         // largura, centrada na vertical, lado oposto parado.
         let proporcao = inicial.largura / inicial.altura;
-        altura = (largura / proporcao).max(8.0);
+        altura = (largura / proporcao).max(piso_altura);
         y = inicial.y + (inicial.altura - altura) / 2.0;
     }
     if manter_proporcao && dir_y != 0 && dir_x == 0 && inicial.altura > 0.0 {
         // Alça de topo/baixo com proporção: largura
         // acompanha a altura, centrada na horizontal.
         let proporcao = inicial.largura / inicial.altura;
-        largura = (altura * proporcao).max(16.0);
+        largura = (altura * proporcao).max(piso_largura);
         x = inicial.x + (inicial.largura - largura) / 2.0;
     }
     if manter_proporcao && dir_x != 0 && dir_y != 0 && inicial.altura > 0.0 {
@@ -56,9 +64,9 @@ pub(in super::super) fn redimensionar_area(
         let andou_x = (largura - inicial.largura).abs() / inicial.largura.max(1.0);
         let andou_y = (altura - inicial.altura).abs() / inicial.altura;
         if andou_y > andou_x {
-            largura = (altura * proporcao).max(16.0);
+            largura = (altura * proporcao).max(piso_largura);
         } else {
-            altura = (largura / proporcao).max(8.0);
+            altura = (largura / proporcao).max(piso_altura);
         }
         x = if dir_x == -1 {
             inicial.direita() - largura
@@ -94,29 +102,35 @@ pub(in super::super) fn encaixar_borda_pagina(
     let (mut x, mut y) = (nova.x, nova.y);
     let (mut largura, mut altura) = (nova.largura, nova.altura);
     let mut guia_x = None;
+    // Sem piso de tamanho aqui: o `.max(16.0)` antigo, com
+    // o lado oposto a menos de 16pt da borda, empurrava a
+    // borda encaixada pra fora da página (guia acesa no 0
+    // com a borda em -6) ou passava da borda direita.
+    // Encostou na borda, a borda manda; o mínimo do
+    // redimensionar vale longe dela.
     match alca.0 {
-        -1 if x.abs() <= tolerancia => {
+        -1 if x.abs() <= tolerancia && inicial.direita() > 0.0 => {
             // Direita parada; esquerda encosta no 0.
-            largura = (inicial.direita()).max(16.0);
-            x = inicial.direita() - largura;
+            largura = inicial.direita();
+            x = 0.0;
             guia_x = Some(0.0);
         }
-        1 if (nova.direita() - pagina.0).abs() <= tolerancia => {
-            largura = (pagina.0 - x).max(16.0);
+        1 if (nova.direita() - pagina.0).abs() <= tolerancia && pagina.0 > x => {
+            largura = pagina.0 - x;
             guia_x = Some(pagina.0);
         }
         _ => {}
     }
     let mut guia_y = None;
     match alca.1 {
-        -1 if y.abs() <= tolerancia => {
+        -1 if y.abs() <= tolerancia && inicial.baixo() > 0.0 => {
             // Baixo parado; topo encosta no 0.
-            altura = (inicial.baixo()).max(8.0);
-            y = inicial.baixo() - altura;
+            altura = inicial.baixo();
+            y = 0.0;
             guia_y = Some(0.0);
         }
-        1 if (nova.baixo() - pagina.1).abs() <= tolerancia => {
-            altura = (pagina.1 - y).max(8.0);
+        1 if (nova.baixo() - pagina.1).abs() <= tolerancia && pagina.1 > y => {
+            altura = pagina.1 - y;
             guia_y = Some(pagina.1);
         }
         _ => {}
@@ -126,32 +140,49 @@ pub(in super::super) fn encaixar_borda_pagina(
 
 /// Redimensionar nunca ultrapassa a folha: a borda que anda
 /// para na borda da página, a oposta fica onde estava.
-/// Canto encolhe os dois eixos juntos (proporção não quebra
-/// encostando num lado só).
+/// Com proporção ligada, os dois eixos encolhem juntos pra
+/// caber (inclusive alça de lado, cujo outro eixo acompanha
+/// centrado e também não pode sair da folha). Sem
+/// proporção, cada eixo para sozinho na borda dele — o
+/// encolhimento conjunto antigo inventava proporção no
+/// canto e a alça parava longe do cursor (canto superior
+/// esquerdo arrastado pra fora parava em x=67 com o cursor
+/// em -400). Pura e testável.
 pub(in super::super) fn prender_na_pagina(
     nova: Retangulo,
     inicial: Retangulo,
     alca: (i8, i8),
     pagina: (f64, f64),
+    manter_proporcao: bool,
 ) -> Retangulo {
-    let (mut x, mut y) = (nova.x, nova.y);
     let (mut largura, mut altura) = (nova.largura, nova.altura);
-    let disp_largura = if alca.0 == -1 {
-        inicial.direita()
-    } else {
-        pagina.0 - inicial.x
+    // Quanto cabe em cada eixo sem sair da folha, pela
+    // âncora da alça: lado oposto parado, ou centro parado
+    // quando o eixo só acompanha pela proporção.
+    let disp_largura = match alca.0 {
+        -1 => inicial.direita(),
+        1 => pagina.0 - inicial.x,
+        _ => {
+            let centro = inicial.x + inicial.largura / 2.0;
+            2.0 * centro.min(pagina.0 - centro)
+        }
     }
-    .max(16.0);
-    let disp_altura = if alca.1 == -1 {
-        inicial.baixo()
-    } else {
-        pagina.1 - inicial.y
+    .max(1.0);
+    let disp_altura = match alca.1 {
+        -1 => inicial.baixo(),
+        1 => pagina.1 - inicial.y,
+        _ => {
+            let centro = inicial.y + inicial.altura / 2.0;
+            2.0 * centro.min(pagina.1 - centro)
+        }
     }
-    .max(8.0);
-    if alca.0 != 0 && alca.1 != 0 && (largura > disp_largura || altura > disp_altura) {
-        let escala = (disp_largura / largura).min(disp_altura / altura).min(1.0);
-        largura = (largura * escala).max(16.0).min(disp_largura);
-        altura = (altura * escala).max(8.0).min(disp_altura);
+    .max(1.0);
+    if manter_proporcao {
+        let escala = (disp_largura / largura.max(1.0))
+            .min(disp_altura / altura.max(1.0))
+            .min(1.0);
+        largura *= escala;
+        altura *= escala;
     } else {
         if alca.0 != 0 {
             largura = largura.min(disp_largura);
@@ -160,13 +191,90 @@ pub(in super::super) fn prender_na_pagina(
             altura = altura.min(disp_altura);
         }
     }
-    if alca.0 == -1 {
-        x = inicial.direita() - largura;
+    // Reposiciona pela âncora, sem empurrar o lado oposto:
+    // o `x.max(0.0)` antigo deslocava a caixa inteira
+    // quando a largura não cabia a partir do 0.
+    let x = match alca.0 {
+        -1 => inicial.direita() - largura,
+        1 => inicial.x,
+        _ if manter_proporcao => inicial.x + (inicial.largura - largura) / 2.0,
+        _ => nova.x,
+    };
+    let y = match alca.1 {
+        -1 => inicial.baixo() - altura,
+        1 => inicial.y,
+        _ if manter_proporcao => inicial.y + (inicial.altura - altura) / 2.0,
+        _ => nova.y,
+    };
+    Retangulo::new(x, y, largura, altura)
+}
+
+/// Arrastar a alça de largura do bloco: nova
+/// `largura_extra`, novo `deslocamento.x` e a guia do
+/// encaixe leve, se houver. A borda arrastada encosta na
+/// margem/borda da página dentro da tolerância (poucos px
+/// de tela) e solta ao continuar — igual à imagem/forma,
+/// que já encaixavam e o bloco não. Mínimo e teto incluem
+/// a largura inicial: bloco já abaixo do mínimo (rótulo de
+/// linha única com a caixa medida maior que a área) não
+/// pula de tamanho ao pegar a alça, e voltar a alça pra
+/// onde estava devolve `largura_extra`/`deslocamento`
+/// exatos de antes — sem marcar edição nem requebrar o
+/// texto só por ter encostado na alça. Pura e testável.
+#[allow(clippy::too_many_arguments)]
+pub(in super::super) fn arrastar_largura_bloco(
+    inicial: Retangulo,
+    area_largura: f64,
+    extra_inicial: f64,
+    desloc_x_inicial: f64,
+    dir: i8,
+    dx: f64,
+    minimo: f64,
+    teto: f64,
+    linhas_encaixe: &[f64],
+    tolerancia: f64,
+) -> (f64, f64, Option<f64>) {
+    let piso = minimo.min(inicial.largura);
+    let teto = teto.max(inicial.largura);
+    let mut largura = if dir > 0 {
+        inicial.largura + dx
+    } else {
+        inicial.largura - dx
     }
-    if alca.1 == -1 {
-        y = inicial.baixo() - altura;
+    .clamp(piso, teto);
+    // Encaixe leve da borda que anda; se o mínimo/teto
+    // impedir de encostar, não acende guia mentindo.
+    let borda = if dir > 0 {
+        inicial.x + largura
+    } else {
+        inicial.direita() - largura
+    };
+    let mut guia = None;
+    for &linha in linhas_encaixe {
+        if (borda - linha).abs() <= tolerancia {
+            let encaixada = if dir > 0 {
+                linha - inicial.x
+            } else {
+                inicial.direita() - linha
+            };
+            if (piso..=teto).contains(&encaixada) {
+                largura = encaixada;
+                guia = Some(linha);
+                break;
+            }
+        }
     }
-    Retangulo::new(x.max(0.0), y.max(0.0), largura, altura)
+    if (largura - inicial.largura).abs() < 1e-9 {
+        // Voltou pra onde estava: estado exato de antes.
+        return (extra_inicial, desloc_x_inicial, guia);
+    }
+    let extra = largura - area_largura;
+    let desloc_x = if dir < 0 {
+        desloc_x_inicial + (inicial.largura - largura)
+    } else {
+        desloc_x_inicial
+    };
+    (extra, desloc_x, guia)
 }
 
 pub(in super::super) fn cursor_alca(dir_x: i32, dir_y: i32) -> Option<&'static str> {
@@ -247,23 +355,22 @@ pub(in super::super) fn atualizar_hover(
     // Alças de redimensionar/cortar do elemento selecionado
     // (imagem, forma/linha convertida): seta dupla na
     // direção; dentro dele, mão de mover.
-    let area_selecionada = match a.selecao {
-        Selecao::Imagem(i) => a
-            .estado
-            .imagens
-            .get(i)
-            .and_then(|img| (img.pagina == pagina).then(|| a.cortando.unwrap_or(img.area))),
-        Selecao::ImagemOriginal(i) => a
-            .imagens_originais
-            .get(i)
-            .and_then(|o| (o.pagina == pagina).then_some(o.area)),
-        Selecao::Forma(i) => a
-            .estado
-            .formas
-            .get(i)
-            .and_then(|f| (f.pagina == pagina && !f.apagada).then_some(f.area)),
-        _ => None,
-    };
+    let area_selecionada =
+        match a.selecao {
+            Selecao::Imagem(i) => a.estado.imagens.get(i).and_then(|img| {
+                (img.pagina == pagina).then(|| a.area_corte(i).unwrap_or(img.area))
+            }),
+            Selecao::ImagemOriginal(i) => a
+                .imagens_originais
+                .get(i)
+                .and_then(|o| (o.pagina == pagina).then_some(o.area)),
+            Selecao::Forma(i) => a
+                .estado
+                .formas
+                .get(i)
+                .and_then(|f| (f.pagina == pagina && !f.apagada).then_some(f.area)),
+            _ => None,
+        };
     if let Some(area) = area_selecionada {
         let na_tela = area.deslocado(0.0, deslocamento_em(&a, pagina, area.y));
         if na_tela.expandido(alcance).contem(x, y) {
@@ -420,10 +527,11 @@ pub(in super::super) fn proximo_campo(app: &Compartilhado, widgets: &Tela, volta
     } else {
         (atual + 1) % indices.len()
     };
-    a.selecao = Selecao::Campo(indices[proximo]);
+    let destino = indices[proximo];
+    a.cortando = None;
+    a.selecionar_unico(Selecao::Campo(destino));
     a.editando_campo = true;
-    a.editando_bloco = false;
-    a.pagina = a.estado.campos[indices[proximo]].pagina;
+    a.pagina = a.estado.campos[destino].pagina;
     a.retrato_pendente = false;
     drop(a);
     atualizar(app, widgets);

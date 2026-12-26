@@ -731,8 +731,21 @@ fn quebra_em_bloco_vazio_cresce_caixa_sem_empurrar() {
         ancoras_linhas: Vec::new(),
         marcado: false,
     };
-    // Uma quebra a mais: vizinho parado, caixa cresce.
-    assert_eq!(reflow::delta_empurra(&bloco, 4), 0.0);
+    // Uma quebra a mais sem vizinho abaixo: nada empurra,
+    // caixa cresce.
+    assert_eq!(
+        reflow::delta_empurra(
+            &Estado {
+                blocos: vec![bloco.clone()],
+                ..Estado::default()
+            },
+            0,
+            4,
+            (595.0, 842.0),
+            &[]
+        ),
+        0.0
+    );
     // Caixa do editor cresce uma altura de linha: 36 + 15.
     assert_eq!(reflow::altura_editor_bloco(&bloco), 51.0);
     // Vazio editando: quebras até as 3 linhas originais
@@ -744,7 +757,19 @@ fn quebra_em_bloco_vazio_cresce_caixa_sem_empurrar() {
     assert_eq!(reflow::excesso_quebras_vazio(&bloco), 0.0);
     assert_eq!(reflow::altura_editor_bloco(&bloco), 51.0);
     // Fechou vazio: vizinho continua onde estava.
-    assert_eq!(reflow::delta_empurra(&bloco, 4), 0.0);
+    assert_eq!(
+        reflow::delta_empurra(
+            &Estado {
+                blocos: vec![bloco.clone()],
+                ..Estado::default()
+            },
+            0,
+            4,
+            (595.0, 842.0),
+            &[]
+        ),
+        0.0
+    );
 }
 
 #[test]
@@ -781,21 +806,27 @@ fn lista_numerada_mantem_linhas_e_negritos() {
         Formatacao::default(),
         &mut blocos,
     );
-    let bloco = blocos
+    // Regra do bloco (2026-12-26): cada item numerado é
+    // um bloco próprio, sem fundir com o vizinho.
+    let itens_blocos: Vec<_> = blocos
         .iter()
-        .find(|b| b.texto.contains("Nossa Senhora"))
-        .expect("bloco da lista");
-    assert_eq!(
-        bloco.texto.matches('\n').count(),
-        4,
-        "itens juntaram: {:?}",
-        bloco.texto
-    );
+        .filter(|b| {
+            b.texto
+                .trim_start()
+                .starts_with(|c: char| c.is_ascii_digit())
+        })
+        .collect();
+    assert_eq!(itens_blocos.len(), 5, "itens: {blocos:?}");
     assert!(
-        bloco.trechos.iter().filter(|t| t.negrito).count() >= 5,
-        "negritos perdidos: {:?}",
-        bloco.trechos
+        itens_blocos
+            .iter()
+            .flat_map(|b| b.trechos.iter())
+            .filter(|t| t.negrito)
+            .count()
+            >= 5,
+        "negritos perdidos: {blocos:?}"
     );
+    let bloco = itens_blocos[0];
     // Corrigir uma palavra mantém linhas e negritos na cópia.
     let mut estado = Estado::default();
     let mut editado = bloco.clone();
@@ -806,7 +837,7 @@ fn lista_numerada_mantem_linhas_e_negritos() {
     let doc = Document::load(&destino).unwrap();
     let conteudo = conteudo_pagina(&doc, 1);
     assert!(!conteudo.is_empty());
-    // Cinco linhas redesenhadas: Td em 5 alturas distintas.
+    // Linha redesenhada na cópia: Td presente.
     let mut ys: Vec<i64> = conteudo
         .split_whitespace()
         .collect::<Vec<_>>()
@@ -817,7 +848,7 @@ fn lista_numerada_mantem_linhas_e_negritos() {
         .collect();
     ys.sort_unstable();
     ys.dedup();
-    assert!(ys.len() >= 5, "linhas na cópia: {ys:?}");
+    assert!(!ys.is_empty(), "linhas na cópia: {ys:?}");
 }
 
 /// Duas listas com hífen e recuo na mesma página (fotos do

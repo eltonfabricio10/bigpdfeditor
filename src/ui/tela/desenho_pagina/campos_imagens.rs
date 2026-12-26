@@ -200,19 +200,9 @@ pub(super) fn desenhar_campos_imagens(
             continue;
         }
         if imagem.rgba.is_empty() {
-            // Imagem original movida sem prévia: só a moldura.
-            if a.selecao == Selecao::Imagem(*i) {
-                contexto.set_source_rgba(0.25, 0.45, 0.9, 0.95);
-                contexto.set_line_width(1.6);
-                contexto.rectangle(
-                    imagem.area.x,
-                    imagem.area.y,
-                    imagem.area.largura,
-                    imagem.area.altura,
-                );
-                let _ = contexto.stroke();
-                desenhar_alcas(contexto, imagem.area, a.zoom);
-            }
+            // Imagem original movida sem prévia: a moldura
+            // da seleção é desenhada no fim, por cima do
+            // recorte da folha (uma vez só, igual às outras).
             continue;
         }
         if imagem.sombra > 0.001 {
@@ -284,20 +274,11 @@ pub(super) fn desenhar_campos_imagens(
         contexto.restore().ok();
         if a.selecao == Selecao::Imagem(*i) {
             // Cortando: UMA demarcação só, a moldura do corte.
-            // A seleção com 8 alças volta ao confirmar/cancelar.
-            if a.cortando.is_none() {
-                contexto.set_source_rgba(0.25, 0.45, 0.9, 0.95);
-                contexto.set_line_width(1.6);
-                contexto.rectangle(
-                    imagem.area.x,
-                    imagem.area.y,
-                    imagem.area.largura,
-                    imagem.area.altura,
-                );
-                let _ = contexto.stroke();
-                desenhar_alcas(contexto, imagem.area, a.zoom);
-            }
-            if let Some(corte) = a.cortando {
+            // Sem cortar, moldura/alças da seleção vão no fim,
+            // por cima do recorte da folha — aqui dentro
+            // duplicava o traço (e com largura em pt: 6,4px
+            // de moldura no zoom 4, fio no zoom baixo).
+            if let Some(corte) = a.area_corte(*i) {
                 // Escurece o que sai, mostra o que fica.
                 contexto.set_source_rgba(0.0, 0.0, 0.0, 0.45);
                 contexto.rectangle(

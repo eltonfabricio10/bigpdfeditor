@@ -1,5 +1,6 @@
-//! Janela principal: folha numa mesa só (o clique decide:
-//! campo preenche, parágrafo reescreve, imagem move) e painel
+//! Janela principal: folha em duas mesas (Preencher só
+//! acerta campo/caixinha; Editar só bloco, imagem do
+//! documento e forma; imagem colocada mexe nas duas) e painel
 //! lateral de edição ao lado da folha.
 //!
 //! Desempenho: só a página atual é desenhada; páginas renderizadas
@@ -69,7 +70,7 @@ pub(super) enum Mesa {
     Editar,
 }
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum Selecao {
     Nenhuma,
     Campo(usize),
@@ -101,6 +102,13 @@ impl Drop for SenhaGuardada {
     }
 }
 
+/// Corte armado: imagem dona do corte + retângulo atual.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Corte {
+    pub(super) imagem: usize,
+    pub(super) area: Retangulo,
+}
+
 pub(super) struct App {
     pub(super) config: Config,
     pub(super) idioma: Idioma,
@@ -129,8 +137,10 @@ pub(super) struct App {
     /// registra de novo — arquivo registrado nunca muda.
     pub(super) fontes_registradas: HashMap<u64, (String, bool, bool)>,
     pub(super) manter_proporcao: bool,
-    /// Modo recortar imagem: área do corte em pontos da página.
-    pub(super) cortando: Option<Retangulo>,
+    /// Modo recortar imagem: qual imagem e a área do corte
+    /// em pontos da página. O índice viaja junto: trocar a
+    /// seleção no meio não pode jogar o corte noutra imagem.
+    pub(super) cortando: Option<Corte>,
     /// Inserir caixa de texto armado: cursor de texto na
     /// folha, próximo clique cria a caixa onde clicou.
     /// Esc cancela; não nasce no centro.
@@ -173,6 +183,11 @@ pub(super) struct App {
     /// por trás do editor. Congela até fechar; crescer ainda
     /// empurra ao vivo.
     pub(super) edicao_congelada: Option<(usize, f64, f64)>,
+    /// Aviso de sobreposição no rodapé está ativo (bloco
+    /// selecionado cresceu, empurrão recusado e ficou sobre
+    /// o vizinho): some quando encolhe, desfaz ou troca de
+    /// bloco. Sobreposição silenciosa não pode.
+    pub(super) aviso_sobreposicao: bool,
     /// Campo em digitação (2 cliques ou Tab). 1 clique só
     /// seleciona pra mover. Caixinha marca em 1 clique.
     pub(super) editando_campo: bool,
@@ -289,6 +304,10 @@ pub(super) struct MenuHover {
     pub(super) classicos: RefCell<Vec<gtk4::Popover>>,
 }
 
+/// (lateral oculta, esquerda, tema, barra clássica,
+/// habilitação de cada ação do menu).
+pub(super) type AssinaturaMenu = (bool, bool, u8, bool, Vec<bool>);
+
 pub(super) struct Widgets {
     pub(super) janela: libadwaita::ApplicationWindow,
     pub(super) area: gtk4::DrawingArea,
@@ -330,9 +349,10 @@ pub(super) struct Widgets {
     pub(super) acao_fechar: gtk4::gio::SimpleAction,
     /// Ações do menu agrupado, pra habilitar pelo contexto.
     pub(super) acoes_menu: RefCell<Vec<(String, gtk4::gio::SimpleAction)>>,
-    /// (lateral oculta, esquerda, tema) do modelo de menu em
-    /// uso: só remonta quando muda.
-    pub(super) menu_estado: Cell<Option<(bool, bool, u8, bool)>>,
+    /// Assinatura do menu em uso (lateral oculta, esquerda,
+    /// tema, barra clássica, habilitação de cada ação):
+    /// só remonta quando muda, sem derrubar o foco.
+    pub(super) menu_estado: RefCell<Option<AssinaturaMenu>>,
     pub(super) menu_hover: MenuHover,
     pub(super) botao_lateral: gtk4::ToggleButton,
     /// Camada absoluta sobre a folha (editores, barra flutuante
@@ -371,6 +391,59 @@ pub(super) type Tela = Rc<Widgets>;
 type AcaoJanela = fn(&Compartilhado, &Tela);
 
 impl App {
+    /// Estado inicial limpo: construção da janela e testes
+    /// nascem do mesmo lugar.
+    pub(super) fn novo(config: Config, idioma: Idioma) -> Self {
+        Self {
+            config,
+            idioma,
+            estado: Estado::default(),
+            historico: Historico::new(),
+            documento: None,
+            caminho: None,
+            pagina: 0,
+            tamanhos: Vec::new(),
+            tamanhos_originais: Vec::new(),
+            fontes_tela: HashMap::new(),
+            fontes_temp: Vec::new(),
+            fontes_registradas: HashMap::new(),
+            manter_proporcao: true,
+            cortando: None,
+            inserindo_caixa_texto: false,
+            inserindo_forma: None,
+            guia: None,
+            hover: None,
+            mostrar_margens: false,
+            margem_hover: None,
+            selecao_area: None,
+            espaco: false,
+            zoom: 1.0,
+            zoom_previa: false,
+            escala_tela: 1.0,
+            selecao: Selecao::Nenhuma,
+            mesa: Mesa::Preencher,
+            editando_bloco: false,
+            edicao_congelada: None,
+            aviso_sobreposicao: false,
+            editando_campo: false,
+            paginas_detectadas: HashSet::new(),
+            detectando: HashSet::new(),
+            imagens_originais: Vec::new(),
+            cache: HashMap::new(),
+            cache_ordem: VecDeque::new(),
+            superficies_imagem: HashMap::new(),
+            superficies_imagem_ordem: VecDeque::new(),
+            retrato_pendente: false,
+            arrasto: None,
+            alterado: false,
+            original_desatualizado: false,
+            impressao_original: None,
+            salvando: false,
+            senha: None,
+            cifrado: false,
+            caminhos: Vec::new(),
+        }
+    }
     pub(super) fn tamanho_pagina(&self) -> (f64, f64) {
         self.tamanhos
             .get(self.pagina)
@@ -437,6 +510,54 @@ impl App {
         }
         self.alterado = true;
         self.original_desatualizado = true;
+    }
+    /// Reset único da interação (seleção, área, corte,
+    /// inserção armada, edição aberta, arrasto, hover):
+    /// fechar/abrir documento e ação estrutural passam por
+    /// aqui, pra modo armado de um documento não vazar
+    /// pro próximo nem sobreviver a página mexida.
+    pub(super) fn limpar_interacao(&mut self) {
+        self.selecao = Selecao::Nenhuma;
+        self.selecao_area = None;
+        self.cortando = None;
+        self.inserindo_caixa_texto = false;
+        self.inserindo_forma = None;
+        self.editando_bloco = false;
+        self.editando_campo = false;
+        self.edicao_congelada = None;
+        self.aviso_sobreposicao = false;
+        self.hover = None;
+        self.guia = None;
+        self.margem_hover = None;
+        self.arrasto = None;
+        self.espaco = false;
+    }
+    /// Seleção única nova manda: a seleção de área velha
+    /// morre junto (senão Delete/Ctrl+C agiam nela, não no
+    /// item clicado) e flag de edição do alvo anterior não
+    /// fica pendurada. Quem entra digitando liga a flag
+    /// depois de chamar isto.
+    pub(super) fn selecionar_unico(&mut self, selecao: Selecao) {
+        self.selecao_area = None;
+        self.selecao = selecao;
+        self.editando_bloco = false;
+        self.editando_campo = false;
+    }
+    /// Flag de edição sem o alvo dela é lixo: bloqueava
+    /// Delete/Ctrl+C/V/Z como se estivesse digitando.
+    pub(super) fn normalizar_edicao(&mut self) {
+        if !matches!(self.selecao, Selecao::Bloco(_)) {
+            self.editando_bloco = false;
+        }
+        if !matches!(self.selecao, Selecao::Campo(_)) {
+            self.editando_campo = false;
+        }
+    }
+    /// Área do corte só vale pra imagem dona dele.
+    pub(super) fn area_corte(&self, imagem: usize) -> Option<Retangulo> {
+        self.cortando
+            .filter(|corte| corte.imagem == imagem)
+            .map(|corte| corte.area)
     }
     pub(super) fn textos(&self) -> &'static Textos {
         self.idioma.textos()
@@ -563,6 +684,32 @@ fn aplicar_barra(app: &Compartilhado, widgets: &Tela, acao: AcaoBarra) {
         AcaoBarra::DuplicarPagina => return duplicar_pagina(app, widgets),
         AcaoBarra::ApagarForma => return apagar_forma(app, widgets),
         AcaoBarra::ApagarCampo => return super::acoes::apagar_campo(app, widgets),
+        AcaoBarra::AlternarCaixinha => {
+            // Mesmo gesto do clique na caixinha: marca o X
+            // (ou tira o número), com o padrão aprendido.
+            let mut a = app.borrow_mut();
+            if !a.pode_preencher() {
+                status(widgets, a.textos().pdf_nao_permite_alteracao);
+                return;
+            }
+            if let Selecao::Caixinha(i) = a.selecao
+                && a.estado.caixinhas.get(i).is_some()
+            {
+                a.registrar();
+                if a.estado.caixinhas[i].texto.is_empty() {
+                    a.estado.caixinhas[i].marcada = !a.estado.caixinhas[i].marcada;
+                } else {
+                    a.estado.caixinhas[i].texto.clear();
+                    a.estado.caixinhas[i].marcada = false;
+                }
+                if a.estado.caixinhas[i].marcada && a.estado.caixinhas[i].largura_vao > 0.0 {
+                    let mut padroes = bigpdfeditor::memoria_padroes::MemoriaPadroes::carregar();
+                    padroes.registrar(bigpdfeditor::memoria_padroes::Padrao::CaixinhaApertada);
+                }
+            }
+            drop(a);
+            return atualizar(app, widgets);
+        }
         AcaoBarra::ApagarBloco => return super::acoes::apagar_bloco(app, widgets),
         AcaoBarra::PreenchimentoForma(cor) => {
             return ajustar_forma(app, widgets, move |f| f.preenchimento = cor);
@@ -695,10 +842,16 @@ fn aplicar_barra(app: &Compartilhado, widgets: &Tela, acao: AcaoBarra) {
     };
     match acao {
         AcaoBarra::AplicarEmTodos => {
-            a.registrar();
             if let Selecao::Campo(i) = a.selecao
                 && let Some(formato) = a.estado.campos.get(i).map(|c| c.formato.clone())
             {
+                // Sem campo mudando, sem passo fantasma no
+                // desfazer nem ponto de alterado; o padrão
+                // guardado ainda atualiza (configuração).
+                let muda = a.estado.campos.iter().any(|c| c.formato != formato);
+                if muda {
+                    a.registrar();
+                }
                 // Formato escolhido exato em todos, tamanho
                 // inclusive: nada de teto automático resetando
                 // o que ele acabou de ajustar.
@@ -736,6 +889,105 @@ fn aplicar_barra(app: &Compartilhado, widgets: &Tela, acao: AcaoBarra) {
     }
     drop(a);
     atualizar(app, widgets);
+}
+
+#[cfg(test)]
+mod testes_interacao {
+    use super::*;
+
+    fn app_sujo() -> App {
+        let mut a = App::novo(Config::default(), Idioma::PtBr);
+        a.selecao = Selecao::Imagem(2);
+        a.selecao_area = Some(SelecaoArea {
+            pagina: 0,
+            retangulo: Retangulo::new(0.0, 0.0, 10.0, 10.0),
+            blocos: vec![0],
+            campos: Vec::new(),
+            imagens: Vec::new(),
+            originais: Vec::new(),
+            formas: Vec::new(),
+            caixinhas: Vec::new(),
+        });
+        a.cortando = Some(Corte {
+            imagem: 2,
+            area: Retangulo::new(1.0, 1.0, 5.0, 5.0),
+        });
+        a.inserindo_caixa_texto = true;
+        a.editando_bloco = true;
+        a.editando_campo = true;
+        a
+    }
+
+    #[test]
+    fn selecao_unica_mata_area_velha_e_flags_orfas() {
+        let mut a = app_sujo();
+        a.selecionar_unico(Selecao::Campo(0));
+        assert!(a.selecao_area.is_none());
+        assert!(!a.editando_bloco && !a.editando_campo);
+        assert_eq!(a.selecao, Selecao::Campo(0));
+    }
+
+    #[test]
+    fn limpar_interacao_nao_deixa_modo_armado() {
+        let mut a = app_sujo();
+        a.limpar_interacao();
+        assert_eq!(a.selecao, Selecao::Nenhuma);
+        assert!(a.selecao_area.is_none());
+        assert!(a.cortando.is_none());
+        assert!(!a.inserindo_caixa_texto);
+        assert!(a.inserindo_forma.is_none());
+        assert!(!a.editando_bloco && !a.editando_campo);
+    }
+
+    #[test]
+    fn corte_so_vale_pra_imagem_dona() {
+        let a = app_sujo();
+        assert_eq!(a.area_corte(2), Some(Retangulo::new(1.0, 1.0, 5.0, 5.0)));
+        assert_eq!(a.area_corte(0), None);
+    }
+
+    #[test]
+    fn flag_de_edicao_sem_alvo_limpa() {
+        let mut a = app_sujo();
+        a.selecao = Selecao::Imagem(1);
+        a.normalizar_edicao();
+        assert!(!a.editando_bloco && !a.editando_campo);
+        a.selecao = Selecao::Bloco(0);
+        a.editando_bloco = true;
+        a.normalizar_edicao();
+        assert!(a.editando_bloco);
+    }
+}
+
+#[cfg(test)]
+mod testes_bico {
+    use gtk4::prelude::*;
+
+    #[test]
+    fn menu_abre_com_bico_triangular() {
+        // Sem display (CI seca) não há GTK: pula sem falhar.
+        if gtk4::init().is_err() {
+            return;
+        }
+        // Popover próprio com o bico ligado.
+        let popover = gtk4::Popover::new();
+        super::super::icones::com_bico(&popover);
+        assert!(popover.has_arrow());
+        // DropDown do GTK nasce sem bico no popover interno;
+        // o ajudante liga igual aos menus próprios.
+        let dropdown = gtk4::DropDown::from_strings(&["a", "b"]);
+        super::super::icones::com_bico_dropdown(&dropdown);
+        let mut filho = dropdown.first_child();
+        let mut achou = false;
+        while let Some(widget) = filho {
+            if let Ok(pop) = widget.clone().downcast::<gtk4::Popover>() {
+                achou = true;
+                assert!(pop.has_arrow());
+            }
+            filho = widget.next_sibling();
+        }
+        assert!(achou, "DropDown sem popover interno");
+    }
 }
 
 #[cfg(test)]

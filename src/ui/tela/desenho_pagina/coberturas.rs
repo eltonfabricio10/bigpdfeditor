@@ -361,9 +361,17 @@ pub(super) fn desenhar_coberturas(
                 );
                 let _ = contexto.fill();
             }
-            contexto.set_source_rgba(0.85, 0.45, 0.1, 0.95);
+            // Sobreposição sem empurrão seguro: moldura
+            // vermelha sólida no lugar do laranja, junto do
+            // aviso no rodapé — nunca silenciosa.
+            let sobrepoe = selecionado && decisao_bloco(a, i).sobrepoe_vizinho;
+            if sobrepoe {
+                contexto.set_source_rgba(0.85, 0.15, 0.1, 0.95);
+            } else {
+                contexto.set_source_rgba(0.85, 0.45, 0.1, 0.95);
+            }
             contexto.set_line_width(1.4);
-            if !editando {
+            if !editando && !sobrepoe {
                 contexto.set_dash(&[4.0, 3.0], 0.0);
             }
             // Moldura justa na área reconhecida (tinta),
@@ -392,7 +400,14 @@ pub(super) fn desenhar_coberturas(
                     contexto.set_source_rgb(1.0, 1.0, 1.0);
                     contexto.arc(cx, meio_y, raio, 0.0, std::f64::consts::TAU);
                     let _ = contexto.fill();
-                    contexto.set_source_rgba(0.85, 0.45, 0.1, 0.95);
+                    // Sobrepondo vizinho, a alça acompanha a
+                    // moldura vermelha — laranja nela passava
+                    // a impressão de seleção normal.
+                    if sobrepoe {
+                        contexto.set_source_rgba(0.85, 0.15, 0.1, 0.95);
+                    } else {
+                        contexto.set_source_rgba(0.85, 0.45, 0.1, 0.95);
+                    }
                     contexto.set_line_width(1.6 / zoom.max(0.1));
                     contexto.arc(cx, meio_y, raio, 0.0, std::f64::consts::TAU);
                     let _ = contexto.stroke();
@@ -414,12 +429,15 @@ pub(super) fn desenhar_coberturas(
             if !selecionada && desloc > 0.5 && area.baixo() > limite + 0.5 {
                 continue;
             }
-            contexto.set_source_rgba(0.25, 0.45, 0.9, if selecionada { 0.95 } else { 0.3 });
-            contexto.set_line_width(if selecionada { 1.6 } else { 0.8 });
-            contexto.rectangle(area.x, area.y, area.largura, area.altura);
-            let _ = contexto.stroke();
-            if selecionada {
-                desenhar_alcas(contexto, area, a.zoom);
+            // Selecionada: moldura/alças uma vez só, por cima
+            // do recorte da folha no fim do desenho — aqui
+            // dentro duplicava traço e alças. Aqui fica só a
+            // demarcação leve de quem é selecionável.
+            if !selecionada {
+                contexto.set_source_rgba(0.25, 0.45, 0.9, 0.3);
+                contexto.set_line_width(0.8);
+                contexto.rectangle(area.x, area.y, area.largura, area.altura);
+                let _ = contexto.stroke();
             }
         }
     }
@@ -450,7 +468,13 @@ fn retangulo_encaixado(
 /// com alcance largo em volta da borda, então mover a alça
 /// pra fora não piora o arrasto.
 fn alcas_largura_bloco(x: f64, largura: f64, altura: f64, zoom: f64) -> (f64, [f64; 2]) {
-    let raio = (4.0 / zoom.max(0.1)).min((altura * 0.32).max(1.5 / zoom.max(0.1)));
+    // Piso de 2,5px de raio: no zoom 0,3 o teto pela
+    // altura do bloco baixo deixava a alça com 1,3px de
+    // raio, praticamente invisível — pegada sem desenho.
+    // Tangente por fora da moldura, crescer não cobre letra.
+    let raio = (4.0 / zoom.max(0.1))
+        .min((altura * 0.32).max(1.5 / zoom.max(0.1)))
+        .max(2.5 / zoom.max(0.1));
     (raio, [x - 2.0 - raio, x + largura + 2.0 + raio])
 }
 
@@ -480,6 +504,12 @@ mod tests {
             assert!(direita - raio >= 268.0, "alça direita invade a área");
             assert!(raio * 2.0 <= 14.0, "alça maior que a altura do bloco");
         }
+        // Zoom baixo: alça continua visível (raio de pelo
+        // menos 2,5px de tela) e fora das letras.
+        let (raio, [esquerda, direita]) = alcas_largura_bloco(56.0, 210.0, 14.0, 0.3);
+        assert!(raio * 0.3 >= 2.5, "alça invisível no zoom baixo: {raio}");
+        assert!(esquerda + raio <= 54.0);
+        assert!(direita - raio >= 268.0);
     }
 
     #[test]

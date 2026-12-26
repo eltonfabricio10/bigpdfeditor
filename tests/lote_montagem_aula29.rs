@@ -141,6 +141,7 @@ fn flags_da_fonte_mandam_no_estilo() {
         },
         area: Retangulo::new(0.0, 0.0, 50.0, 12.0),
         invisivel: false,
+        girado: false,
     };
     // Bit 7 itálica, mesmo com nome que não diz.
     assert!(trecho(1 << 6).formato().italico);
@@ -183,6 +184,7 @@ fn pedaco_nao_engole_texto_sobreposto_sem_glifo() {
         },
         area: Retangulo::new(x, 100.0, tamanho * 0.6, tamanho * 0.7),
         invisivel: false,
+        girado: false,
     };
     let trechos = vec![
         glifo("S", 100.0, 22.0),
@@ -228,10 +230,9 @@ fn pedaco_nao_engole_texto_sobreposto_sem_glifo() {
         marcado: false,
     }];
     bigpdfeditor::pdfium::aplicar_fonte_real(&mut blocos, &trechos);
-    assert!(
-        blocos.iter().all(|b| !b.texto.contains('9')),
-        "pedaço engoliu os 9: {:?}",
-        blocos.iter().map(|b| &b.texto).collect::<Vec<_>>()
-    );
-    assert!(blocos.iter().any(|b| b.texto == "ENHORA"), "{blocos:?}");
+    // Regra do bloco inteiro (2026-12-26): não pica mais
+    // por estilo; o bloco fica um só, texto intacto, e o
+    // small-caps mora em trechos de estilo dentro dele.
+    assert_eq!(blocos.len(), 1, "{blocos:?}");
+    assert_eq!(blocos[0].texto, texto);
 }

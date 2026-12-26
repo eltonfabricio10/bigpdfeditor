@@ -541,7 +541,18 @@ fn linha_unica_inalterada(bloco: &Bloco) -> bool {
 }
 
 pub fn largura_minima_bloco(bloco: &Bloco) -> f64 {
-    if linha_unica_inalterada(bloco) {
+    // Linha única com texto/formato originais: o mínimo é o
+    // conteúdo inteiro, mesmo se a alça já mexeu na largura
+    // (`largura_extra != 0`). Usar `linha_unica_inalterada`
+    // aqui fazia o mínimo despencar pra maior palavra no
+    // meio do arrasto (a primeira mexida ligava o extra) e
+    // estreitar além do texto requebrava o rótulo em duas
+    // linhas — inclusive voltando a alça pra onde estava.
+    if !bloco.texto.contains('\n')
+        && linhas_originais_bloco(bloco) <= 1.0
+        && bloco.texto == bloco.texto_original
+        && bloco.formato == bloco.formato_original
+    {
         return (largura_texto(&bloco.texto, &bloco.formato) + 2.0).max(20.0);
     }
     let maior_palavra = bloco
@@ -702,3 +713,8 @@ pub fn altura(texto: &str, largura: f64, formato: &Formatacao) -> f64 {
 
 mod delta;
 pub use delta::*;
+
+mod empurra;
+pub use empurra::*;
+mod abertura;
+pub use abertura::*;

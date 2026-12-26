@@ -118,6 +118,7 @@ fn trecho_sobreposto_nao_apaga_vizinha() {
         },
         area: Retangulo::new(x, 100.0, largura, 12.0),
         invisivel: false,
+        girado: false,
     };
     // Bloco movido exatamente sobre a vizinha: os dois
     // textos sobrevivem em linhas próprias.

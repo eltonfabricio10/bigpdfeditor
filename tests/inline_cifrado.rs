@@ -483,7 +483,8 @@ fn inline_fica_com_bloco_editado_e_overlay_preserva() {
     assert!(bruto.windows(dados.len()).any(|j| j == dados.as_slice()));
 
     // Editar o parágrafo pra crescer: a inline fica onde
-    // estava (vizinho nunca mexe), pelo objeto.
+    // estava — imagem no caminho é terreno duvidoso e o
+    // empurrão condicional não mexe nela, pelo objeto.
     let copia = pasta.join("editada.pdf");
     let formato = Formatacao {
         tamanho: 11.0,

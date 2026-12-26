@@ -29,6 +29,7 @@ pub(in super::super::super) fn posicionar_editores(app: &Compartilhado, widgets:
             justificacao: gtk4::Justification,
             trechos: Vec<TrechoEstilo>,
             espacamento: (f64, f64),
+            justificado: Vec<(usize, f64)>,
             estilo_face: (bool, bool),
             zoom: f64,
             tamanho_base: f64,
@@ -256,7 +257,21 @@ pub(in super::super::super) fn posicionar_editores(app: &Compartilhado, widgets:
                     );
                     Foto::Bloco {
                         pos: posicao_editor(a.origem_pagina(bloco.pagina), (ox, oy), area, a.zoom),
-                        texto: bloco.texto.clone(),
+                        // Abertura fiel: linhas originais como
+                        // quebra dura, sem o Gtk requebrar com
+                        // a métrica da fonte de tela. Buffer já
+                        // nessa exibição (editando) fica como
+                        // está: trocar o texto resetava cursor.
+                        texto: {
+                            let buffer = widgets.texto.buffer();
+                            let (inicio, fim) = buffer.bounds();
+                            let atual = buffer.text(&inicio, &fim, false).to_string();
+                            if reflow::texto_do_editor(bloco, &atual) == bloco.texto {
+                                atual
+                            } else {
+                                reflow::texto_abertura_editor(bloco)
+                            }
+                        },
                         // Trecho misto: estilo é por trecho
                         // (tags), não o do primeiro achatando tudo.
                         css: css_editor(
@@ -330,13 +345,10 @@ pub(in super::super::super) fn posicionar_editores(app: &Compartilhado, widgets:
                             Alinhamento::Justificado => gtk4::Justification::Fill,
                             Alinhamento::Esquerda => gtk4::Justification::Left,
                         },
-                        // 0,99 só na equivalente (Liberation é
-                        // ~3,5% mais larga que a Helvetica do PDF;
-                        // sem o ajuste a linha quebra de novo).
-                        // Com a fonte do próprio PDF (embutida ou
-                        // família exata) ou a escolhida pelo nome,
-                        // o tamanho é o real: encolher 3,5%
-                        // quebrava a identidade ao clicar.
+                        // Fator medido por bloco (ver abaixo):
+                        // equivalente mais larga que a do PDF
+                        // só encolhe o que a linha mais larga
+                        // passa da caixa.
                         // Kern negativo (TJ apertado) não cabe
                         // na tag: encolhe o tamanho do editor
                         // na proporção, pra linha quebrar onde
@@ -351,31 +363,30 @@ pub(in super::super::super) fn posicionar_editores(app: &Compartilhado, widgets:
                                 1.0
                             }
                             * a.zoom
-                            * reflow::fator_tamanho_editor(
+                            // Medido neste bloco: linha original
+                            // mais larga cabendo na caixa, fator
+                            // 1 (abrir é no-op); não cabendo,
+                            // encolhe só o que falta. O 0,99
+                            // global encolhia até quem cabia.
+                            * reflow::fator_abertura_editor(
                                 bloco,
-                                bloco
-                                    .fonte_original
-                                    .as_ref()
-                                    .and_then(|nome| {
-                                        a.fontes_tela.get(&bigpdfeditor::fonte_tela::chave_cache(
-                                            nome,
-                                            bloco.fonte_recurso.as_deref(),
-                                            bloco.pagina,
-                                            &bloco.texto_original,
-                                        ))
-                                    })
-                                    .is_none_or(|f| {
-                                        matches!(
-                                            f,
-                                            bigpdfeditor::fonte_tela::FonteTela::Equivalente
-                                        )
-                                    }),
+                                largura_editor,
+                                &formato_editor,
+                                escala_trechos,
                             ))
                         .max(1.0),
                         trechos: bloco.trechos.clone(),
                         espacamento: (
                             bloco.formato.espacamento_letras,
                             bloco.formato.espacamento_palavras,
+                        ),
+                        // Justificado abre encostado na margem:
+                        // extra por espaço medido por linha.
+                        justificado: reflow::distribuicao_justificada(
+                            bloco,
+                            largura_editor,
+                            &formato_editor,
+                            escala_trechos,
                         ),
                         zoom: a.zoom,
                         tamanho_base: bloco.formato.tamanho,
@@ -499,6 +510,7 @@ pub(in super::super::super) fn posicionar_editores(app: &Compartilhado, widgets:
             justificacao,
             trechos,
             espacamento,
+            justificado,
             estilo_face,
             zoom,
             tamanho_base,
@@ -530,6 +542,12 @@ pub(in super::super::super) fn posicionar_editores(app: &Compartilhado, widgets:
             );
             aplicar_tamanho_absoluto(&buffer, tamanho_px);
             aplicar_espacamento_editor(&buffer, espacamento.0 * zoom, espacamento.1 * zoom);
+            aplicar_justificado_editor(
+                &buffer,
+                &justificado,
+                (espacamento.0 + espacamento.1) * zoom,
+                zoom,
+            );
             widgets.provedor_editor.load_from_data(&css);
             widgets.entrada.set_visible(false);
             widgets.texto.set_visible(true);

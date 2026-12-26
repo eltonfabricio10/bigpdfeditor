@@ -210,6 +210,7 @@ pub(in super::super) fn limpar_texto_form(
     recursos_pagina: &Dictionary,
     grupo: &Grupo,
     areas: &[Retangulo],
+    empurroes: &[(Retangulo, f64)],
     altura_pagina: f64,
     nomes_ocupados: &mut std::collections::HashSet<String>,
     indice_pagina: usize,
@@ -240,8 +241,16 @@ pub(in super::super) fn limpar_texto_form(
         }
     }
     let total = conteudo::compor(&ctm, &matriz_form(doc, &fluxo));
-    let Some(novo_fluxo) =
-        limpar_fluxo_form(doc, fluxo, recursos_pagina, &total, areas, altura_pagina, 0)?
+    let Some(novo_fluxo) = limpar_fluxo_form(
+        doc,
+        fluxo,
+        recursos_pagina,
+        &total,
+        areas,
+        empurroes,
+        altura_pagina,
+        0,
+    )?
     else {
         return Ok(None);
     };
@@ -277,12 +286,14 @@ pub(super) fn matriz_form(doc: &Document, fluxo: &Stream) -> conteudo::Matriz {
 /// `total` leva coordenadas do form pras da página (conteúdo,
 /// y pra cima). Devolve o fluxo novo, ou `None` se nenhum
 /// texto das áreas morava aqui.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn limpar_fluxo_form(
     doc: &mut Document,
     fluxo: Stream,
     recursos_pai: &Dictionary,
     total: &conteudo::Matriz,
     areas: &[Retangulo],
+    empurroes: &[(Retangulo, f64)],
     altura_pagina: f64,
     profundidade: usize,
 ) -> Result<Option<Stream>, String> {
@@ -353,6 +364,41 @@ pub(super) fn limpar_fluxo_form(
         })
         .collect();
     let sobrepoe = |area: &Retangulo| areas_form.iter().any(|alvo| area.sobreposicao(alvo) > 0.5);
+    // Cortes de empurrão (pé do bloco editado, página)
+    // nas coordenadas do form: grupo abaixo do corte
+    // desce o delta, convertido pra unidade do form.
+    let escala_y = total[3].abs().max(0.0001);
+    let cortes: Vec<(f64, f64)> = empurroes
+        .iter()
+        .map(|(area, delta)| {
+            // Mesmo caminho das áreas: cantos da página
+            // pras coordenadas do form.
+            let cantos = [
+                (area.x, altura_pagina - area.y),
+                (area.direita(), altura_pagina - area.y),
+                (area.x, altura_pagina - area.baixo()),
+                (area.direita(), altura_pagina - area.baixo()),
+            ];
+            let mut min_y = f64::MAX;
+            let mut max_y = f64::MIN;
+            for (x, y) in cantos {
+                let fy = inversa[1] * x + inversa[3] * y + inversa[5];
+                min_y = min_y.min(fy);
+                max_y = max_y.max(fy);
+            }
+            let _ = min_y;
+            // y do form cresce pra cima: corte é o topo
+            // da área editada nessas coordenadas.
+            (topo_bbox - max_y, delta / escala_y)
+        })
+        .collect();
+    let deslocamento_form = |area: &Retangulo| -> f64 {
+        cortes
+            .iter()
+            .filter(|(corte, _)| area.baixo() <= *corte + 2.0)
+            .map(|(_, delta)| *delta)
+            .sum()
+    };
     let mut ops_finais: Vec<Operation> = Vec::new();
     let mut removeu = false;
     let mut recursos_novos = recursos_form.clone();
@@ -444,6 +490,7 @@ pub(super) fn limpar_fluxo_form(
                         &recursos_form,
                         &total_aninhado,
                         areas,
+                        empurroes,
                         altura_pagina,
                         profundidade + 1,
                     )? {
@@ -477,7 +524,25 @@ pub(super) fn limpar_fluxo_form(
             }
             _ => {}
         }
-        ops_finais.extend(grupo.ops.iter().cloned());
+        // Abaixo do corte do empurrão: desce junto, senão
+        // o bloco redesenhado sobrepunha o vizinho dentro
+        // do form (Poemas). Fundo que contém o corte não
+        // desce (começa acima dele).
+        // Só texto: form aninhado desce por dentro (recursão)
+        // e fundo/desenho não desce.
+        let desloc = if grupo.tipo == Tipo::Texto {
+            grupo.area.map(|a| deslocamento_form(&a)).unwrap_or(0.0)
+        } else {
+            0.0
+        };
+        if desloc.abs() > 0.5 {
+            removeu = true;
+            // Dentro do form (flip do gerador), dy positivo
+            // do ops_deslocadas sobe na página: nega.
+            ops_finais.extend(grupo.ops_deslocadas(-desloc));
+        } else {
+            ops_finais.extend(grupo.ops.iter().cloned());
+        }
     }
     if !removeu {
         return Ok(None);

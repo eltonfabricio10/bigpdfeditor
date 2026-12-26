@@ -7,7 +7,10 @@ pub(in super::super::super) fn mostrar_sugestao(app: &Compartilhado, widgets: &T
     let foto = {
         let a = app.borrow();
         let mut foto = None;
-        if let Selecao::Campo(i) = a.selecao
+        // Sugestão é preencher: sem a permissão do PDF,
+        // nem mostra (antes furava a permissão).
+        if a.pode_preencher()
+            && let Selecao::Campo(i) = a.selecao
             && let Some(campo) = a.estado.campos.get(i)
             && campo.texto.is_empty()
             && let Some(valor) = a.config.sugestao(&campo.rotulo)
@@ -237,7 +240,8 @@ pub(in super::super::super) fn limpar_documento(app: &Compartilhado, widgets: &T
         a.tamanhos.clear();
         a.tamanhos_originais.clear();
         a.limpar_fontes_tela();
-        a.selecao = Selecao::Nenhuma;
+        // Modo armado não vaza pro próximo documento.
+        a.limpar_interacao();
         a.paginas_detectadas.clear();
         a.detectando.clear();
         a.imagens_originais.clear();
@@ -437,4 +441,48 @@ pub(in super::super::super) fn status_documento(app: &Compartilhado, widgets: &T
         }
     };
     status(widgets, &mensagem);
+}
+
+/// Aviso de sobreposição no rodapé: bloco selecionado
+/// cresceu, o empurrão foi recusado por segurança e o
+/// texto ficou sobre o conteúdo abaixo (Gabarito do
+/// Elton). Aparece quando a situação surge — digitar,
+/// desfazer, trocar de bloco e atualizar chamam isto — e
+/// some, voltando o status do documento, quando encolhe,
+/// desfaz ou troca de bloco. Mesma decisão da prévia e
+/// da cópia salva (`tela::decisao_bloco`), sem critério
+/// duplicado. Não trava a edição: é só o rodapé.
+pub(in super::super::super) fn atualizar_aviso_sobreposicao(app: &Compartilhado, widgets: &Tela) {
+    let (ativo, texto, tem_documento) = {
+        let a = app.borrow();
+        let ativo = a.documento.is_some()
+            && match a.selecao {
+                Selecao::Bloco(i) => {
+                    super::super::super::tela::decisao_bloco(&a, i).sobrepoe_vizinho
+                }
+                _ => false,
+            };
+        (
+            ativo,
+            a.textos().texto_sobrepoe_aviso,
+            a.documento.is_some(),
+        )
+    };
+    let estava_ativo = {
+        let mut a = app.borrow_mut();
+        std::mem::replace(&mut a.aviso_sobreposicao, ativo)
+    };
+    if ativo {
+        // Reafirma se outra mensagem tomou o rodapé ou o
+        // idioma trocou: enquanto sobrepõe, o aviso fica.
+        if !estava_ativo || widgets.status.text() != texto {
+            status(widgets, texto);
+        }
+    } else if estava_ativo {
+        if tem_documento {
+            status_documento(app, widgets);
+        } else {
+            status(widgets, "");
+        }
+    }
 }
