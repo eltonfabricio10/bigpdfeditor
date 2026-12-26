@@ -43,8 +43,12 @@ pub(super) fn eh_caixinha(texto: &str) -> Option<(&str, bool, &str, (usize, usiz
 }
 
 /// Conteúdo entre abre/fecha da marca: espaços (vazia),
-/// "x"/"X" (marcada) ou número curto desenhado DENTRO da
-/// caixinha ("[1] Elétrica" da cópia numerada reaberta).
+/// "x"/"X" (marcada) ou número curto com respiro desenhado
+/// DENTRO do vão ("[1 ] Elétrica" da cópia numerada
+/// reaberta: o vão tinha espaço). Número colado nos dois
+/// lados ("(19) Questão") é conteúdo do documento, não
+/// vão vazio — inventar caixinha desenhava o valor azul
+/// sobre o número preto original (foto do Elton).
 /// Número no fim do rótulo ("[] Opção 2") é do rótulo,
 /// nunca valor da caixinha. Devolve (comprimento do
 /// conteúdo, marcada, texto da caixinha).
@@ -69,7 +73,10 @@ fn conteudo_marca(dentro: &str, fecha: char) -> Option<(usize, bool, String)> {
     let digitos: String = dentro.chars().take_while(|c| c.is_ascii_digit()).collect();
     if !digitos.is_empty() && digitos.len() <= 2 {
         let (conteudo, fecha_ok) = resto_marca(digitos.len());
-        if fecha_ok {
+        // Só com respiro depois do número ("[1 ]"): é o vão
+        // original com espaço, preenchido. Colado ("(19)")
+        // é conteúdo existente, nunca caixinha.
+        if fecha_ok && conteudo > digitos.len() {
             return Some((conteudo, false, digitos));
         }
     }

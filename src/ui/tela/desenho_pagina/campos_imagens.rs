@@ -126,6 +126,26 @@ pub(super) fn desenhar_campos_imagens(
                 let _ = contexto.fill();
                 continue;
             }
+            // Número já desenhado na página e intacto: desenhar
+            // o valor azul por cima duplicava deslocado sobre
+            // o original (foto do Elton, "(19)"). Igual à
+            // trava do X original e à da cópia.
+            if !caixa.texto.is_empty() && caixa.texto == caixa.texto_original {
+                continue;
+            }
+            if !caixa.texto_original.is_empty() && caixa.texto != caixa.texto_original {
+                // Trocou/apagou o número que já estava na
+                // página: cobre o antigo dentro do vão antes
+                // de desenhar o novo (ou nada, se apagou).
+                let largura = ar.largura.max(caixa.largura_vao);
+                let centro = ar.x + ar.largura / 2.0;
+                contexto.set_source_rgb(fundo.0, fundo.1, fundo.2);
+                contexto.rectangle(centro - largura / 2.0, ar.y, largura, ar.altura);
+                let _ = contexto.fill();
+                if caixa.texto.is_empty() {
+                    continue;
+                }
+            }
             if !caixa.marcada && caixa.texto.is_empty() {
                 continue;
             }

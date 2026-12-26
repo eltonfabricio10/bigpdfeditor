@@ -242,13 +242,13 @@ pub(in super::super::super) fn posicionar_editores(app: &Compartilhado, widgets:
                     let correcao_tinta = bloco.formato.tamanho * (0.04 + 0.09 * fator_linha);
                     let area = Retangulo::new(
                         x_editor - 1.0 / a.zoom,
-                        // TextView põe a 1ª linha ~2px abaixo do
-                        // topo da caixa: sobe 2px pra abrir sobre
-                        // o texto original, sem deslocar pra baixo.
-                        bloco.area.y
-                            - 2.0 / a.zoom
-                            - margem_topo_px as f64 / a.zoom
-                            - correcao_tinta
+                        // Sem subida extra de 2px: medido
+                        // clicando nos arquivos reais (ficha,
+                        // Gabarito, currículo, sintético), o
+                        // editor abria 1–4px ACIMA da tinta
+                        // original; a correção de tinta já
+                        // compensa o ascent do Pango.
+                        bloco.area.y - margem_topo_px as f64 / a.zoom - correcao_tinta
                             + bloco.deslocamento.1
                             + deslocamento_em(&a, bloco.pagina, bloco.area.y),
                         largura_editor + 2.0 / a.zoom,
@@ -283,7 +283,26 @@ pub(in super::super::super) fn posicionar_editores(app: &Compartilhado, widgets:
                                 ))
                             }),
                         ),
-                        recuo_px: (bloco.formato.recuo_primeira_linha * a.zoom).round() as i32,
+                        // Linha única centrada/direita em caixa
+                        // mais larga que a área: justificacao é
+                        // Left (ver abaixo) e a caixa ancora pelo
+                        // alinhamento, então sem recuo o texto
+                        // nascia deslocado pra esquerda da tinta
+                        // original (currículo: -3px medidos).
+                        // Recuo devolve o texto ao x original.
+                        recuo_px: ((bloco.formato.recuo_primeira_linha
+                            + if multilinha {
+                                0.0
+                            } else {
+                                let folga = (largura_editor - bloco.largura_atual()).max(0.0);
+                                match bloco.formato.alinhamento {
+                                    Alinhamento::Centro => folga / 2.0,
+                                    Alinhamento::Direita => folga,
+                                    _ => 0.0,
+                                }
+                            })
+                            * a.zoom)
+                            .round() as i32,
                         margem_topo_px,
                         // Espaçamento entre linhas do original
                         // (1,25*tamanho*espaçamento) sem
@@ -311,7 +330,7 @@ pub(in super::super::super) fn posicionar_editores(app: &Compartilhado, widgets:
                             Alinhamento::Justificado => gtk4::Justification::Fill,
                             Alinhamento::Esquerda => gtk4::Justification::Left,
                         },
-                        // 0,965 só na equivalente (Liberation é
+                        // 0,99 só na equivalente (Liberation é
                         // ~3,5% mais larga que a Helvetica do PDF;
                         // sem o ajuste a linha quebra de novo).
                         // Com a fonte do próprio PDF (embutida ou

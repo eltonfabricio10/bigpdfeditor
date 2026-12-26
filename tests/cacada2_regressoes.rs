@@ -22,9 +22,11 @@ fn caixinha_numero_so_dentro_dela() {
     let linhas = vec![
         linha("[ ] Opção 2", 57.0, 100.0, 70.0),
         linha("[ ] Elétrica 1", 57.0, 130.0, 80.0),
-        // Número desenhado dentro da caixinha: é o valor.
-        linha("[1] Hidráulica", 57.0, 160.0, 85.0),
-        linha("(2) Informática", 57.0, 190.0, 90.0),
+        // Número com respiro dentro do vão (cópia numerada
+        // reaberta): é o valor. Colado ("(19)") é conteúdo
+        // do documento — ver parenteses_conteudo_regressoes.
+        linha("[1 ] Hidráulica", 57.0, 160.0, 85.0),
+        linha("(2 ) Informática", 57.0, 190.0, 90.0),
         linha("[1 ] Outra", 57.0, 220.0, 60.0),
     ];
     let (_, caixinhas) = deteccao::campos_e_caixinhas(0, &linhas, 595.0, Formatacao::default());

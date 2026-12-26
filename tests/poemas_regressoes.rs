@@ -278,14 +278,14 @@ fn aula29_mesma_area_hover_edicao_selecao() {
 
 #[test]
 fn caixa_inserida_editor_mesmo_tamanho_da_previa() {
-    // 'opa blz' editando menor que a prévia: 0,965 é só pra
+    // 'opa blz' editando menor que a prévia: 0,99 é só pra
     // texto do documento na fonte equivalente.
     let formato = Formatacao::default();
     let mut caixa = bloco("opa blz", 220.0, 14.0, formato.clone());
     caixa.texto_original = String::new();
     assert_eq!(reflow::fator_tamanho_editor(&caixa, true), 1.0);
     let documento = bloco("opa blz", 220.0, 14.0, formato);
-    assert_eq!(reflow::fator_tamanho_editor(&documento, true), 0.965);
+    assert_eq!(reflow::fator_tamanho_editor(&documento, true), 0.99);
     assert_eq!(reflow::fator_tamanho_editor(&documento, false), 1.0);
 }
 

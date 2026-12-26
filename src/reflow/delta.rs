@@ -282,16 +282,19 @@ pub fn altura_editor(
     }
 }
 
-/// Fator do tamanho no editor: 0,965 só pra texto do
-/// documento desenhado na equivalente (Liberation mais
-/// larga que a Helvetica do PDF). Caixa inserida é fonte
+/// Fator do tamanho no editor: 0,99 só pra texto do
+/// documento desenhado na equivalente (Liberation um fio
+/// mais larga que a Helvetica do PDF; 0,965 encolhia a
+/// tinta visivelmente ao abrir a edição — abrir tem que
+/// ser no-op visual, medido clicando nos arquivos reais).
+/// Caixa inserida é fonte
 /// do programa: encolher fazia 'opa blz' editando menor
 /// que a prévia ao sair, espaçamento mudando.
 pub fn fator_tamanho_editor(bloco: &Bloco, equivalente: bool) -> f64 {
     if bloco.eh_inserido() || bloco.formato.nome_fonte.is_some() || !equivalente {
         1.0
     } else {
-        0.965
+        0.99
     }
 }
 
