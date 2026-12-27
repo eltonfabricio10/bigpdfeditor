@@ -160,6 +160,32 @@ def gerar_sinteticos(pasta):
         (292, 120, "F2", 20, "29", 0),
         (200, 150, "F2", 16, "Subtitulo do documento", 0),
     ])
+    # Chave de estilo (tipo, tamanho, cor, peso, case):
+    # caixa alta e sigla com bloco próprio, número fora do
+    # título small caps.
+    pdf_sintetico(pasta / "chave.pdf", [
+        (60, 100, "F1", 12, "casa", 0),
+        (95, 100, "F1", 12, "GRANDE", 0),
+        (150, 100, "F1", 12, "casa", 0),
+        (60, 140, "F2", 20, "A", 0),
+        (75, 140, "F2", 14, "ULA", 0),
+        (112, 140, "F2", 20, "29", 0),
+        (60, 190, "F1", 12, "a", 0),
+        (75, 190, "F1", 12, "ONU", 0),
+        (115, 190, "F1", 12, "anunciou", 0),
+    ])
+    # Painel de caixa: bloco maiúsculo e bloco minúsculo.
+    pdf_sintetico(pasta / "painel-caixa.pdf", [
+        (60, 120, "F2", 16, "MAIUSCULO", 0),
+        (60, 170, "F1", 16, "minusculo", 0),
+    ])
+    # Título de UMA linha centrado (foto do Elton): ao
+    # digitar e quebrar pra segunda, a primeira fica
+    # imóvel e o bloco cresce só pra baixo.
+    pdf_sintetico(pasta / "titulo-uma-linha.pdf", [
+        (82, 120, "F2", 16, "Termo de Admissao e Consentimento de Acolhimento", 0),
+        (60, 200, "F1", 12, "Texto vizinho abaixo do titulo, parado.", 0),
+    ])
     # Empurrão seguro: parágrafo com vizinhos empilhados e respiro.
     pdf_sintetico(pasta / "empurra.pdf", [
         (60, 120, "F1", 12, "Primeiro paragrafo deste documento de teste, com duas", 0),
@@ -388,6 +414,35 @@ def bbox_tinta(caminho, caixa):
     xs = [p[0] for p in pts]
     ys = [p[1] for p in pts]
     return (max(xs) - min(xs) + 1, max(ys) - min(ys) + 1)
+
+
+def tinta_diferente(a, b, caixa):
+    """Pixels de tinta (escuros) que mudaram de lugar."""
+    from PIL import Image
+    ia = Image.open(a).convert("RGB").crop(caixa)
+    ib = Image.open(b).convert("RGB").crop(caixa)
+    dif = 0
+    for y in range(ia.height):
+        for x in range(ia.width):
+            ta = sum(ia.getpixel((x, y))) < 300
+            tb = sum(ib.getpixel((x, y))) < 300
+            if ta != tb:
+                dif += 1
+    return dif
+
+
+def bbox_cor(caminho, caixa, alvo, tolerancia=70):
+    """Caixa (x0, y0, x1, y1) dos pixels perto da cor alvo."""
+    from PIL import Image
+    img = Image.open(caminho).convert("RGB").crop(caixa)
+    pts = [(x, y) for y in range(img.height) for x in range(img.width)
+           if all(abs(c - t) <= tolerancia
+                  for c, t in zip(img.getpixel((x, y)), alvo))]
+    if not pts:
+        return None
+    xs = [p[0] for p in pts]
+    ys = [p[1] for p in pts]
+    return (min(xs), min(ys), max(xs), max(ys))
 
 
 def texto_pdf(caminho):
@@ -976,6 +1031,77 @@ def cenario_titulo(t):
     t.tecla("Escape")
 
 
+def cenario_caixa_selecionada(t):
+    """Opção de caixa vem selecionada conforme o bloco:
+    maiúsculo acende AA, minúsculo acende aa."""
+    t.abrir(t.saida / "painel-caixa.pdf")
+    t.clicar(326, 75)
+    time.sleep(0.8)
+    x, y = t.pdf_xy(110, 114)
+    t.clicar(x, y)
+    time.sleep(0.5)
+    maiusculo = t.captura("caixa-sel-01-maiusculo")
+    x, y = t.pdf_xy(110, 164)
+    t.clicar(x, y)
+    time.sleep(0.5)
+    minusculo = t.captura("caixa-sel-02-minusculo")
+    # Linha dos botões AA aa Aa Aa no painel direito.
+    faixa = (1230, 465, 1390, 510)
+    registrar("caixa selecionada: painel muda com o bloco",
+              pixels_diferentes(maiusculo, minusculo, faixa) > 100,
+              f"pixels={pixels_diferentes(maiusculo, minusculo, faixa)}")
+    # Recortes pra conferência visual do botão aceso.
+    from PIL import Image
+    for nome, caminho in (("maiusculo", maiusculo), ("minusculo", minusculo)):
+        Image.open(caminho).crop(faixa).save(
+            t.saida / f"caixa-sel-recorte-{nome}.png")
+    t.tecla("Escape")
+
+
+def cenario_titulo_uma_linha(t):
+    """Foto do Elton: título era uma linha só; digitando
+    até quebrar, a primeira linha fica imóvel e o bloco
+    cresce só pra baixo, sem cortar a primeira."""
+    t.abrir(t.saida / "titulo-uma-linha.pdf")
+    t.clicar(326, 75)
+    time.sleep(0.8)
+    base = t.captura("titulo1-01-antes")
+    x, y = t.pdf_xy(300, 114)
+    t.duplo(x, y)
+    time.sleep(0.5)
+    t.tecla("ctrl+End")
+    time.sleep(0.3)
+    aberto = t.captura("titulo1-02-editando")
+    t.digitar("oooooooooooo")
+    time.sleep(0.8)
+    crescido = t.captura("titulo1-03-crescido")
+    # Faixa da primeira linha na tela (título a 100%).
+    ox, oy = t.origem
+    faixa1 = (ox + 70, oy + 100, ox + 405, oy + 132)
+    dif1 = tinta_diferente(aberto, crescido, faixa1)
+    registrar("titulo 1 linha: primeira linha imovel ao quebrar",
+              dif1 < 400, f"tinta primeira linha={dif1}")
+    # Moldura laranja cresce pra baixo: topo igual, base desce.
+    regiao = (ox + 40, oy + 80, ox + 560, oy + 220)
+    moldura_aberto = bbox_cor(aberto, regiao, (230, 126, 34))
+    moldura_crescido = bbox_cor(crescido, regiao, (230, 126, 34))
+    registrar("titulo 1 linha: moldura cresce pra baixo sem subir",
+              bool(moldura_aberto and moldura_crescido)
+              and abs(moldura_crescido[1] - moldura_aberto[1]) <= 3
+              and moldura_crescido[3] > moldura_aberto[3] + 8,
+              f"aberto={moldura_aberto} crescido={moldura_crescido}")
+    # Segunda linha dentro da moldura: tinta abaixo da
+    # primeira e acima da base da moldura crescida.
+    if moldura_crescido:
+        faixa2 = (regiao[0], regiao[1] + moldura_aberto[3] + 2,
+                  regiao[2], regiao[1] + moldura_crescido[3])
+        largura, altura = bbox_tinta(crescido, faixa2)
+        registrar("titulo 1 linha: segunda linha dentro da moldura",
+                  largura > 30 and altura > 5,
+                  f"tinta segunda linha {largura}x{altura}")
+    t.tecla("Escape")
+
+
 def cenario_reais(t):
     pasta = Path.home() / "workspace/user/files"
     for nome in ("CURRICULO-copia.pdf", "nossa_SENHORA_APARECIDA.pdf",
@@ -1009,7 +1135,8 @@ def cenario_reconhecimento(t):
     env = dict(os.environ,
                BIGPDFEDITOR_PDFIUM=str(RAIZ / "pdfium/libpdfium.so"))
     r = subprocess.run(
-        [str(medidor), str(t.saida / "sujeira.pdf"),
+        [str(medidor), str(t.saida / "chave.pdf"),
+         str(t.saida / "sujeira.pdf"),
          str(t.saida / "misturado.pdf"),
          str(t.saida / "telefone.pdf"),
          str(RAIZ / "testes/ficha-ficticia.pdf")],
@@ -1024,6 +1151,10 @@ def cenario_reconhecimento(t):
               "campos=6 caixinhas=3 imagens=1" in r.stdout)
     registrar("reconhecimento: telefone 4 campos, 2 caixinhas",
               "campos=4 caixinhas=2" in r.stdout)
+    registrar("reconhecimento: chave de estilo sem engolir vizinho",
+              "chave.pdf" in r.stdout
+              and "blocos=8" in r.stdout.split("chave.pdf")[1].split("==")[0],
+              "casa|GRANDE|casa + AULA|29 + a|ONU|anunciou")
 
 
 def main():
@@ -1062,6 +1193,8 @@ def main():
         cenario_guias(t)
         cenario_caixa_enter_encolhida(t)
         cenario_titulo(t)
+        cenario_caixa_selecionada(t)
+        cenario_titulo_uma_linha(t)
         cenario_design_barra(t)
         cenario_reconhecimento(t)
         if args.reais:

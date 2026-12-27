@@ -334,7 +334,48 @@ pub(in super::super) fn atualizar(app: &Compartilhado, widgets: &Tela) {
                 )),
                 _ => None,
             };
+            // Caixa atual pro painel vir selecionado: trecho
+            // selecionado no editor manda; sem trecho, o
+            // bloco/campo inteiro. Trocar de bloco passa por
+            // aqui e atualiza na hora.
+            let caixa_atual = {
+                let trecho = |texto: &str, faixa: Option<(usize, usize)>| -> String {
+                    match faixa {
+                        Some((de, ate)) if de < ate => {
+                            texto.chars().skip(de).take(ate - de).collect()
+                        }
+                        _ => texto.to_string(),
+                    }
+                };
+                match a.selecao {
+                    Selecao::Bloco(i) => a.estado.blocos.get(i).and_then(|b| {
+                        let faixa = if a.editando_bloco {
+                            widgets
+                                .texto
+                                .buffer()
+                                .selection_bounds()
+                                .map(|(de, ate)| (de.offset() as usize, ate.offset() as usize))
+                        } else {
+                            None
+                        };
+                        caixa_do_texto(&trecho(&b.texto, faixa))
+                    }),
+                    Selecao::Campo(i) => a.estado.campos.get(i).and_then(|c| {
+                        let faixa = if a.editando_campo {
+                            widgets
+                                .entrada
+                                .selection_bounds()
+                                .map(|(de, ate)| (de as usize, ate as usize))
+                        } else {
+                            None
+                        };
+                        caixa_do_texto(&trecho(&c.texto, faixa))
+                    }),
+                    _ => None,
+                }
+            };
             PainelExtras {
+                caixa_atual,
                 dados,
                 campo_tem_texto,
                 eh_campo: matches!(a.selecao, Selecao::Campo(_)),

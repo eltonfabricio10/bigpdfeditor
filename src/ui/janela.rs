@@ -655,52 +655,11 @@ impl App {
 // Barra de formatação
 // ---------------------------------------------------------------------
 
-/// Caixa do texto: 0 maiúsculas, 1 minúsculas, 2 primeira
-/// letra de cada frase maiúscula, 3 título (cada palavra).
-/// Pura e testável; acento acompanha a letra.
+/// Caixa do texto: a conta mora no modelo
+/// (`transformar_caixa_texto`), a mesma que detecta a
+/// opção atual pro painel vir selecionado.
 fn transformar_caixa(texto: &str, tipo: u8) -> String {
-    match tipo {
-        0 => texto.to_uppercase(),
-        1 => texto.to_lowercase(),
-        2 => {
-            let mut saida = String::with_capacity(texto.len());
-            let mut inicio_frase = true;
-            for c in texto.chars() {
-                if c.is_alphabetic() {
-                    if inicio_frase {
-                        saida.extend(c.to_uppercase());
-                        inicio_frase = false;
-                    } else {
-                        saida.extend(c.to_lowercase());
-                    }
-                } else {
-                    saida.push(c);
-                    if matches!(c, '.' | '!' | '?' | '\n') {
-                        inicio_frase = true;
-                    }
-                }
-            }
-            saida
-        }
-        _ => {
-            let mut saida = String::with_capacity(texto.len());
-            let mut inicio_palavra = true;
-            for c in texto.chars() {
-                if c.is_alphabetic() {
-                    if inicio_palavra {
-                        saida.extend(c.to_uppercase());
-                        inicio_palavra = false;
-                    } else {
-                        saida.extend(c.to_lowercase());
-                    }
-                } else {
-                    saida.push(c);
-                    inicio_palavra = true;
-                }
-            }
-            saida
-        }
-    }
+    bigpdfeditor::modelo::transformar_caixa_texto(texto, tipo)
 }
 
 /// Troca a caixa do bloco/campo selecionado — ou só do

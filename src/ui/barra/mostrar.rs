@@ -601,6 +601,12 @@ impl Barra {
         self.negrito.set_active(formato.negrito);
         self.italico.set_active(formato.italico);
         self.sublinhado.set_active(formato.sublinhado);
+        // Opção de caixa vem selecionada conforme o bloco/
+        // trecho (Elton: “e a opção de caixa vir
+        // selecionado”); mista sem padrão não acende nenhuma.
+        for (i, botao) in self.botoes_caixa.iter().enumerate() {
+            botao.set_active(extras.caixa_atual == Some(i as u8));
+        }
         let ativo = match formato.alinhamento {
             Alinhamento::Esquerda => 0,
             Alinhamento::Centro => 1,

@@ -19,8 +19,28 @@ altera o texto, partindo das métricas originais.
   título é um bloco, item de lista outro; rótulo e campo
   não se fundem com o parágrafo vizinho; célula, legenda,
   cabeçalho, rodapé e número de página são blocos próprios.
-  Dentro do parágrafo, **normal, negrito, tamanho, peso e
-  tipo de fonte separam bloco** — decisão do Elton depois
+  Dentro do parágrafo, a divisão usa a **chave completa de
+  estilo** (Elton, 2026-12-27: “vc tem que analisar tipo,
+  tamanho, cor, peso, case”): **tipo de fonte, tamanho,
+  cor, peso e caixa (case — maiúscula/minúscula/small
+  caps) analisados juntos**; mudou qualquer um de verdade,
+  é outro bloco. Palavra toda maiúscula, sigla e número
+  junto de maiúscula têm bloco próprio e nunca são
+  engolidos pelo vizinho; palavra capitalizada de frase/
+  título é caixa normal e não pica a palavra; marcador de
+  lista e ano no parágrafo não picam o bloco. A fusão de
+  small caps é só **dentro da mesma palavra**, quando
+  tipo/cor/peso/linha de base batem e a diferença é só o
+  desenho da caixa com tamanho próximo — palavra separada,
+  número e sigla vizinha nunca fundem. No painel, a opção
+  de caixa (AA aa Aa Aa) vem **já selecionada** conforme o
+  bloco ou o trecho selecionado; caixa mista sem padrão
+  não acende nenhuma, sem mentir, e palavra única
+  capitalizada acende a de título. Título de uma linha só
+  que cresce digitando mantém a primeira linha exatamente
+  onde estava e cresce só pra baixo, sem cortar nem
+  requebrar a primeira. Normal, negrito, tamanho, peso e
+  tipo de fonte separam bloco — decisão do Elton depois
   de testar o bloco inteiro com trechos dentro na v1.0.39
   (“tava melhor bloco a bloco”): o parágrafo justificado
   com recuo abria quebrado no editor. A divisão é

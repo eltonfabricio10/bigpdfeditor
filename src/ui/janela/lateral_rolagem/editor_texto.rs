@@ -74,6 +74,10 @@ pub(in super::super::super) fn aplicar_tamanho_absoluto(
     let mut desc = gtk4::pango::FontDescription::new();
     desc.set_absolute_size(tamanho_px.max(1.0) * gtk4::pango::SCALE as f64);
     tag.set_font_desc(Some(&desc));
+    // Sem hífen inventado na quebra por caractere do
+    // título de uma linha: o excesso desce limpo, igual
+    // à prévia/cópia (foto do Elton).
+    tag.set_insert_hyphens(false);
     let (inicio, fim) = buffer.bounds();
     buffer.apply_tag(&tag, &inicio, &fim);
 }

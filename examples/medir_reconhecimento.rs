@@ -110,6 +110,22 @@ fn main() {
                     }
                 }
             }
+            if std::env::var_os("MEDIR_BLOCOS").is_some() {
+                for b in &blocos {
+                    println!(
+                        "    bloco p{} ({:.0},{:.0} {:.0}x{:.0}) tam={:.1} negrito={} fonte={:?} {:?}",
+                        pagina + 1,
+                        b.area.x,
+                        b.area.y,
+                        b.area.largura,
+                        b.area.altura,
+                        b.formato.tamanho,
+                        b.formato.negrito,
+                        b.fonte_original,
+                        b.texto.chars().take(90).collect::<String>()
+                    );
+                }
+            }
             println!(
                 "  p{}: trechos={} linhas={} blocos={} campos={} caixinhas={} imagens={} caminhos={} sobrep_fortes={} blocos_vazios={} chars_fora={}",
                 pagina + 1,

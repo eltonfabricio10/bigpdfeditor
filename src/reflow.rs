@@ -665,6 +665,47 @@ pub fn linhas_do_bloco(
         && chars[prefixo..]
             .iter()
             .all(|c| matches!(c, ' ' | '\t' | '\u{00a0}' | '\n'));
+    // Título de uma linha só que cresce digitando no fim
+    // (foto do Elton): a primeira linha fica exatamente a
+    // original e o acréscimo desce pra linha de baixo —
+    // refluir derrubava a última palavra inteira pra
+    // segunda linha e a primeira mexia/cortava. Só
+    // acréscimo no fim ancora; reescrita refluí normal.
+    if bloco.quebras_originais.is_empty()
+        && bloco.largura_extra == 0.0
+        && !bloco.texto_original.contains('\n')
+        && linhas_originais_bloco(bloco) <= 1.0
+        && bloco.texto.len() > bloco.texto_original.len()
+        && bloco.texto.starts_with(&bloco.texto_original)
+        && medir(&bloco.texto) > largura * 0.98
+    {
+        let acrescimo = &bloco.texto[bloco.texto_original.len()..];
+        let (acrescimo, desloc) = match acrescimo.strip_prefix(' ') {
+            Some(resto) => (resto, 1),
+            None => (acrescimo, 0),
+        };
+        let mut linhas = vec![LinhaQuebrada {
+            texto: bloco.texto_original.clone(),
+            primeira: true,
+            inicio: 0,
+        }];
+        if !acrescimo.trim().is_empty() {
+            for quebrada in quebrar_paragrafo_medido(acrescimo, largura, formato, medir) {
+                linhas.push(LinhaQuebrada {
+                    texto: quebrada.texto,
+                    primeira: false,
+                    inicio: original.len() + desloc + quebrada.inicio,
+                });
+            }
+        } else {
+            linhas.push(LinhaQuebrada {
+                texto: String::new(),
+                primeira: false,
+                inicio: original.len(),
+            });
+        }
+        return linhas;
+    }
     let aplicavel = !bloco.quebras_originais.is_empty()
         && bloco.largura_extra == 0.0
         && (edicao_pequena || so_branco_no_fim);

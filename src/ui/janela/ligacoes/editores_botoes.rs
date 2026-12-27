@@ -70,6 +70,27 @@ pub(super) fn ligar_editores_botoes(app: &Compartilhado, widgets: &Tela, botoes:
             focar_selecao(&app, &widgets2);
         });
     }
+    // Seleção dentro do editor muda a caixa atual do
+    // painel na hora (opção de caixa selecionada reflete
+    // o trecho, não só o bloco inteiro).
+    {
+        let app_sel = app.clone();
+        let widgets_sel = widgets.clone();
+        widgets
+            .texto
+            .buffer()
+            .connect_notify_local(Some("selection-bound"), move |_, _| {
+                if !widgets_sel.sincronizando.get() {
+                    atualizar(&app_sel, &widgets_sel);
+                }
+            });
+        // Campo de preencher sem notify de seleção:
+        // atualizar no meio da digitação relia o valor
+        // antigo do estado e apagava a letra recém-
+        // digitada (arnês: telefone/declaração/ficha).
+        // A caixa do campo inteiro atualiza ao trocar de
+        // campo, pelo atualizar normal.
+    }
     // Bloco de editar: digitar com debounce (Enter só quebra a linha,
     // que é o comportamento natural do TextView sem respiro extra).
     {

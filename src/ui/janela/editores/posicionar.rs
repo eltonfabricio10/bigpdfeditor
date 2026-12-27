@@ -29,6 +29,7 @@ pub(in super::super::super) fn posicionar_editores(app: &Compartilhado, widgets:
             margem_topo_px: i32,
             abaixo_px: i32,
             justificacao: gtk4::Justification,
+            quebra_caractere: bool,
             trechos: Vec<TrechoEstilo>,
             espacamento: (f64, f64),
             justificado: Vec<(usize, f64)>,
@@ -421,11 +422,29 @@ pub(in super::super::super) fn posicionar_editores(app: &Compartilhado, widgets:
                             * fator_pango_editor(
                                 widgets,
                                 bloco,
-                                largura_editor,
+                                // Linha única original: fator
+                                // mira a largura de abertura.
+                                // Mirar a caixa alargada ao
+                                // digitar relaxava o encolhi-
+                                // mento e a primeira linha
+                                // crescia/mexia ao quebrar pra
+                                // segunda (foto do Elton).
+                                if reflow::linhas_originais_bloco(bloco) <= 1.0 {
+                                    bloco.largura_atual()
+                                } else {
+                                    largura_editor
+                                },
                                 a.zoom,
                                 &a,
                             ))
                         .max(1.0),
+                        // Linha única original crescendo:
+                        // quebra por caractere, o excesso
+                        // desce e a primeira linha fica a
+                        // original — quebra por palavra
+                        // derrubava a última palavra inteira
+                        // e a primeira mexia (foto do Elton).
+                        quebra_caractere: !multilinha,
                         trechos: bloco.trechos.clone(),
                         espacamento: (
                             bloco.formato.espacamento_letras,
@@ -561,6 +580,7 @@ pub(in super::super::super) fn posicionar_editores(app: &Compartilhado, widgets:
             margem_topo_px,
             abaixo_px,
             justificacao,
+            quebra_caractere,
             trechos,
             espacamento,
             justificado,
@@ -579,6 +599,11 @@ pub(in super::super::super) fn posicionar_editores(app: &Compartilhado, widgets:
             // recuava toda linha da abertura com quebra dura.
             widgets.texto.set_indent(0);
             widgets.texto.set_justification(justificacao);
+            widgets.texto.set_wrap_mode(if quebra_caractere {
+                gtk4::WrapMode::Char
+            } else {
+                gtk4::WrapMode::WordChar
+            });
             let buffer = widgets.texto.buffer();
             let (inicio, fim) = buffer.bounds();
             if buffer.text(&inicio, &fim, false) != texto {

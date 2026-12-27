@@ -139,6 +139,11 @@ pub struct PainelExtras {
     /// fingindo que funciona.
     pub pode_modificar: bool,
     pub pode_preencher: bool,
+    /// Caixa atual do bloco/trecho selecionado (0 AA,
+    /// 1 aa, 2 frase, 3 título), pra opção vir
+    /// selecionada no painel; `None` = mista sem padrão,
+    /// nenhuma acende.
+    pub caixa_atual: Option<u8>,
 }
 
 /// Fontes reais do sistema: (nome, monoespaçada).
@@ -191,7 +196,7 @@ pub struct Barra {
     negrito: gtk4::ToggleButton,
     italico: gtk4::ToggleButton,
     sublinhado: gtk4::ToggleButton,
-    botoes_caixa: [gtk4::Button; 4],
+    botoes_caixa: [gtk4::ToggleButton; 4],
     alinhamentos: [gtk4::ToggleButton; 4],
     aplicar_todos: gtk4::Button,
     botao_dado: gtk4::Button,
@@ -251,8 +256,8 @@ fn botao_alternar(icone: &str, dica: &str) -> gtk4::ToggleButton {
 
 /// Botão de caixa do texto: rótulo curto (AA/aa/Aa) no
 /// botão, nome inteiro na dica e no acessível.
-fn botao_caixa(rotulo: &str, dica: &str) -> gtk4::Button {
-    let botao = gtk4::Button::with_label(rotulo);
+fn botao_caixa(rotulo: &str, dica: &str) -> gtk4::ToggleButton {
+    let botao = gtk4::ToggleButton::with_label(rotulo);
     botao.set_tooltip_text(Some(dica));
     botao.update_property(&[gtk4::accessible::Property::Label(dica)]);
     botao

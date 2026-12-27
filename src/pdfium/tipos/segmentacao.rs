@@ -81,11 +81,23 @@ fn filtrar_sujeira(originais: Vec<Bloco>) -> Vec<Bloco> {
 
 /// Small caps de mentira já chega picado do agrupamento
 /// inicial ("A" grande + "ULA" menor = 2 blocos, título
-/// desmontando ao editar, vídeo do Elton). Vizinhos na
-/// mesma linha de base, colados, mesma fonte/cor/peso,
-/// caixa alta e tamanhos próximos fundem num bloco só;
-/// os tamanhos reais ficam nos trechos de estilo.
+/// desmontando ao editar, vídeo do Elton). A fusão é só
+/// dentro da mesma palavra: vizinhos colados como letra
+/// (vão de letra, não de palavra), mesma linha de base,
+/// mesmo tipo/cor/peso, caixa alta dos dois lados e
+/// tamanhos próximos. Palavra separada, número e sigla
+/// vizinha nunca são engolidos (Elton, 2026-12-27:
+/// “algumas coisas perderam bloco provavelmente por
+/// causa da maiuscula” — a fusão larga comia o “29” do
+/// título e juntava as palavras do título num bloco só).
+/// Os tamanhos reais ficam nos trechos de estilo.
 fn fundir_small_caps(originais: Vec<Bloco>) -> Vec<Bloco> {
+    let palavra_alta = |texto: &str| {
+        let texto = texto.trim();
+        !texto.is_empty()
+            && !texto.contains(char::is_whitespace)
+            && texto.chars().all(|c| c.is_uppercase())
+    };
     let mut saida: Vec<Bloco> = Vec::new();
     for bloco in originais {
         let fundir = saida.last().is_some_and(|antes: &Bloco| {
@@ -93,10 +105,11 @@ fn fundir_small_caps(originais: Vec<Bloco>) -> Vec<Bloco> {
                 antes.formato.tamanho.min(bloco.formato.tamanho),
                 antes.formato.tamanho.max(bloco.formato.tamanho),
             );
+            let gap = bloco.area.x - antes.area.direita();
             antes.pagina == bloco.pagina
-                && (antes.area.baixo() - bloco.area.baixo()).abs() <= 1.5
-                && bloco.area.x - antes.area.direita() >= -2.0
-                && bloco.area.x - antes.area.direita() < maior * 0.35
+                && (antes.area.baixo() - bloco.area.baixo()).abs() <= (maior * 0.18).max(1.5)
+                && gap >= -2.0
+                && gap < maior * 0.14
                 && antes.formato.familia == bloco.formato.familia
                 && antes.formato.negrito == bloco.formato.negrito
                 && antes.formato.italico == bloco.formato.italico
@@ -104,22 +117,15 @@ fn fundir_small_caps(originais: Vec<Bloco>) -> Vec<Bloco> {
                 && maior > 0.0
                 && menor / maior >= 0.62
                 && (antes.formato.tamanho - bloco.formato.tamanho).abs() > 0.6
-                && antes.texto.chars().last().is_some_and(|c| c.is_uppercase())
-                && bloco.texto.chars().next().is_some_and(|c| c.is_uppercase())
+                && palavra_alta(&antes.texto)
+                && palavra_alta(&bloco.texto)
         });
         if fundir {
             let antes = saida.last_mut().expect("vizinho existe");
-            let gap = bloco.area.x - antes.area.direita();
-            let separador = if gap < antes.formato.tamanho.max(bloco.formato.tamanho) * 0.2 {
-                ""
-            } else {
-                " "
-            };
-            antes.texto = format!("{}{separador}{}", antes.texto, bloco.texto);
-            antes.texto_original = format!(
-                "{}{separador}{}",
-                antes.texto_original, bloco.texto_original
-            );
+            // Mesma palavra: sem separador, nunca espaço
+            // inventado entre pedaços da palavra.
+            antes.texto = format!("{}{}", antes.texto, bloco.texto);
+            antes.texto_original = format!("{}{}", antes.texto_original, bloco.texto_original);
             let x = antes.area.x.min(bloco.area.x);
             let y = antes.area.y.min(bloco.area.y);
             antes.area = Retangulo::new(
@@ -136,15 +142,34 @@ fn fundir_small_caps(originais: Vec<Bloco>) -> Vec<Bloco> {
     saida
 }
 
-/// Chave homogênea de um glifo: mudou qualquer item, é
-/// outro bloco. Tamanho/elevação em meios-pontos pra ruído
-/// de medição não picar; cor exata; fonte pelo nome sem
-/// etiqueta de subset.
+/// Caixa do glifo na chave de estilo (Elton, 2026-12-27:
+/// “vc tem que analisar tipo, tamanho, cor, peso, case”).
+/// Alta é palavra toda maiúscula (sigla, título, small
+/// caps); número é corrida de dígitos, objeto próprio
+/// ao lado de letra; o resto é caixa normal — palavra
+/// capitalizada de frase/título (“Brasil”, “Nossa
+/// Senhora”) é caixa normal e não pica a palavra.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum CaixaGlifo {
+    Normal,
+    Alta,
+    Numero,
+}
+
+/// Chave homogênea de um glifo — tipo, tamanho, cor,
+/// peso e caixa analisados juntos: mudou qualquer um de
+/// verdade, é outro bloco. Tamanho/elevação em
+/// meios-pontos pra ruído de medição não picar; cor
+/// exata; tipo pelo nome sem etiqueta de subset; peso
+/// tipográfico arredondado à centena (400 normal, 500
+/// médio, 700 negrito separam mesmo com o mesmo nome).
 #[derive(Clone, PartialEq)]
 struct ChaveEstilo {
     fonte: String,
     tamanho_meio: i64,
     cor: (u8, u8, u8),
+    peso: i32,
+    caixa: CaixaGlifo,
     negrito: bool,
     italico: bool,
     elevacao_meio: i64,
@@ -164,6 +189,11 @@ struct GlifoCasado {
     /// Nome real da fonte deste glifo, pro bloco do
     /// segmento mostrar/usar a fonte dele, não a dominante.
     fonte_nome: String,
+    /// Small caps da mesma palavra que o agrupamento
+    /// inicial separou com espaço inventado (“A ULA”):
+    /// vão de letra, não de palavra — não separa na
+    /// partição e o espaço inventado sai do texto.
+    mesma_palavra_anterior: bool,
 }
 
 /// Nome da fonte pra chave homogênea: só letras/números
@@ -176,6 +206,98 @@ fn chave_nome_fonte(nome: &str) -> String {
         .filter(|c| c.is_alphanumeric())
         .flat_map(|c| c.to_lowercase())
         .collect()
+}
+
+/// Caixa de cada posição do texto do bloco, pela palavra
+/// que contém a posição: palavra toda maiúscula é Alta
+/// (letra única maiúscula só é Alta se a palavra vizinha
+/// também for — o “A” de “PARA AJUDAR A LEMBRAR”; o “A”
+/// de “A casa” é caixa normal), corrida de dígitos é
+/// Numero, o resto é Normal. Pontuação herda a caixa da
+/// letra anterior, pra não virar bloco sozinha.
+fn caixas_do_texto(chars: &[char]) -> Vec<CaixaGlifo> {
+    // Palavras: corridas alfanuméricas com (início, fim).
+    let mut palavras: Vec<(usize, usize)> = Vec::new();
+    let mut i = 0;
+    while i < chars.len() {
+        if chars[i].is_alphanumeric() {
+            let inicio = i;
+            while i < chars.len() && chars[i].is_alphanumeric() {
+                i += 1;
+            }
+            palavras.push((inicio, i));
+        } else {
+            i += 1;
+        }
+    }
+    let alta_bruta = |inicio: usize, fim: usize| {
+        let letras: Vec<char> = chars[inicio..fim]
+            .iter()
+            .copied()
+            .filter(|c| c.is_alphabetic())
+            .collect();
+        !letras.is_empty() && letras.iter().all(|c| c.is_uppercase())
+    };
+    let mut caixas = vec![CaixaGlifo::Normal; chars.len()];
+    for (indice, &(inicio, fim)) in palavras.iter().enumerate() {
+        let token = &chars[inicio..fim];
+        let caixa = if token.iter().all(|c| c.is_ascii_digit()) {
+            CaixaGlifo::Numero
+        } else if alta_bruta(inicio, fim)
+            && (fim - inicio >= 2
+                || [indice.checked_sub(1), Some(indice + 1)]
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|j| palavras.get(j))
+                    .any(|&(a, b)| b - a >= 2 && alta_bruta(a, b)))
+        {
+            CaixaGlifo::Alta
+        } else {
+            CaixaGlifo::Normal
+        };
+        for item in caixas.iter_mut().take(fim).skip(inicio) {
+            *item = caixa;
+        }
+    }
+    // Pontuação/espaço herda a anterior; no começo, a próxima.
+    let mut ultima = CaixaGlifo::Normal;
+    for i in 0..chars.len() {
+        if chars[i].is_alphanumeric() {
+            ultima = caixas[i];
+        } else {
+            caixas[i] = ultima;
+        }
+    }
+    caixas
+}
+
+/// Duas chaves são o mesmo estilo? Tipo, tamanho, cor,
+/// peso, negrito, itálico, elevação e espaçamento exatos;
+/// caixa com equivalência: número cola em caixa normal
+/// (marcador de lista “1.” e ano no parágrafo não picam
+/// o bloco), mas separa de caixa alta (“AULA” x “29”).
+/// Caixa só separa na mesma linha: sigla no fim do item
+/// (“... Socorro -” / “SP” na linha seguinte) não parte
+/// o item em dois blocos.
+fn mesma_chave(a: &ChaveEstilo, b: &ChaveEstilo, mesma_linha: bool) -> bool {
+    let caixa_igual = if mesma_linha {
+        a.caixa == b.caixa
+            || matches!(
+                (a.caixa, b.caixa),
+                (CaixaGlifo::Normal, CaixaGlifo::Numero) | (CaixaGlifo::Numero, CaixaGlifo::Normal)
+            )
+    } else {
+        true
+    };
+    caixa_igual
+        && a.fonte == b.fonte
+        && a.tamanho_meio == b.tamanho_meio
+        && a.cor == b.cor
+        && a.peso == b.peso
+        && a.negrito == b.negrito
+        && a.italico == b.italico
+        && a.elevacao_meio == b.elevacao_meio
+        && a.espacamento == b.espacamento
 }
 
 fn aplicar_e_segmentar(bloco: &mut Bloco, trechos: &[Trecho], saida: &mut Vec<Bloco>) {
@@ -348,6 +470,7 @@ fn aplicar_e_segmentar(bloco: &mut Bloco, trechos: &[Trecho], saida: &mut Vec<Bl
         linha.sort_by(|a, b| a.area.x.total_cmp(&b.area.x));
         do_bloco.extend(linha);
     }
+    let caixas_bloco = caixas_do_texto(&bloco.texto.chars().collect::<Vec<char>>());
     let mut glifos: Vec<GlifoCasado> = Vec::new();
     let mut cursor = 0usize;
     for t in &do_bloco {
@@ -392,6 +515,13 @@ fn aplicar_e_segmentar(bloco: &mut Bloco, trechos: &[Trecho], saida: &mut Vec<Bl
             0.0
         };
         let inicio = bloco.texto[..inicio_byte].chars().count();
+        let peso = if t.fonte.peso > 0 {
+            ((t.fonte.peso + 50) / 100 * 100).clamp(100, 900)
+        } else if formato_t.negrito {
+            700
+        } else {
+            400
+        };
         glifos.push(GlifoCasado {
             inicio,
             fim: inicio + mostrado.chars().count(),
@@ -400,6 +530,11 @@ fn aplicar_e_segmentar(bloco: &mut Bloco, trechos: &[Trecho], saida: &mut Vec<Bl
                 fonte: chave_nome_fonte(&t.fonte.nome),
                 tamanho_meio: (formato_t.tamanho * 2.0).round() as i64,
                 cor: (t.cor.r, t.cor.g, t.cor.b),
+                peso,
+                caixa: caixas_bloco
+                    .get(inicio)
+                    .copied()
+                    .unwrap_or(CaixaGlifo::Normal),
                 negrito: formato_t.negrito,
                 italico: formato_t.italico,
                 elevacao_meio: (elevacao * 2.0).round() as i64,
@@ -407,6 +542,7 @@ fn aplicar_e_segmentar(bloco: &mut Bloco, trechos: &[Trecho], saida: &mut Vec<Bl
             },
             formato: formato_t,
             fonte_nome: t.fonte.nome.clone(),
+            mesma_palavra_anterior: false,
         });
     }
     // Espaçamento estimado: folga entre a tinta deste glifo
@@ -461,45 +597,60 @@ fn aplicar_e_segmentar(bloco: &mut Bloco, trechos: &[Trecho], saida: &mut Vec<Bl
     // com trechos dentro, caminho já provado.
     let chars_bloco: Vec<char> = bloco.texto.chars().collect();
     // Small caps de mentira (título "AULA 29" da Aula 29):
-    // primeira letra grande, resto menor, mesma fonte/cor/
-    // peso e mesma linha de base, sem espaço entre elas.
-    // Picar por tamanho criava caixinha de uma letra ("A")
-    // editável separada e o título desmontava digitando.
-    // Mesma palavra em caixa alta com tamanhos próximos é
-    // um bloco só; o tamanho real de cada trecho continua
-    // nos trechos de estilo. Título x subtítulo (linhas
-    // diferentes, com espaço/quebra) segue separado.
+    // primeira letra grande, resto menor, mesmo tipo/cor/
+    // peso/caixa e mesma linha de base, colados como letra
+    // dentro da mesma palavra. Picar por tamanho criava
+    // caixinha de uma letra ("A") editável separada e o
+    // título desmontava digitando; fundir além da palavra
+    // engolia vizinho, número e palavra separada (Elton,
+    // 2026-12-27). Só dentro da palavra: sem espaço entre
+    // os glifos, vão de letra (não de palavra), caixa alta
+    // dos dois lados — o tamanho real de cada trecho
+    // continua nos trechos de estilo. A base tolera a
+    // cedilha do Ç, que desce abaixo da linha (“PARTICI-
+    // PAÇÕES” partia no Ç com tolerância fixa de 1,5pt).
     for i in 1..glifos.len() {
         let (antes, depois) = glifos.split_at_mut(i);
         let (a, b) = (&mut antes[i - 1], &mut depois[0]);
-        // Agrupamento inicial põe espaço entre "A" e "ULA";
-        // geometricamente estão colados (gap de letra).
-        let mesma_palavra = (a.fim == b.inicio || a.fim + 1 == b.inicio)
-            && b.area.x - a.area.direita() < a.formato.tamanho.max(b.formato.tamanho) * 0.35
-            && chars_bloco.get(a.inicio).is_some_and(|c| c.is_uppercase())
-            && chars_bloco.get(b.inicio).is_some_and(|c| c.is_uppercase())
+        let maior = a.formato.tamanho.max(b.formato.tamanho);
+        // Espaço inventado pelo agrupamento inicial entre
+        // pedaços da palavra (“A ULA”): só vale com vão de
+        // letra de verdade, nunca vão de palavra.
+        let espaco_inventado = a.fim + 1 == b.inicio
+            && chars_bloco.get(a.fim) == Some(&' ')
+            && b.area.x - a.area.direita() < maior * 0.14;
+        let mesma_palavra = (a.fim == b.inicio && b.area.x - a.area.direita() < maior * 0.35
+            || espaco_inventado)
+            && a.chave.caixa == CaixaGlifo::Alta
+            && b.chave.caixa == CaixaGlifo::Alta
             && a.chave.fonte == b.chave.fonte
             && a.chave.cor == b.chave.cor
+            && a.chave.peso == b.chave.peso
             && a.chave.negrito == b.chave.negrito
             && a.chave.italico == b.chave.italico
-            && a.chave.elevacao_meio == b.chave.elevacao_meio
-            && (a.area.baixo() - b.area.baixo()).abs() <= 1.5;
-        let (menor, maior) = (
-            a.formato.tamanho.min(b.formato.tamanho),
-            a.formato.tamanho.max(b.formato.tamanho),
-        );
+            && (a.area.baixo() - b.area.baixo()).abs() <= (maior * 0.3).max(1.5);
+        let menor = a.formato.tamanho.min(b.formato.tamanho);
         if mesma_palavra && maior > 0.0 && menor / maior >= 0.62 {
             let tamanho = a.chave.tamanho_meio.max(b.chave.tamanho_meio);
             a.chave.tamanho_meio = tamanho;
             b.chave.tamanho_meio = tamanho;
             b.chave.espacamento = a.chave.espacamento;
+            if espaco_inventado {
+                b.mesma_palavra_anterior = true;
+            }
         }
     }
     let cobertura_total = chars_bloco
         .iter()
         .enumerate()
         .all(|(i, c)| c.is_whitespace() || glifos.iter().any(|g| g.inicio <= i && i < g.fim));
-    let misturado = glifos.windows(2).any(|par| par[0].chave != par[1].chave);
+    let misturado = glifos.windows(2).any(|par| par[0].chave != par[1].chave)
+        || glifos.windows(2).any(|par| {
+            par[0].chave.caixa == CaixaGlifo::Alta
+                && par[1].chave.caixa == CaixaGlifo::Alta
+                && par[1].inicio > par[0].fim
+                && !par[1].mesma_palavra_anterior
+        });
     if misturado && cobertura_total && particionar_por_estilo(bloco, &glifos, saida) {
         return;
     }
@@ -611,7 +762,20 @@ fn particionar_por_estilo(bloco: &Bloco, glifos: &[GlifoCasado], saida: &mut Vec
             .last()
             .and_then(|s: &Vec<usize>| s.last())
             .is_some_and(|ultimo| {
-                glifos[*ultimo].chave == glifos[i].chave && linha_de[*ultimo] == linha_de[i]
+                // Palavra separada em caixa alta de linha
+                // única (título) é bloco próprio, mesmo com
+                // a chave igual à da vizinha: “NOSSA
+                // SENHORA APARECIDA” são três blocos, não um
+                // engolindo os outros. Parágrafo em caixa
+                // alta de várias linhas não pica por palavra.
+                let palavra_alta_separada = total_linhas == 1
+                    && glifos[*ultimo].chave.caixa == CaixaGlifo::Alta
+                    && glifos[i].chave.caixa == CaixaGlifo::Alta
+                    && glifos[i].inicio > glifos[*ultimo].fim
+                    && !glifos[i].mesma_palavra_anterior;
+                mesma_chave(&glifos[*ultimo].chave, &glifos[i].chave, true)
+                    && linha_de[*ultimo] == linha_de[i]
+                    && !palavra_alta_separada
             });
         if continua {
             segmentos.last_mut().unwrap().push(i);
@@ -631,7 +795,7 @@ fn particionar_por_estilo(bloco: &Bloco, glifos: &[GlifoCasado], saida: &mut Vec
         let funde = grupos.last().is_some_and(|grupo: &Vec<usize>| {
             let ultimo = *grupo.last().unwrap();
             let primeiro = segmento[0];
-            glifos[ultimo].chave == glifos[primeiro].chave
+            mesma_chave(&glifos[ultimo].chave, &glifos[primeiro].chave, false)
                 && linha_de[primeiro] == linha_de[ultimo] + 1
                 && segmentos_por_linha[linha_de[ultimo]] == 1
                 && segmentos_por_linha[linha_de[primeiro]] == 1
@@ -687,7 +851,17 @@ fn particionar_por_estilo(bloco: &Bloco, glifos: &[GlifoCasado], saida: &mut Vec
                 }
             }
         }
-        let texto: String = texto_chars.into_iter().collect();
+        // Espaço inventado dentro da palavra small caps
+        // (“A ULA”) sai: o bloco é “AULA”.
+        for par in grupo.windows(2) {
+            if glifos[par[1]].mesma_palavra_anterior {
+                let pos = glifos[par[0]].fim.saturating_sub(inicio);
+                if pos < texto_chars.len() && texto_chars[pos] == ' ' {
+                    texto_chars[pos] = '\0';
+                }
+            }
+        }
+        let texto: String = texto_chars.into_iter().filter(|c| *c != '\0').collect();
         let texto = texto.trim().to_string();
         if texto.is_empty() {
             continue;

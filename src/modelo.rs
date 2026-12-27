@@ -268,6 +268,85 @@ pub fn aplicar_case_original(texto_original: &str, texto: &str) -> String {
     }
 }
 
+/// Caixa do texto: 0 maiúsculas, 1 minúsculas, 2 primeira
+/// letra de cada frase maiúscula, 3 título (cada palavra).
+/// Pura e testável; acento acompanha a letra. É a mesma
+/// conta que o painel usa pra aplicar e pra mostrar a
+/// opção atual selecionada (Elton: “a opção de caixa vir
+/// selecionado”) — uma fonte só da verdade.
+pub fn transformar_caixa_texto(texto: &str, tipo: u8) -> String {
+    match tipo {
+        0 => texto.to_uppercase(),
+        1 => texto.to_lowercase(),
+        2 => {
+            let mut saida = String::with_capacity(texto.len());
+            let mut inicio_frase = true;
+            for c in texto.chars() {
+                if c.is_alphabetic() {
+                    if inicio_frase {
+                        saida.extend(c.to_uppercase());
+                        inicio_frase = false;
+                    } else {
+                        saida.extend(c.to_lowercase());
+                    }
+                } else {
+                    saida.push(c);
+                    if matches!(c, '.' | '!' | '?' | '\n') {
+                        inicio_frase = true;
+                    }
+                }
+            }
+            saida
+        }
+        _ => {
+            let mut saida = String::with_capacity(texto.len());
+            let mut inicio_palavra = true;
+            for c in texto.chars() {
+                if c.is_alphabetic() {
+                    if inicio_palavra {
+                        saida.extend(c.to_uppercase());
+                        inicio_palavra = false;
+                    } else {
+                        saida.extend(c.to_lowercase());
+                    }
+                } else {
+                    saida.push(c);
+                    inicio_palavra = true;
+                }
+            }
+            saida
+        }
+    }
+}
+
+/// Caixa atual do texto, pro painel vir com a opção
+/// selecionada: todo maiúsculo acende AA, todo minúsculo
+/// aa, frase a de primeira maiúscula, título a de título.
+/// Caixa mista sem padrão não acende nenhuma — mostrar a
+/// mais próxima seria mentir sobre o texto. Palavra única
+/// capitalizada (“Primeiro”) é título e frase ao mesmo
+/// tempo; acende título, que é como bloco de uma palavra
+/// se lê no painel.
+pub fn caixa_do_texto(texto: &str) -> Option<u8> {
+    let letras: Vec<char> = texto.chars().filter(|c| c.is_alphabetic()).collect();
+    if letras.is_empty() {
+        return None;
+    }
+    if letras.iter().all(|c| c.is_uppercase()) {
+        return Some(0);
+    }
+    if letras.iter().all(|c| c.is_lowercase()) {
+        return Some(1);
+    }
+    if transformar_caixa_texto(texto, 3) == texto {
+        return Some(3);
+    }
+    if transformar_caixa_texto(texto, 2) == texto {
+        return Some(2);
+    }
+    None
+}
+
 impl Campo {
     /// Área onde o texto preenchido aparece (original +
     /// deslocamento do arrasto).
