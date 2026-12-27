@@ -349,6 +349,47 @@ pub fn largura_bloco(bloco: &Bloco) -> f64 {
 /// prévia mede na fonte de tela, cópia na fonte que embute.
 /// Medir a folga numa e quebrar na outra fazia linha única
 /// editada quebrar em 2 só na cópia e empurrar a página.
+/// Largura disponível na folha pra linha única expandir,
+/// ancorada pelo alinhamento (centro expande pros dois
+/// lados, direita ancora à direita). Sem largura da
+/// página conhecida, só a largura atual.
+pub fn disponivel_linha_unica(bloco: &Bloco) -> f64 {
+    let atual = bloco.largura_atual();
+    if bloco.largura_pagina <= 0.0 {
+        return atual;
+    }
+    let margem = 24.0;
+    let x = bloco.area.x + bloco.deslocamento.0;
+    match bloco.formato.alinhamento {
+        crate::modelo::Alinhamento::Centro => {
+            let centro = x + atual / 2.0;
+            2.0 * (centro - margem).min(bloco.largura_pagina - margem - centro)
+        }
+        crate::modelo::Alinhamento::Direita => x + atual - margem,
+        _ => bloco.largura_pagina - margem - x,
+    }
+    .max(atual)
+}
+
+/// Título de uma linha que já ocupa a largura disponível
+/// e cresce digitando no fim: a primeira linha fica a
+/// original e o acréscimo desce (foto do Elton). Segmento
+/// curto ("29", "CURRÍCULO") não ancora: expande e refluí
+/// igual no editor, na prévia e na cópia — ancorar o
+/// curto separava o original do digitado ao sair da
+/// edição ("comparacao entre editar e sair, saiu do
+/// lugar", fotos do Elton). Uma fonte só da verdade:
+/// editor, prévia e cópia leem esta mesma decisão.
+pub fn ancora_linha_unica(bloco: &Bloco, largura_original: f64) -> bool {
+    bloco.quebras_originais.is_empty()
+        && bloco.largura_extra == 0.0
+        && !bloco.texto_original.contains('\n')
+        && linhas_originais_bloco(bloco) <= 1.0
+        && bloco.texto.len() > bloco.texto_original.len()
+        && bloco.texto.starts_with(&bloco.texto_original)
+        && largura_original > disponivel_linha_unica(bloco) * 0.7
+}
+
 pub fn largura_bloco_com(bloco: &Bloco, medir: &dyn Fn(&str, &Formatacao) -> f64) -> f64 {
     let atual = bloco.largura_atual();
     // Quem mede recebe o formato real: injetar nome da
@@ -402,25 +443,14 @@ pub fn largura_bloco_com(bloco: &Bloco, medir: &dyn Fn(&str, &Formatacao) -> f64
         // a página (vídeo do Elton, Aula 29). Só quebra —
         // e aí empurra sem sobrepor — quando nem na folha
         // cabe em uma linha.
-        let _ = conteudo_original;
-        let margem = 24.0;
-        let x = bloco.area.x + bloco.deslocamento.0;
-        let disponivel = if bloco.largura_pagina > 0.0 {
-            match bloco.formato.alinhamento {
-                crate::modelo::Alinhamento::Centro => {
-                    let centro = x + atual / 2.0;
-                    2.0 * (centro - margem).min(bloco.largura_pagina - margem - centro)
-                }
-                crate::modelo::Alinhamento::Direita => x + atual - margem,
-                _ => bloco.largura_pagina - margem - x,
-            }
-        } else {
-            // Sem largura da página conhecida não expande:
-            // parágrafo sintético de uma linha com texto
-            // longo tem que quebrar e empurrar, não virar
-            // linha única gigante fora da folha.
-            atual
-        };
+        let disponivel = disponivel_linha_unica(bloco);
+        if ancora_linha_unica(bloco, conteudo_original) {
+            // Título longo ancorado: largura é a de
+            // abertura, o acréscimo quebra pra baixo igual
+            // no editor e na prévia — expandir aqui fazia
+            // o editor mostrar uma linha e a prévia duas.
+            return atual.max(conteudo_original);
+        }
         return atual.max(conteudo.min(disponivel.max(atual)));
     }
     if linha_unica_inalterada(bloco) {
@@ -671,12 +701,7 @@ pub fn linhas_do_bloco(
     // refluir derrubava a última palavra inteira pra
     // segunda linha e a primeira mexia/cortava. Só
     // acréscimo no fim ancora; reescrita refluí normal.
-    if bloco.quebras_originais.is_empty()
-        && bloco.largura_extra == 0.0
-        && !bloco.texto_original.contains('\n')
-        && linhas_originais_bloco(bloco) <= 1.0
-        && bloco.texto.len() > bloco.texto_original.len()
-        && bloco.texto.starts_with(&bloco.texto_original)
+    if ancora_linha_unica(bloco, medir(&bloco.texto_original))
         && medir(&bloco.texto) > largura * 0.98
     {
         let acrescimo = &bloco.texto[bloco.texto_original.len()..];

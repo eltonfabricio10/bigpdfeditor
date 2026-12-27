@@ -253,7 +253,13 @@ fn aula29_mesma_area_hover_edicao_selecao() {
         "small caps contou 2 linhas"
     );
     let area = reflow::area_bloco(&titulo);
-    assert_eq!(area, titulo.area, "hover fora da área reconhecida");
+    // A moldura abraça a linha inteira (área reconhecida de
+    // 15 pra fonte 22 cortava o topo da letra, foto do
+    // título maiúsculo): mesma área em hover, edição e
+    // seleção, contendo a reconhecida sem deslocar x/largura.
+    assert_eq!((area.x, area.largura), (titulo.area.x, titulo.area.largura));
+    assert!(area.y <= titulo.area.y && area.baixo() >= titulo.area.baixo());
+    assert_eq!(area.altura, titulo.formato.altura_linha());
     // Editou sem mudar o nº de linhas: mesma caixa exata —
     // a folga de quebra não alarga nem desloca a seleção
     // pós-edição (foto do Elton: Aula 29 editada maior que

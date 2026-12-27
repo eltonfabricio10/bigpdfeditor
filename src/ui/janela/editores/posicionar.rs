@@ -189,7 +189,15 @@ pub(in super::super::super) fn posicionar_editores(app: &Compartilhado, widgets:
                             }
                             .max(reflow::largura_bloco(bloco))
                         };
-                        reflow::largura_bloco(bloco).max((largura_natural + 2.0).min(disponivel))
+                        if reflow::ancora_linha_unica(bloco, bloco.largura_atual()) {
+                            // Título longo ancorado: editor na
+                            // largura de abertura, acréscimo
+                            // desce igual à prévia/cópia.
+                            reflow::largura_bloco(bloco)
+                        } else {
+                            reflow::largura_bloco(bloco)
+                                .max((largura_natural + 2.0).min(disponivel))
+                        }
                     };
                     // Linhas do bloco original também contam:
                     // caixa cortava a última linha quando a
@@ -349,8 +357,18 @@ pub(in super::super::super) fn posicionar_editores(app: &Compartilhado, widgets:
                         // nascia deslocado pra esquerda da tinta
                         // original (currículo: -3px medidos).
                         // Recuo devolve o texto ao x original.
+                        // Editado, não: a caixa já expandiu
+                        // ancorada pelo alinhamento e o recuo
+                        // roubava largura dela — título
+                        // centrado que crescia ("CURRÍCULO
+                        // SIM", foto do Elton) quebrava a
+                        // última letra pra linha de baixo e o
+                        // editor rolava a primeira pra fora
+                        // da moldura. Editado centra/ancora
+                        // na caixa expandida (justificação
+                        // abaixo), igual à prévia.
                         recuo_px: ((bloco.formato.recuo_primeira_linha
-                            + if multilinha {
+                            + if multilinha || bloco.foi_editado() {
                                 0.0
                             } else {
                                 let folga = (largura_editor - bloco.largura_atual()).max(0.0);
@@ -383,6 +401,15 @@ pub(in super::super::super) fn posicionar_editores(app: &Compartilhado, widgets:
                             // (centrado dos Poemas) mantém o
                             // alinhamento — sem isso abria à
                             // esquerda com o ícone no centro.
+                            // Linha única editada centrada/
+                            // direita: alinhamento na caixa
+                            // expandida, sem recuo (acima).
+                            Alinhamento::Centro if !multilinha && bloco.foi_editado() => {
+                                gtk4::Justification::Center
+                            }
+                            Alinhamento::Direita if !multilinha && bloco.foi_editado() => {
+                                gtk4::Justification::Right
+                            }
                             _ if !multilinha => gtk4::Justification::Left,
                             Alinhamento::Centro => gtk4::Justification::Center,
                             Alinhamento::Direita => gtk4::Justification::Right,
@@ -422,14 +449,20 @@ pub(in super::super::super) fn posicionar_editores(app: &Compartilhado, widgets:
                             * fator_pango_editor(
                                 widgets,
                                 bloco,
-                                // Linha única original: fator
-                                // mira a largura de abertura.
-                                // Mirar a caixa alargada ao
-                                // digitar relaxava o encolhi-
-                                // mento e a primeira linha
-                                // crescia/mexia ao quebrar pra
-                                // segunda (foto do Elton).
-                                if reflow::linhas_originais_bloco(bloco) <= 1.0 {
+                                // Título longo ancorado: fator
+                                // mira a largura de abertura, pra
+                                // primeira linha não crescer ao
+                                // quebrar pra segunda (foto do
+                                // Elton). Segmento curto que
+                                // expande mira a caixa expandida:
+                                // mirar a largura original
+                                // encolhia a fonte do editor
+                                // ("29" a 80%) e a prévia, em
+                                // tamanho cheio, quebrava em
+                                // outro lugar ao sair — editar
+                                // e sair mostravam coisas
+                                // diferentes (fotos do Elton).
+                                if reflow::ancora_linha_unica(bloco, bloco.largura_atual()) {
                                     bloco.largura_atual()
                                 } else {
                                     largura_editor

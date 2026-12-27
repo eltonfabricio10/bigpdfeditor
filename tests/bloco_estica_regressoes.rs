@@ -173,3 +173,117 @@ fn declaracao_acrescentada_estica_e_rele_igual() {
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Foto do Elton: título maiúsculo de 20pt em área
+/// reconhecida de 18 de altura — a moldura cortava o
+/// acento/topo e, ao crescer, a caixa não abraçava a
+/// primeira linha. A área do bloco abraça a altura da
+/// linha centrada na tinta, editado ou não, e crescer
+/// pra segunda linha desce a partir dessa base.
+#[test]
+fn titulo_maiusculo_moldura_abraca_a_linha_inteira() {
+    let formato = Formatacao {
+        tamanho: 20.0,
+        negrito: true,
+        alinhamento: Alinhamento::Centro,
+        ..Formatacao::default()
+    };
+    let mut bloco = Bloco {
+        pagina: 0,
+        pagina_original: 0,
+        area: Retangulo::new(238.0, 43.0, 118.0, 18.0),
+        texto_original: "CURRÍCULO".into(),
+        texto: "CURRÍCULO".into(),
+        formato: formato.clone(),
+        formato_original: formato,
+        fonte_original: None,
+        fonte_recurso: None,
+        trechos: Vec::new(),
+        trechos_originais: Vec::new(),
+        deslocamento: (0.0, 0.0),
+        largura_extra: 0.0,
+        ordem_desenho: usize::MAX,
+        largura_pagina: 595.0,
+        quebras_originais: Vec::new(),
+        ancoras_linhas: Vec::new(),
+        marcado: false,
+    };
+    let area = reflow::area_bloco(&bloco);
+    assert_eq!(area.altura, 25.0, "moldura não abraçou a linha: {area:?}");
+    assert_eq!(area.y, 39.5, "topo não subiu pra abraçar a tinta: {area:?}");
+    assert!(area.baixo() >= 61.0, "pé cortou a tinta: {area:?}");
+
+    bloco.texto = "CURRÍCULO SIM".into();
+    let area = reflow::area_bloco(&bloco);
+    assert_eq!(area.y, 39.5, "editado mexeu o topo: {area:?}");
+    assert!(area.altura >= 25.0, "editado encolheu a caixa: {area:?}");
+}
+
+/// Fotos do Elton (editar × sair): segmento curto "29"
+/// crescendo muito separava do digitado ao sair — a
+/// primeira linha ficava só o original e o resto descia.
+/// Segmento curto expande e refluí junto; só título que
+/// já ocupa a largura ancora a primeira linha.
+#[test]
+fn segmento_curto_crescendo_nao_separa_do_digitado() {
+    let formato = Formatacao {
+        tamanho: 20.0,
+        negrito: true,
+        ..Formatacao::default()
+    };
+    let mut bloco = Bloco {
+        pagina: 0,
+        pagina_original: 0,
+        area: Retangulo::new(293.0, 106.0, 21.0, 15.0),
+        texto_original: "29".into(),
+        texto: format!("29{}", "9".repeat(60)),
+        formato: formato.clone(),
+        formato_original: formato.clone(),
+        fonte_original: None,
+        fonte_recurso: None,
+        trechos: Vec::new(),
+        trechos_originais: Vec::new(),
+        deslocamento: (0.0, 0.0),
+        largura_extra: 0.0,
+        ordem_desenho: usize::MAX,
+        largura_pagina: 595.0,
+        quebras_originais: Vec::new(),
+        ancoras_linhas: Vec::new(),
+        marcado: false,
+    };
+    assert!(!reflow::ancora_linha_unica(
+        &bloco,
+        reflow::largura_texto("29", &formato)
+    ));
+    let linhas = reflow::linhas_bloco(&bloco);
+    assert!(linhas >= 2, "segmento crescido não quebrou: {linhas}");
+    let largura = reflow::largura_bloco(&bloco);
+    let medir = |t: &str| reflow::largura_texto(t, &formato);
+    let quebradas = reflow::linhas_do_bloco(&bloco, largura, &formato, &medir);
+    assert!(
+        quebradas[0].texto.starts_with("2999"),
+        "primeira linha separou o original: {quebradas:?}"
+    );
+    assert_eq!(
+        quebradas
+            .iter()
+            .map(|l| l.texto.as_str())
+            .collect::<Vec<_>>()
+            .join(""),
+        bloco.texto
+    );
+
+    // Título longo que já ocupa a largura: ancora, primeira
+    // linha original imóvel e acréscimo descendo.
+    bloco.area = Retangulo::new(56.0, 106.0, 483.0, 15.0);
+    bloco.texto_original = "TERMO DE ADMISSAO E CONSENTIMENTO DE ACOLHIMENTO".into();
+    bloco.texto = format!("{}ooooooo", bloco.texto_original);
+    assert!(reflow::ancora_linha_unica(
+        &bloco,
+        reflow::largura_texto(&bloco.texto_original, &formato)
+    ));
+    let largura = reflow::largura_bloco(&bloco);
+    let quebradas = reflow::linhas_do_bloco(&bloco, largura, &formato, &medir);
+    assert_eq!(quebradas[0].texto, bloco.texto_original);
+    assert_eq!(quebradas[1].texto, "ooooooo");
+}

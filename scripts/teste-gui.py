@@ -186,6 +186,12 @@ def gerar_sinteticos(pasta):
         (82, 120, "F2", 16, "Termo de Admissao e Consentimento de Acolhimento", 0),
         (60, 200, "F1", 12, "Texto vizinho abaixo do titulo, parado.", 0),
     ])
+    # Título maiúsculo grande centrado (foto do Elton:
+    # "CURRICULO SIM" cortado pela moldura, "A" abaixo).
+    pdf_sintetico(pasta / "titulo-maiusculo.pdf", [
+        (238, 63, "F2", 20, "CURRÍCULO", 0),
+        (86, 150, "F1", 12, "Texto vizinho abaixo do titulo.", 0),
+    ])
     # Empurrão seguro: parágrafo com vizinhos empilhados e respiro.
     pdf_sintetico(pasta / "empurra.pdf", [
         (60, 120, "F1", 12, "Primeiro paragrafo deste documento de teste, com duas", 0),
@@ -429,6 +435,30 @@ def tinta_diferente(a, b, caixa):
             if ta != tb:
                 dif += 1
     return dif
+
+
+def bandas_tinta(caminho, caixa):
+    """Faixas horizontais de tinta (topo, x0, x1) no recorte:
+    uma por linha de texto, pra comparar quebra e posição
+    entre editando e fora sem exigir pixel igual de motores
+    de fonte diferentes (Pango x Cairo)."""
+    from PIL import Image
+    img = Image.open(caminho).convert("RGB").crop(caixa)
+    linhas = {}
+    for y in range(img.height):
+        xs = [x for x in range(img.width)
+              if sum(img.getpixel((x, y))) < 300]
+        if xs:
+            linhas[y] = (min(xs), max(xs))
+    bandas = []
+    for y in sorted(linhas):
+        if bandas and y - bandas[-1][1] <= 2:
+            topo, _, x0, x1 = bandas[-1]
+            bandas[-1] = (topo, y, min(x0, linhas[y][0]),
+                          max(x1, linhas[y][1]))
+        else:
+            bandas.append((y, y, linhas[y][0], linhas[y][1]))
+    return [(topo, x0, x1) for topo, _, x0, x1 in bandas]
 
 
 def bbox_cor(caminho, caixa, alvo, tolerancia=70):
@@ -1102,6 +1132,92 @@ def cenario_titulo_uma_linha(t):
     t.tecla("Escape")
 
 
+def cenario_titulo_maiusculo(t):
+    """Foto do Elton: título maiúsculo cortado pela moldura,
+    letra digitada nascendo abaixo da linha do título."""
+    t.abrir(t.saida / "titulo-maiusculo.pdf")
+    t.clicar(326, 75)  # mesa Editar
+    time.sleep(0.8)
+    base = t.captura("titmai-01-aberto")
+    x, y = t.pdf_xy(297, 52)  # meio do título
+    t.duplo(x, y)
+    time.sleep(0.5)
+    aberto = t.captura("titmai-02-editando")
+    t.tecla("ctrl+End")
+    t.digitar(" SIM")
+    time.sleep(0.5)
+    digitado = t.captura("titmai-03-digitado")
+    # Moldura laranja tem de abraçar a tinta inteira do
+    # título: nenhum pixel escuro do título fora dela.
+    from PIL import Image
+    for nome, caminho in (("aberto", aberto), ("digitado", digitado)):
+        caixa = caixa_laranja(caminho)
+        img = Image.open(caminho).convert("RGB")
+        regiao = (t.origem[0] + 200, t.origem[1] + 20,
+                  t.origem[0] + 400, t.origem[1] + 110)
+        fora = 0
+        dentro = 0
+        for yy in range(regiao[1], regiao[3]):
+            for xx in range(regiao[0], regiao[2]):
+                if sum(img.getpixel((xx, yy))) < 300:
+                    if caixa and caixa[0] <= xx <= caixa[2] and caixa[1] <= yy <= caixa[3]:
+                        dentro += 1
+                    else:
+                        fora += 1
+        registrar(f"titulo maiusculo: tinta inteira dentro da moldura ({nome})",
+                  caixa is not None and fora < 20 and dentro > 200,
+                  f"caixa={caixa} dentro={dentro} fora={fora}")
+    t.tecla("Escape")
+
+
+def cenario_editar_sair(t):
+    """Fotos do Elton: editando "2999..." em duas linhas,
+    ao sair o "29" separava e o conjunto descia. Editar,
+    sair e cópia salva têm de mostrar o mesmo."""
+    t.abrir(t.saida / "titulo.pdf")
+    t.clicar(326, 75)  # mesa Editar
+    time.sleep(0.8)
+    x, y = t.pdf_xy(300, 114)  # segmento "29"
+    t.duplo(x, y)
+    time.sleep(0.5)
+    t.tecla("ctrl+End")
+    t.digitar("9" * 60)
+    time.sleep(0.5)
+    editando = t.captura("editsair-01-editando")
+    t.tecla("Escape")
+    t.clicar(700, 650)  # desseleciona: some a moldura
+    time.sleep(0.5)
+    fora = t.captura("editsair-02-fora")
+    regiao = (t.origem[0] + 285, t.origem[1] + 70,
+              t.origem[0] + 575, t.origem[1] + 190)
+    bandas_e = bandas_tinta(editando, regiao)
+    bandas_f = bandas_tinta(fora, regiao)
+    iguais = (len(bandas_e) == len(bandas_f) and len(bandas_e) >= 2
+              and all(abs(a[0] - b[0]) <= 3 and abs(a[1] - b[1]) <= 3
+                      for a, b in zip(bandas_e, bandas_f)))
+    registrar("editar x sair: mesmas linhas, mesmo lugar ao sair",
+              iguais, f"editando={bandas_e} fora={bandas_f}")
+    copia = t.saida / "editsair-copia.pdf"
+    t.salvar_copia(copia)
+    texto = texto_pdf(copia) if copia.exists() else ""
+    registrar("editar x sair: copia salva rele o segmento junto",
+              "2999999999" in texto.replace("\n", "").replace(" ", ""),
+              repr(texto[:160]))
+    # Cópia renderizada: mesmas faixas de linha da prévia.
+    prefixo = t.saida / "editsair-copia-render"
+    subprocess.run(["pdftoppm", "-png", "-r", "72", "-f", "1", "-l", "1",
+                    str(copia), str(prefixo)], capture_output=True)
+    render = Path(str(prefixo) + "-1.png")
+    bandas_c = (bandas_tinta(render, (285, 70, 575, 190))
+                if render.exists() else [])
+    iguais_c = (len(bandas_c) == len(bandas_f) and len(bandas_c) >= 2
+                and all(abs(a[0] - b[0]) <= 5
+                        and abs(a[1] - b[1]) <= 4
+                        for a, b in zip(bandas_c, bandas_f)))
+    registrar("editar x sair: copia renderizada igual a previa",
+              iguais_c, f"copia={bandas_c} fora={bandas_f}")
+
+
 def cenario_reais(t):
     pasta = Path.home() / "workspace/user/files"
     for nome in ("CURRICULO-copia.pdf", "nossa_SENHORA_APARECIDA.pdf",
@@ -1162,6 +1278,10 @@ def main():
     ap.add_argument("--reais", action="store_true")
     ap.add_argument("--so-margem", action="store_true",
                     help="so o cenario da margem")
+    ap.add_argument("--so-titulo-maiusculo", action="store_true",
+                    help="so o cenario do titulo maiusculo")
+    ap.add_argument("--so-editar-sair", action="store_true",
+                    help="so o cenario editar x sair")
     ap.add_argument("--so-design", action="store_true",
                     help="só o cenário de design da barra (antes/depois)")
     ap.add_argument("--saida", default="/tmp/bigpdfeditor-teste-gui")
@@ -1173,6 +1293,14 @@ def main():
     try:
         if args.so_margem:
             cenario_margem(t)
+            print(f"\n{len(OKS)} OK, {len(FALHAS)} falhas. Capturas em {saida}")
+            return 1 if FALHAS else 0
+        if args.so_titulo_maiusculo:
+            cenario_titulo_maiusculo(t)
+            print(f"\n{len(OKS)} OK, {len(FALHAS)} falhas. Capturas em {saida}")
+            return 1 if FALHAS else 0
+        if args.so_editar_sair:
+            cenario_editar_sair(t)
             print(f"\n{len(OKS)} OK, {len(FALHAS)} falhas. Capturas em {saida}")
             return 1 if FALHAS else 0
         if args.so_design:
@@ -1195,6 +1323,8 @@ def main():
         cenario_titulo(t)
         cenario_caixa_selecionada(t)
         cenario_titulo_uma_linha(t)
+        cenario_titulo_maiusculo(t)
+        cenario_editar_sair(t)
         cenario_design_barra(t)
         cenario_reconhecimento(t)
         if args.reais:

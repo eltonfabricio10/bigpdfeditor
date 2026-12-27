@@ -30,7 +30,7 @@
 
 use crate::cifrado::EscolhaProtecao;
 use crate::idioma::{Idioma, preencher};
-use crate::modelo::{Estado, Modo};
+use crate::modelo::{Alinhamento, Estado, Modo};
 use crate::pdf_copia::{self, ErroSalvar, OpcoesSalvar, Relatorio};
 use crate::pdfium::{self, EdicaoTrecho, ErroTroca};
 use std::path::{Path, PathBuf};
@@ -94,6 +94,23 @@ fn edicoes_simples(estado: &Estado) -> Option<Vec<usize>> {
             && !bloco.texto.trim().is_empty()
             && !bloco.texto.contains('\n')
             && !bloco.texto_original.contains('\n')
+            // Troca no lugar escreve o texto inteiro num
+            // objeto só, na origem original: só serve se a
+            // prévia também mostra uma linha só, ancorada
+            // onde o original estava. Segmento curto que
+            // cresce e quebra ("29" + 999...) saía numa
+            // linha gigante vazando da folha na cópia,
+            // embora editando e na prévia quebrasse em
+            // três — editar, sair e salvar têm de ser a
+            // mesma verdade (fotos do Elton). Título
+            // centrado/direita que alarga também muda de
+            // origem na prévia: vai pelo escritor atual.
+            && crate::reflow::linhas_bloco(bloco) <= 1
+            && (matches!(
+                bloco.formato.alinhamento,
+                Alinhamento::Esquerda | Alinhamento::Justificado
+            ) || crate::reflow::largura_texto(&bloco.texto, &bloco.formato)
+                <= bloco.largura_atual() + bloco.formato.tamanho * 1.2)
     });
     simples.then_some(editados)
 }

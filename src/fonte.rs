@@ -97,6 +97,17 @@ impl FontePronta {
         ) || self.larguras.is_some()
         {
             let natural = self.largura_natural(texto, formato);
+            // Largura zero de fonte original sem tabela de
+            // larguras (Helvetica padrão do PDF): medir zero
+            // fazia a quebra da cópia achar que tudo cabia
+            // numa linha e o segmento crescido vazava da
+            // folha na cópia, embora editor e prévia
+            // quebrassem em três linhas (fotos do Elton).
+            // Sem largura real, mede na genérica igual à
+            // prévia.
+            if natural <= 0.0 && texto.chars().any(|c| !c.is_whitespace()) {
+                return crate::reflow::largura_texto(texto, formato);
+            }
             return natural * formato.escala_horizontal.clamp(0.1, 4.0)
                 + formato.espacamento_letras * texto.chars().count() as f64
                 + formato.espacamento_palavras * texto.matches(' ').count() as f64;
@@ -133,7 +144,13 @@ impl FontePronta {
             (_, Some(larguras)) => {
                 texto
                     .chars()
-                    .map(|c| larguras.get(&c).copied().unwrap_or(0.5))
+                    .map(|c| {
+                        larguras
+                            .get(&c)
+                            .copied()
+                            .filter(|l| *l > 0.0)
+                            .unwrap_or(0.5)
+                    })
                     .sum::<f64>()
                     * formato.tamanho
             }

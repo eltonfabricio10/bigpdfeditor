@@ -214,26 +214,34 @@ pub fn geometria_bloco(bloco: &Bloco) -> (f64, f64) {
 }
 
 pub fn area_bloco(bloco: &Bloco) -> Retangulo {
+    // Linha única: a caixa abraça a altura da linha mesmo
+    // quando a área reconhecida é só a tinta baixa (título
+    // de 20pt em área de 18: a moldura cortava o acento e
+    // o topo das maiúsculas, foto do Elton) e mesmo quando
+    // é alta demais (foto "Cana": teto de 1,15 linha).
+    let altura_base = if linhas_originais_bloco(bloco) <= 1.0 && !bloco.eh_inserido() {
+        bloco.area.altura.clamp(
+            bloco.formato.altura_linha(),
+            bloco.formato.altura_linha() * 1.15,
+        )
+    } else {
+        bloco.area.altura
+    };
     let altura = if bloco.eh_inserido() {
         (linhas_bloco(bloco) as f64 * bloco.formato.altura_linha())
             .max(bloco.formato.altura_linha())
     } else if !bloco.foi_editado() {
-        if linhas_originais_bloco(bloco) <= 1.0 {
-            bloco.area.altura.min(bloco.formato.altura_linha() * 1.15)
-        } else {
-            bloco.area.altura
-        }
+        altura_base
     } else if bloco.texto.trim().is_empty() {
         let quebras = bloco.texto.matches('\n').count() as f64;
         let excesso = (quebras - (linhas_originais_bloco(bloco) - 1.0)).max(0.0);
-        bloco.area.altura + excesso * bloco.formato.altura_linha()
+        altura_base + excesso * bloco.formato.altura_linha()
     } else {
-        // Sem piso de altura de linha: editou sem mudar o
-        // nº de linhas, a caixa é a mesma do hover. Linha a
-        // mais cresce a caixa pra baixo; vizinho só desce
-        // se o empurrão condicional aprovar o terreno.
+        // Linha a mais cresce a caixa pra baixo a partir da
+        // base que abraça a primeira linha; vizinho só
+        // desce se o empurrão condicional aprovar o terreno.
         let excesso = (linhas_bloco(bloco) as f64 - linhas_originais_bloco(bloco)).max(0.0);
-        (bloco.area.altura + excesso * bloco.formato.altura_linha()).max(1.0)
+        (altura_base + excesso * bloco.formato.altura_linha()).max(1.0)
     };
     // Linha única com a fonte da tela mais larga que a área
     // detectada (rótulo de caixinha "Hidráulica": área 52,
@@ -271,13 +279,15 @@ pub fn area_bloco(bloco: &Bloco) -> Retangulo {
     } else {
         (bloco.area.x + bloco.deslocamento.0, largura)
     };
-    // Área reconhecida mais alta que a caixa de uma linha:
-    // centra na tinta em vez de pendurar pra baixo cobrindo
-    // a linha vizinha (foto "Cana").
+    // Caixa de uma linha centrada na tinta reconhecida:
+    // área alta demais não pendura pra baixo cobrindo a
+    // vizinha (foto "Cana") e área baixa demais sobe o
+    // topo pra abraçar acento e maiúscula (título do
+    // Elton). Crescer pra baixo parte dessa base.
     let y = bloco.area.y
         + bloco.deslocamento.1
-        + if !bloco.foi_editado() && altura < bloco.area.altura {
-            (bloco.area.altura - altura) / 2.0
+        + if linhas_originais_bloco(bloco) <= 1.0 && !bloco.eh_inserido() {
+            (bloco.area.altura - altura_base) / 2.0
         } else {
             0.0
         };
