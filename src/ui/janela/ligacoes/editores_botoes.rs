@@ -80,11 +80,40 @@ pub(super) fn ligar_editores_botoes(app: &Compartilhado, widgets: &Tela, botoes:
             if widgets2.sincronizando.get() {
                 return;
             }
+            // Visual imediato, sem esperar o debounce: a
+            // moldura estica na mesma tecla (Elton: atraso
+            // entre digitar e a borda esticar). Texto vai pro
+            // modelo já, com retrato só na primeira tecla da
+            // rajada; o caminho pesado (aviso, painel) fica
+            // no throttle abaixo.
+            let primeira = pendente.borrow().is_none();
+            {
+                let (inicio, fim) = buffer.bounds();
+                let texto = buffer.text(&inicio, &fim, false).to_string();
+                let mut a = app.borrow_mut();
+                if a.editando_bloco
+                    && let Selecao::Bloco(i) = a.selecao
+                    && let Some(bloco) = a.estado.blocos.get(i)
+                {
+                    let texto = modelo_do_buffer(&widgets2, i, bloco, &texto);
+                    if bloco.texto != texto {
+                        if primeira {
+                            a.retrato();
+                        }
+                        if let Some(bloco) = a.estado.blocos.get_mut(i) {
+                            bloco.texto = bigpdfeditor::modelo::aplicar_case_original(
+                                &bloco.texto_original,
+                                &texto,
+                            );
+                        }
+                    }
+                }
+            }
+            posicionar_editores(&app, &widgets2);
+            widgets2.area.queue_draw();
             // Throttle, não debounce que reinicia: segurando
             // a tecla (muitos 9), reiniciar a cada tecla
-            // adiava pra sempre e a caixa do editor nunca
-            // expandia/quebrava — texto espremido na caixa
-            // estreita até soltar. Com um disparo pendente,
+            // adiava pra sempre. Com um disparo pendente,
             // ele lê o texto mais novo quando cair.
             if pendente.borrow().is_some() {
                 return;

@@ -145,6 +145,21 @@ def gerar_sinteticos(pasta):
         (152, 137, "F1", 12, "no meio da linha do documento", 0),
         (60, 154, "F1", 12, "Linha de baixo bem perto da linha do meio", 0),
     ])
+    # Sujeira: letra solta afastada no fim da linha, e
+    # palavra curta legitima colada na linha.
+    pdf_sintetico(pasta / "sujeira.pdf", [
+        (60, 120, "F1", 12, "Texto da linha com palavra curta a seguir", 0),
+        (60, 138, "F1", 12, "e a continuacao dela bem colada aqui", 0),
+        (520, 120, "F1", 12, "e", 0),
+    ])
+    # Título small caps de mentira: "A" grande, "ULA" menor,
+    # número curto — vídeo do Elton na Aula 29.
+    pdf_sintetico(pasta / "titulo.pdf", [
+        (240, 120, "F2", 20, "A", 0),
+        (255, 120, "F2", 14, "ULA", 0),
+        (292, 120, "F2", 20, "29", 0),
+        (200, 150, "F2", 16, "Subtitulo do documento", 0),
+    ])
     # Empurrão seguro: parágrafo com vizinhos empilhados e respiro.
     pdf_sintetico(pasta / "empurra.pdf", [
         (60, 120, "F1", 12, "Primeiro paragrafo deste documento de teste, com duas", 0),
@@ -157,6 +172,47 @@ def gerar_sinteticos(pasta):
 
 # ---------- tela virtual + entrada ----------
 
+def preparar_schemas(saida):
+    """Garante o schema do diálogo de arquivo do GTK4.
+
+    Sem `org.gtk.gtk4.Settings.FileChooser` instalado, o
+    GtkFileDialog aborta o programa inteiro ao abrir (foi o
+    que derrubou salvar cópia neste ambiente: tela preta e
+    nenhum arquivo). Se o schema já existe no sistema, não
+    mexe em nada. Se só existe o XML solto (sysroot de
+    simulação), compila uma cópia na pasta de saída e aponta
+    GSETTINGS_SCHEMA_DIR pra ela.
+    """
+    if os.environ.get("GSETTINGS_SCHEMA_DIR"):
+        return {}
+    try:
+        r = subprocess.run(["gsettings", "list-schemas"],
+                           capture_output=True, text=True, timeout=10)
+        if "org.gtk.gtk4.Settings.FileChooser" in r.stdout:
+            return {}
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+    candidatos = [
+        Path("/usr/share/glib-2.0/schemas"),
+        Path("/usr/local/share/glib-2.0/schemas"),
+        Path.home() / ".cache/bigpdfview-sim/sysroot/usr/share/glib-2.0/schemas",
+    ]
+    for pasta in candidatos:
+        xml = pasta / "org.gtk.gtk4.Settings.FileChooser.gschema.xml"
+        if not xml.exists():
+            continue
+        destino = saida / "schemas"
+        destino.mkdir(parents=True, exist_ok=True)
+        for arquivo in pasta.iterdir():
+            if arquivo.suffix in (".xml", ".override"):
+                shutil.copy(arquivo, destino / arquivo.name)
+        r = subprocess.run(["glib-compile-schemas", str(destino)],
+                           capture_output=True, text=True)
+        if r.returncode == 0 and (destino / "gschemas.compiled").exists():
+            return {"GSETTINGS_SCHEMA_DIR": str(destino)}
+    return {}
+
+
 class Tela:
     def __init__(self, saida, display=":99"):
         self.saida = saida
@@ -168,6 +224,10 @@ class Tela:
         time.sleep(1)
         self.app = None
         self.origem = (312, 130)  # página A4 a 100% na janela 1500x950
+        self.env_app = preparar_schemas(saida)
+        # Sem dbus/dconf na tela virtual: settings em memória
+        # evita o diálogo de arquivo tentar gravar no dconf.
+        self.env_app.setdefault("GSETTINGS_BACKEND", "memory")
 
     def fechar(self):
         self.fechar_app()
@@ -188,12 +248,15 @@ class Tela:
         home = self.saida / "home"
         home.mkdir(exist_ok=True)
         env = dict(self.env, HOME=str(home), GSK_RENDERER="cairo",
-                   BIGPDFEDITOR_PDFIUM=str(RAIZ / "pdfium/libpdfium.so"))
+                   BIGPDFEDITOR_PDFIUM=str(RAIZ / "pdfium/libpdfium.so"),
+                   **self.env_app)
         binario = os.environ.get(
             "BIGPDFEDITOR_BIN", str(RAIZ / "target/debug/bigpdfeditor"))
+        # stderr em log: crash do app não pode virar só
+        # "arquivo não criado" sem causa registrada.
+        log = open(self.saida / "app.log", "ab")
         self.app = subprocess.Popen([binario, str(pdf)], env=env,
-                                    stdout=subprocess.DEVNULL,
-                                    stderr=subprocess.DEVNULL)
+                                    stdout=log, stderr=log)
         time.sleep(4)
         janela = self.xdo("search", "--onlyvisible", "--name", "BigPDFEditor")
         if janela:
@@ -229,6 +292,22 @@ class Tela:
         self.xdo("mouseup", "1")
         time.sleep(0.6)
 
+    def arrastar_capturando(self, x1, y1, x2, y2, nome):
+        """Arrasta e captura com o botão ainda apertado (guias
+        de encaixe só existem durante o arrasto)."""
+        self.xdo("mousemove", str(int(x1)), str(int(y1)))
+        time.sleep(0.25)
+        self.xdo("mousedown", "1")
+        for i in range(1, 11):
+            self.xdo("mousemove", str(int(x1 + (x2 - x1) * i / 10)),
+                     str(int(y1 + (y2 - y1) * i / 10)))
+            time.sleep(0.06)
+        time.sleep(0.4)
+        caminho = self.captura(nome)
+        self.xdo("mouseup", "1")
+        time.sleep(0.6)
+        return caminho
+
     def tecla(self, *teclas):
         for t in teclas:
             self.xdo("key", t)
@@ -248,6 +327,29 @@ class Tela:
         """Coordenada do PDF (pt, origem topo-esquerda) -> tela a 100%."""
         return self.origem[0] + x_pt, self.origem[1] + y_topo_pt
 
+    def salvar_copia(self, copia, captura_dialogo=None):
+        """Ctrl+S, digita o caminho no diálogo e espera o
+        arquivo existir (até 10s), em vez de dormir um tempo
+        fixo e conferir no escuro."""
+        if copia.exists():
+            copia.unlink()
+        self.tecla("Escape")
+        self.tecla("ctrl+s")
+        time.sleep(1.5)
+        if captura_dialogo:
+            self.captura(captura_dialogo)
+        self.tecla("ctrl+a")
+        self.digitar(str(copia))
+        self.tecla("Return")
+        for _ in range(40):
+            if copia.exists() and copia.stat().st_size > 0:
+                break
+            if self.app and self.app.poll() is not None:
+                break
+            time.sleep(0.25)
+        time.sleep(0.5)
+        return copia.exists()
+
 
 # ---------- conferência de pixels ----------
 
@@ -265,6 +367,27 @@ def tem_cor(caminho, caixa, alvo, tolerancia=60):
     img = Image.open(caminho).convert("RGB").crop(caixa)
     return any(all(abs(c - t) <= tolerancia for c, t in zip(px, alvo))
                for px in img.getdata())
+
+
+def pixels_rosa(caminho, caixa):
+    """Pixels da guia de encaixe (rosa) dentro da caixa."""
+    from PIL import Image
+    img = Image.open(caminho).convert("RGB").crop(caixa)
+    return sum(1 for r, g, b in img.getdata()
+               if r > 200 and g < 210 and b > 150 and r - g > 40)
+
+
+def bbox_tinta(caminho, caixa):
+    """Caixa da tinta escura (largura, altura) no recorte."""
+    from PIL import Image
+    img = Image.open(caminho).convert("RGB").crop(caixa)
+    pts = [(x, y) for y in range(img.height) for x in range(img.width)
+           if sum(img.getpixel((x, y))) < 300]
+    if not pts:
+        return (0, 0)
+    xs = [p[0] for p in pts]
+    ys = [p[1] for p in pts]
+    return (max(xs) - min(xs) + 1, max(ys) - min(ys) + 1)
 
 
 def texto_pdf(caminho):
@@ -293,16 +416,7 @@ def cenario_telefone(t):
               pixels_diferentes(base, depois, (300, 100, 900, 300)) > 200)
     # Salvar cópia e reler.
     copia = t.saida / "telefone-copia.pdf"
-    if copia.exists():
-        copia.unlink()
-    t.tecla("Escape")
-    t.tecla("ctrl+s")
-    time.sleep(1.5)
-    t.captura("telefone-05-salvar")
-    t.tecla("ctrl+a")
-    t.digitar(str(copia))
-    t.tecla("Return")
-    time.sleep(1.5)
+    t.salvar_copia(copia, "telefone-05-salvar")
     t.captura("telefone-06-salvo")
     texto = texto_pdf(copia) if copia.exists() else ""
     registrar("telefone: cópia salva relê valores no lugar",
@@ -332,15 +446,7 @@ def cenario_declaracao(t):
     t.digitar("Maria Teste")
     t.captura("declaracao-03-preenchida")
     copia = t.saida / "declaracao-copia.pdf"
-    if copia.exists():
-        copia.unlink()
-    t.tecla("Escape")
-    t.tecla("ctrl+s")
-    time.sleep(1.5)
-    t.tecla("ctrl+a")
-    t.digitar(str(copia))
-    t.tecla("Return")
-    time.sleep(1.5)
+    t.salvar_copia(copia)
     t.captura("declaracao-04-salva")
     texto = texto_pdf(copia) if copia.exists() else ""
     registrar("declaracao: copia salva sem duplicar o Eu",
@@ -670,12 +776,33 @@ def cenario_menu_alcas(t):
               pixels_diferentes(menu, menu) == 0 and tem_cor(
                   menu, (0, 80, 320, 500), (250, 250, 250), 20))
     t.tecla("Escape")
-    # Clique direito sobre a página.
+    # Clique direito sobre a página: abre neutro, sem item
+    # destacado/pressionado nem clique fantasma no último.
     x, y = t.pdf_xy(200, 127)
     t.clicar(x, y, botao=3)
     time.sleep(0.8)
-    t.captura("menu-02-clique-direito")
-    t.tecla("Escape")
+    direito = t.captura("menu-02-clique-direito")
+    from PIL import Image
+    img = Image.open(direito).convert("RGB").crop((380, 280, 650, 460))
+    destaque = sum(1 for r, g, b in img.getdata()
+                   if b > 200 and r < 140 and 90 < g < 190)
+    registrar("menu direito: abre neutro, sem item clicado",
+              destaque < 30, f"pixels_destaque={destaque}")
+    # Hover de verdade destaca; clique deliberado funciona
+    # (fecha o menu).
+    t.xdo("mousemove", "500", "342")
+    time.sleep(0.6)
+    hover = t.captura("menu-03-direito-hover")
+    img = Image.open(hover).convert("RGB").crop((390, 325, 640, 360))
+    fundo = sum(1 for r, g, b in img.getdata()
+                if b > 220 and 160 < r < 230 and g > 190)
+    registrar("menu direito: hover destaca ao mexer",
+              fundo > 500, f"pixels_hover={fundo}")
+    t.clicar(500, 303)
+    time.sleep(0.6)
+    fechado = t.captura("menu-04-direito-clicado")
+    registrar("menu direito: clique deliberado fecha e age",
+              pixels_diferentes(hover, fechado, (380, 280, 650, 460)) > 500)
     # Alças: selecionar imagem em Editar, zoom baixo e alto.
     t.clicar(326, 75)
     time.sleep(0.8)
@@ -720,6 +847,135 @@ def cenario_design_barra(t):
         config.write_text(original)
 
 
+def cenario_guias(t):
+    """Elton: linhas de deslocamento transparentes, só as
+    das margens e as centrais visíveis. Encaixe igual."""
+    t.abrir(t.saida / "misturado.pdf")
+    t.clicar(326, 75)  # Editar
+    time.sleep(0.8)
+    # Bloco "Valor" em pdf (220,280); arrasta a borda
+    # esquerda dele até a margem (56,69pt): guia visível.
+    gx, gy = t.pdf_xy(235, 275)
+    t.clicar(gx, gy)
+    tx, ty = t.pdf_xy(72, 275)
+    margem = t.arrastar_capturando(gx, gy, tx, ty, "guias-01-margem")
+    rosa = pixels_rosa(margem, (366, 180, 372, 800))
+    registrar("guias: linha da margem visível ao encaixar",
+              rosa > 100, f"pixels_rosa={rosa}")
+    t.tecla("ctrl+z")
+    time.sleep(0.5)
+    # Arrasta o centro do bloco "Primeiro" (60,302) até o
+    # centro da folha (297,5pt): linha central visível.
+    gx, gy = t.pdf_xy(85, 297)
+    t.clicar(gx, gy)
+    tx, ty = t.pdf_xy(322, 297)
+    centro = t.arrastar_capturando(gx, gy, tx, ty, "guias-02-centro")
+    rosa = pixels_rosa(centro, (607, 180, 613, 800))
+    registrar("guias: linha central visível ao encaixar",
+              rosa > 100, f"pixels_rosa={rosa}")
+    t.tecla("ctrl+z")
+    time.sleep(0.5)
+    # Arrasta até alinhar com o vizinho "Valor" (x=220pt),
+    # ponto intermediário: encaixa, mas sem guia visível.
+    t.clicar(gx, gy)
+    tx, ty = t.pdf_xy(245, 297)
+    meio = t.arrastar_capturando(gx, gy, tx, ty, "guias-03-intermediario")
+    rosa = pixels_rosa(meio, (530, 180, 535, 800))
+    registrar("guias: intermediária transparente, encaixe igual",
+              rosa < 20, f"pixels_rosa={rosa}")
+    t.tecla("ctrl+z")
+
+
+def cenario_caixa_enter_encolhida(t):
+    """Elton: opções de caixa na barra, Enter sem virar em
+    pé e abrir edição sem encolher visível."""
+    # Encolhida: tinta do parágrafo justificado antes e
+    # depois de abrir a edição, largura quase igual.
+    t.abrir(t.saida / "margem.pdf")
+    t.clicar(326, 75)
+    time.sleep(0.8)
+    base = t.captura("encolhida-01-antes")
+    x, y = t.pdf_xy(200, 132)
+    t.duplo(x, y)
+    aberto = t.captura("encolhida-02-editando")
+    caixa = (372, 237, 760, 290)
+    antes = bbox_tinta(base, caixa)
+    depois = bbox_tinta(aberto, caixa)
+    registrar("encolhida: abrir edição quase não encolhe",
+              depois[0] >= antes[0] * 0.97,
+              f"largura {antes[0]} -> {depois[0]}")
+    t.tecla("Escape")
+    # Caixa do texto: bloco "Primeiro" vira maiúsculas pelo
+    # botão AA do painel, desfazer volta.
+    t.abrir(t.saida / "misturado.pdf")
+    t.clicar(326, 75)
+    time.sleep(0.8)
+    x, y = t.pdf_xy(85, 297)
+    t.clicar(x, y)
+    painel = t.captura("caixa-01-painel")
+    # Botões AA aa Aa Aa na linha abaixo de negrito/itálico.
+    t.clicar(1277, 486)
+    time.sleep(0.8)
+    maiusculas = t.captura("caixa-02-maiusculas")
+    registrar("caixa: AA deixa o bloco em maiúsculas",
+              pixels_diferentes(painel, maiusculas, (360, 415, 470, 445)) > 50)
+    t.tecla("ctrl+z")
+    time.sleep(0.5)
+    desfeito = t.captura("caixa-03-desfeito")
+    registrar("caixa: desfazer volta o texto",
+              pixels_diferentes(maiusculas, desfeito, (360, 415, 470, 445)) > 50)
+    # Enter em linha curta: linha nova horizontal, bloco
+    # cresce pra baixo, nada em pé.
+    t.abrir(t.saida / "vizinhos.pdf")
+    t.clicar(326, 75)
+    time.sleep(0.8)
+    x, y = t.pdf_xy(130, 132)
+    t.duplo(x, y)
+    t.tecla("ctrl+End")
+    t.tecla("Return")
+    t.digitar("nova linha horizontal")
+    enter = t.captura("enter-01-linha-nova")
+    largura, altura = bbox_tinta(enter, (420, 250, 760, 320))
+    registrar("enter: linha nova horizontal, sem virar em pé",
+              largura > 120 and largura > altura * 2,
+              f"tinta {largura}x{altura}")
+    t.tecla("Escape")
+
+
+def cenario_titulo(t):
+    """Vídeo do Elton: título small caps, segmento curto
+    digitando sem espremer nem sobrepor vizinho."""
+    t.abrir(t.saida / "titulo.pdf")
+    t.clicar(326, 75)
+    time.sleep(0.8)
+    base = t.captura("titulo-01-aberto")
+    # Segmento numérico "29": digita 9 repetido.
+    x, y = t.pdf_xy(300, 114)
+    t.duplo(x, y)
+    t.tecla("ctrl+End")
+    t.digitar("99999")
+    depois = t.captura("titulo-02-numero")
+    largura, altura = bbox_tinta(depois, (540, 225, 820, 265))
+    registrar("titulo: numero curto estica sem espremer",
+              largura > 90, f"tinta {largura}x{altura}")
+    t.tecla("Escape")
+    t.abrir(t.saida / "titulo.pdf")
+    t.clicar(326, 75)
+    time.sleep(0.8)
+    # Primeira letra do small caps: palavra inteira abre
+    # junta, digitar não sobrepõe o vizinho em silêncio.
+    x, y = t.pdf_xy(246, 114)
+    t.duplo(x, y)
+    time.sleep(0.5)
+    t.tecla("ctrl+End")
+    t.digitar("AAAAA")
+    letra = t.captura("titulo-03-letra")
+    largura, altura = bbox_tinta(letra, (540, 225, 860, 265))
+    registrar("titulo: small caps nao pica a palavra",
+              largura > 60, f"titulo inteiro tinta {largura}x{altura}")
+    t.tecla("Escape")
+
+
 def cenario_reais(t):
     pasta = Path.home() / "workspace/user/files"
     for nome in ("CURRICULO-copia.pdf", "nossa_SENHORA_APARECIDA.pdf",
@@ -753,11 +1009,14 @@ def cenario_reconhecimento(t):
     env = dict(os.environ,
                BIGPDFEDITOR_PDFIUM=str(RAIZ / "pdfium/libpdfium.so"))
     r = subprocess.run(
-        [str(medidor), str(t.saida / "misturado.pdf"),
+        [str(medidor), str(t.saida / "sujeira.pdf"),
+         str(t.saida / "misturado.pdf"),
          str(t.saida / "telefone.pdf"),
          str(RAIZ / "testes/ficha-ficticia.pdf")],
         capture_output=True, text=True, env=env)
     print(r.stdout)
+    registrar("reconhecimento: sujeira fora, palavra curta dentro",
+              "sujeira.pdf" in r.stdout and "blocos=2" in r.stdout.split("sujeira.pdf")[1].split("==")[0])
     registrar("reconhecimento: misturado sem sobreposição nem vazio",
               "misturado.pdf" in r.stdout and "sobrep_fortes=0" in r.stdout
               and "blocos_vazios=0" in r.stdout)
@@ -800,6 +1059,9 @@ def main():
         cenario_limite_e_crescer(t)
         cenario_empurra(t)
         cenario_menu_alcas(t)
+        cenario_guias(t)
+        cenario_caixa_enter_encolhida(t)
+        cenario_titulo(t)
         cenario_design_barra(t)
         cenario_reconhecimento(t)
         if args.reais:

@@ -1021,3 +1021,19 @@ msgstr "That page does not exist in this PDF."
 #. campo: texto_sobrepoe_aviso
 msgid "The text grew over the content below it. Shorten the text or move the block."
 msgstr "The text grew over the content below it. Shorten the text or move the block."
+
+#. campo: caixa_maiusculas
+msgid "UPPERCASE"
+msgstr "UPPERCASE"
+
+#. campo: caixa_minusculas
+msgid "lowercase"
+msgstr "lowercase"
+
+#. campo: caixa_frase
+msgid "Sentence case"
+msgstr "Sentence case"
+
+#. campo: caixa_titulo
+msgid "Title Case"
+msgstr "Title Case"

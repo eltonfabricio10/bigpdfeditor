@@ -1021,3 +1021,19 @@ msgstr ""
 #. campo: texto_sobrepoe_aviso
 msgid "The text grew over the content below it. Shorten the text or move the block."
 msgstr ""
+
+#. campo: caixa_maiusculas
+msgid "UPPERCASE"
+msgstr ""
+
+#. campo: caixa_minusculas
+msgid "lowercase"
+msgstr ""
+
+#. campo: caixa_frase
+msgid "Sentence case"
+msgstr ""
+
+#. campo: caixa_titulo
+msgid "Title Case"
+msgstr ""

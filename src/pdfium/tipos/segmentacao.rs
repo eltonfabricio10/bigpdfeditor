@@ -36,10 +36,104 @@ use crate::modelo::{Bloco, Formatacao, Retangulo};
 /// cobertura total dos glifos casados, não particiona:
 /// bloco inteiro com trechos, como antes.
 pub fn aplicar_fonte_real(blocos: &mut Vec<Bloco>, trechos: &[Trecho]) {
-    let originais = std::mem::take(blocos);
+    let originais = fundir_small_caps(filtrar_sujeira(std::mem::take(blocos)));
     for mut bloco in originais {
         aplicar_e_segmentar(&mut bloco, trechos, blocos);
     }
+}
+
+/// Letra solta isolada, longe de qualquer bloco, é
+/// sujeira do documento (foto do Elton: um "e" afastado no
+/// fim das linhas) — não vira bloco editável nem polui a
+/// seleção. Nada é apagado do documento: só sai da lista
+/// de blocos; cópia sem edição mantém o glifo. Palavra
+/// curta legítima colada na linha tem vizinho perto e
+/// continua reconhecida; dígito sozinho (número de
+/// página) também fica.
+fn filtrar_sujeira(originais: Vec<Bloco>) -> Vec<Bloco> {
+    originais
+        .iter()
+        .enumerate()
+        .filter(|(i, bloco)| {
+            let texto = bloco.texto.trim();
+            let letra_solta = texto.chars().count() == 1
+                && texto.chars().next().is_some_and(|c| c.is_alphabetic());
+            if !letra_solta {
+                return true;
+            }
+            let limite = (bloco.formato.tamanho * 4.0).max(48.0);
+            originais.iter().enumerate().any(|(j, outro)| {
+                if i == &j || outro.pagina != bloco.pagina {
+                    return false;
+                }
+                let dx = (bloco.area.x - outro.area.direita())
+                    .max(outro.area.x - bloco.area.direita())
+                    .max(0.0);
+                let dy = (bloco.area.y - outro.area.baixo())
+                    .max(outro.area.y - bloco.area.baixo())
+                    .max(0.0);
+                dx.hypot(dy) <= limite
+            })
+        })
+        .map(|(_, bloco)| bloco.clone())
+        .collect()
+}
+
+/// Small caps de mentira já chega picado do agrupamento
+/// inicial ("A" grande + "ULA" menor = 2 blocos, título
+/// desmontando ao editar, vídeo do Elton). Vizinhos na
+/// mesma linha de base, colados, mesma fonte/cor/peso,
+/// caixa alta e tamanhos próximos fundem num bloco só;
+/// os tamanhos reais ficam nos trechos de estilo.
+fn fundir_small_caps(originais: Vec<Bloco>) -> Vec<Bloco> {
+    let mut saida: Vec<Bloco> = Vec::new();
+    for bloco in originais {
+        let fundir = saida.last().is_some_and(|antes: &Bloco| {
+            let (menor, maior) = (
+                antes.formato.tamanho.min(bloco.formato.tamanho),
+                antes.formato.tamanho.max(bloco.formato.tamanho),
+            );
+            antes.pagina == bloco.pagina
+                && (antes.area.baixo() - bloco.area.baixo()).abs() <= 1.5
+                && bloco.area.x - antes.area.direita() >= -2.0
+                && bloco.area.x - antes.area.direita() < maior * 0.35
+                && antes.formato.familia == bloco.formato.familia
+                && antes.formato.negrito == bloco.formato.negrito
+                && antes.formato.italico == bloco.formato.italico
+                && antes.formato.cor == bloco.formato.cor
+                && maior > 0.0
+                && menor / maior >= 0.62
+                && (antes.formato.tamanho - bloco.formato.tamanho).abs() > 0.6
+                && antes.texto.chars().last().is_some_and(|c| c.is_uppercase())
+                && bloco.texto.chars().next().is_some_and(|c| c.is_uppercase())
+        });
+        if fundir {
+            let antes = saida.last_mut().expect("vizinho existe");
+            let gap = bloco.area.x - antes.area.direita();
+            let separador = if gap < antes.formato.tamanho.max(bloco.formato.tamanho) * 0.2 {
+                ""
+            } else {
+                " "
+            };
+            antes.texto = format!("{}{separador}{}", antes.texto, bloco.texto);
+            antes.texto_original = format!(
+                "{}{separador}{}",
+                antes.texto_original, bloco.texto_original
+            );
+            let x = antes.area.x.min(bloco.area.x);
+            let y = antes.area.y.min(bloco.area.y);
+            antes.area = Retangulo::new(
+                x,
+                y,
+                antes.area.direita().max(bloco.area.direita()) - x,
+                antes.area.baixo().max(bloco.area.baixo()) - y,
+            );
+            antes.formato.tamanho = antes.formato.tamanho.max(bloco.formato.tamanho);
+        } else {
+            saida.push(bloco);
+        }
+    }
+    saida
 }
 
 /// Chave homogênea de um glifo: mudou qualquer item, é
@@ -366,6 +460,41 @@ fn aplicar_e_segmentar(bloco: &mut Bloco, trechos: &[Trecho], saida: &mut Vec<Bl
     // buraco ou fragmento errado — aí fica o bloco inteiro
     // com trechos dentro, caminho já provado.
     let chars_bloco: Vec<char> = bloco.texto.chars().collect();
+    // Small caps de mentira (título "AULA 29" da Aula 29):
+    // primeira letra grande, resto menor, mesma fonte/cor/
+    // peso e mesma linha de base, sem espaço entre elas.
+    // Picar por tamanho criava caixinha de uma letra ("A")
+    // editável separada e o título desmontava digitando.
+    // Mesma palavra em caixa alta com tamanhos próximos é
+    // um bloco só; o tamanho real de cada trecho continua
+    // nos trechos de estilo. Título x subtítulo (linhas
+    // diferentes, com espaço/quebra) segue separado.
+    for i in 1..glifos.len() {
+        let (antes, depois) = glifos.split_at_mut(i);
+        let (a, b) = (&mut antes[i - 1], &mut depois[0]);
+        // Agrupamento inicial põe espaço entre "A" e "ULA";
+        // geometricamente estão colados (gap de letra).
+        let mesma_palavra = (a.fim == b.inicio || a.fim + 1 == b.inicio)
+            && b.area.x - a.area.direita() < a.formato.tamanho.max(b.formato.tamanho) * 0.35
+            && chars_bloco.get(a.inicio).is_some_and(|c| c.is_uppercase())
+            && chars_bloco.get(b.inicio).is_some_and(|c| c.is_uppercase())
+            && a.chave.fonte == b.chave.fonte
+            && a.chave.cor == b.chave.cor
+            && a.chave.negrito == b.chave.negrito
+            && a.chave.italico == b.chave.italico
+            && a.chave.elevacao_meio == b.chave.elevacao_meio
+            && (a.area.baixo() - b.area.baixo()).abs() <= 1.5;
+        let (menor, maior) = (
+            a.formato.tamanho.min(b.formato.tamanho),
+            a.formato.tamanho.max(b.formato.tamanho),
+        );
+        if mesma_palavra && maior > 0.0 && menor / maior >= 0.62 {
+            let tamanho = a.chave.tamanho_meio.max(b.chave.tamanho_meio);
+            a.chave.tamanho_meio = tamanho;
+            b.chave.tamanho_meio = tamanho;
+            b.chave.espacamento = a.chave.espacamento;
+        }
+    }
     let cobertura_total = chars_bloco
         .iter()
         .enumerate()

@@ -37,18 +37,27 @@ pub(super) fn desenhar_formas_selecao(
         // as alças, com a moldura mais escura que a da imagem.
     }
 
-    // Guias de encaixe do arrasto (centro/margens), discretas.
+    // Guias de encaixe do arrasto: o encaixe continua em
+    // todos os pontos (vizinhos, bordas, margens, centro),
+    // mas só as linhas das margens e as centrais aparecem —
+    // as intermediárias ficam transparentes (pedido do
+    // Elton). Linha sólida, cor e espessura de sempre.
     if let Some((pagina_guia, guia_x, guia_y)) = a.guia
         && pagina_guia == pagina
     {
+        let margens = a.estado.margens;
         contexto.set_source_rgba(0.85, 0.2, 0.55, 0.75);
         contexto.set_line_width(1.0 / zoom.max(0.1));
-        if let Some(x) = guia_x {
+        if let Some(x) = guia_x
+            && guia_visivel(x, largura, margens.esquerda, margens.direita)
+        {
             contexto.move_to(x, 0.0);
             contexto.line_to(x, altura);
             let _ = contexto.stroke();
         }
-        if let Some(y) = guia_y {
+        if let Some(y) = guia_y
+            && guia_visivel(y, altura, margens.cima, margens.baixo)
+        {
             contexto.move_to(0.0, y);
             contexto.line_to(largura, y);
             let _ = contexto.stroke();
@@ -281,6 +290,15 @@ pub(super) fn desenhar_formas_selecao(
     }
 }
 
+/// A guia aparece na tela? Só margem (início/fim) e linha
+/// central do eixo; guia de vizinho, de borda da página e
+/// qualquer intermediária fica transparente, com o encaixe
+/// valendo igual. Pura e testável.
+fn guia_visivel(coordenada: f64, tamanho: f64, margem_inicio: f64, margem_fim: f64) -> bool {
+    let perto = |linha: f64| (coordenada - linha).abs() < 0.01;
+    perto(margem_inicio) || perto(tamanho / 2.0) || perto(tamanho - margem_fim)
+}
+
 /// Alfa do fundo do retângulo de seleção: translúcido leve
 /// só enquanto arrasta desenhando; depois de soltar, sem
 /// fundo — só contorno sólido e contorno dos itens.
@@ -290,7 +308,23 @@ fn fundo_selecao_area(desenhando: bool) -> Option<f64> {
 
 #[cfg(test)]
 mod tests {
-    use super::fundo_selecao_area;
+    use super::{fundo_selecao_area, guia_visivel};
+
+    #[test]
+    fn guia_so_margem_e_centro_aparecem() {
+        // Eixo X de A4 com margem padrão de 2 cm.
+        assert!(guia_visivel(56.69, 595.0, 56.69, 56.69));
+        assert!(guia_visivel(297.5, 595.0, 56.69, 56.69));
+        assert!(guia_visivel(595.0 - 56.69, 595.0, 56.69, 56.69));
+        // Borda da página e vizinho intermediário: encaixa,
+        // mas não desenha.
+        assert!(!guia_visivel(0.0, 595.0, 56.69, 56.69));
+        assert!(!guia_visivel(595.0, 595.0, 56.69, 56.69));
+        assert!(!guia_visivel(200.0, 595.0, 56.69, 56.69));
+        // Eixo Y, idem.
+        assert!(guia_visivel(421.0, 842.0, 56.69, 56.69));
+        assert!(!guia_visivel(300.0, 842.0, 56.69, 56.69));
+    }
 
     #[test]
     fn selecao_area_sem_fundo_depois_de_soltar() {

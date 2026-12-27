@@ -102,6 +102,10 @@ pub(super) fn ligar_sinais(barra: &Rc<Barra>, ao_agir: &Rc<dyn Fn(AcaoBarra)>) {
             }
         });
     }
+    for (i, botao) in barra.botoes_caixa.clone().iter().enumerate() {
+        let agir = ao_agir.clone();
+        botao.connect_clicked(move |_| agir(AcaoBarra::Caixa(i as u8)));
+    }
     let valores = [
         Alinhamento::Esquerda,
         Alinhamento::Centro,

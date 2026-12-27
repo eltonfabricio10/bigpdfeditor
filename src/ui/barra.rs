@@ -21,6 +21,9 @@ pub enum AcaoBarra {
     Negrito,
     Italico,
     Sublinhado,
+    /// Caixa do texto: 0 maiúsculas, 1 minúsculas,
+    /// 2 primeira letra maiúscula, 3 título.
+    Caixa(u8),
     Alinhamento(Alinhamento),
     AplicarEmTodos,
     DadoGuardado,
@@ -188,6 +191,7 @@ pub struct Barra {
     negrito: gtk4::ToggleButton,
     italico: gtk4::ToggleButton,
     sublinhado: gtk4::ToggleButton,
+    botoes_caixa: [gtk4::Button; 4],
     alinhamentos: [gtk4::ToggleButton; 4],
     aplicar_todos: gtk4::Button,
     botao_dado: gtk4::Button,
@@ -240,6 +244,15 @@ pub struct Barra {
 fn botao_alternar(icone: &str, dica: &str) -> gtk4::ToggleButton {
     let botao = gtk4::ToggleButton::new();
     botao.set_child(Some(&icones::imagem(icone, 16)));
+    botao.set_tooltip_text(Some(dica));
+    botao.update_property(&[gtk4::accessible::Property::Label(dica)]);
+    botao
+}
+
+/// Botão de caixa do texto: rótulo curto (AA/aa/Aa) no
+/// botão, nome inteiro na dica e no acessível.
+fn botao_caixa(rotulo: &str, dica: &str) -> gtk4::Button {
+    let botao = gtk4::Button::with_label(rotulo);
     botao.set_tooltip_text(Some(dica));
     botao.update_property(&[gtk4::accessible::Property::Label(dica)]);
     botao

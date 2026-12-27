@@ -1021,3 +1021,19 @@ msgstr "此 PDF 中没有该页。"
 #. campo: texto_sobrepoe_aviso
 msgid "The text grew over the content below it. Shorten the text or move the block."
 msgstr "文本增长后盖住了下方内容。请缩短文本或移动该文本块。"
+
+#. campo: caixa_maiusculas
+msgid "UPPERCASE"
+msgstr "大写"
+
+#. campo: caixa_minusculas
+msgid "lowercase"
+msgstr "小写"
+
+#. campo: caixa_frase
+msgid "Sentence case"
+msgstr "句首大写"
+
+#. campo: caixa_titulo
+msgid "Title Case"
+msgstr "标题大小写"

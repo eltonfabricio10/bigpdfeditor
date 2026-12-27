@@ -1021,3 +1021,19 @@ msgstr "Такой страницы в этом PDF нет."
 #. campo: texto_sobrepoe_aviso
 msgid "The text grew over the content below it. Shorten the text or move the block."
 msgstr "Текст вырос поверх содержимого ниже. Сократите текст или переместите блок."
+
+#. campo: caixa_maiusculas
+msgid "UPPERCASE"
+msgstr "ПРОПИСНЫЕ"
+
+#. campo: caixa_minusculas
+msgid "lowercase"
+msgstr "строчные"
+
+#. campo: caixa_frase
+msgid "Sentence case"
+msgstr "Первая буква прописная"
+
+#. campo: caixa_titulo
+msgid "Title Case"
+msgstr "Заголовок"

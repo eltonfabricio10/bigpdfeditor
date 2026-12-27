@@ -40,7 +40,7 @@ pub(super) use atualizacao::*;
 mod editores;
 pub(super) use editores::*;
 mod menu_principal;
-pub(super) use menu_principal::{focar_primeiro_menu, ligar_setas_menu, montar_menus};
+pub(super) use menu_principal::{ligar_setas_menu, montar_menus};
 mod documento;
 pub(super) use documento::*;
 mod menu_clique;
@@ -655,6 +655,143 @@ impl App {
 // Barra de formatação
 // ---------------------------------------------------------------------
 
+/// Caixa do texto: 0 maiúsculas, 1 minúsculas, 2 primeira
+/// letra de cada frase maiúscula, 3 título (cada palavra).
+/// Pura e testável; acento acompanha a letra.
+fn transformar_caixa(texto: &str, tipo: u8) -> String {
+    match tipo {
+        0 => texto.to_uppercase(),
+        1 => texto.to_lowercase(),
+        2 => {
+            let mut saida = String::with_capacity(texto.len());
+            let mut inicio_frase = true;
+            for c in texto.chars() {
+                if c.is_alphabetic() {
+                    if inicio_frase {
+                        saida.extend(c.to_uppercase());
+                        inicio_frase = false;
+                    } else {
+                        saida.extend(c.to_lowercase());
+                    }
+                } else {
+                    saida.push(c);
+                    if matches!(c, '.' | '!' | '?' | '\n') {
+                        inicio_frase = true;
+                    }
+                }
+            }
+            saida
+        }
+        _ => {
+            let mut saida = String::with_capacity(texto.len());
+            let mut inicio_palavra = true;
+            for c in texto.chars() {
+                if c.is_alphabetic() {
+                    if inicio_palavra {
+                        saida.extend(c.to_uppercase());
+                        inicio_palavra = false;
+                    } else {
+                        saida.extend(c.to_lowercase());
+                    }
+                } else {
+                    saida.push(c);
+                    inicio_palavra = true;
+                }
+            }
+            saida
+        }
+    }
+}
+
+/// Troca a caixa do bloco/campo selecionado — ou só do
+/// trecho selecionado dentro dele, quando há seleção no
+/// editor. Desfazer volta; vizinho e quebra não se mexem
+/// além do reflow normal do próprio bloco.
+fn aplicar_caixa(app: &Compartilhado, widgets: &Tela, tipo: u8) {
+    // Seleção do editor antes do flush, que a perderia.
+    // Offsets em caracteres; quebra de exibição troca 1:1
+    // com o espaço do modelo, então o trecho casa.
+    let trecho_bloco = widgets
+        .texto
+        .buffer()
+        .selection_bounds()
+        .map(|(de, ate)| (de.offset() as usize, ate.offset() as usize));
+    let trecho_campo = widgets.entrada.selection_bounds();
+    flush_editor(app, widgets);
+    let mut a = app.borrow_mut();
+    let permitido = match a.selecao {
+        Selecao::Campo(_) => a.pode_preencher(),
+        Selecao::Bloco(_) => a.pode_modificar(),
+        _ => false,
+    };
+    if !permitido {
+        if matches!(a.selecao, Selecao::Campo(_) | Selecao::Bloco(_)) {
+            status(widgets, a.textos().pdf_nao_permite_alteracao);
+        }
+        return;
+    }
+    let aplicar_trecho = |texto: &str, trecho: Option<(usize, usize)>| -> String {
+        match trecho {
+            Some((de, ate)) if de < ate => {
+                let chars: Vec<char> = texto.chars().collect();
+                let de = de.min(chars.len());
+                let ate = ate.min(chars.len());
+                if de >= ate {
+                    return transformar_caixa(texto, tipo);
+                }
+                let antes: String = chars[..de].iter().collect();
+                let meio: String = chars[de..ate].iter().collect();
+                let depois: String = chars[ate..].iter().collect();
+                format!("{antes}{}{depois}", transformar_caixa(&meio, tipo))
+            }
+            _ => transformar_caixa(texto, tipo),
+        }
+    };
+    let mudou = match a.selecao {
+        Selecao::Bloco(i) => a
+            .estado
+            .blocos
+            .get(i)
+            .map(|b| aplicar_trecho(&b.texto, trecho_bloco) != b.texto)
+            .unwrap_or(false),
+        Selecao::Campo(i) => a
+            .estado
+            .campos
+            .get(i)
+            .map(|c| {
+                aplicar_trecho(
+                    &c.texto,
+                    trecho_campo.map(|(de, ate)| (de as usize, ate as usize)),
+                ) != c.texto
+            })
+            .unwrap_or(false),
+        _ => false,
+    };
+    if mudou {
+        a.registrar();
+        match a.selecao {
+            Selecao::Bloco(i) => {
+                if let Some(bloco) = a.estado.blocos.get_mut(i) {
+                    bloco.texto = aplicar_trecho(&bloco.texto.clone(), trecho_bloco);
+                }
+            }
+            Selecao::Campo(i) => {
+                if let Some(campo) = a.estado.campos.get_mut(i) {
+                    campo.texto = aplicar_trecho(
+                        &campo.texto.clone(),
+                        trecho_campo.map(|(de, ate)| (de as usize, ate as usize)),
+                    );
+                }
+            }
+            _ => {}
+        }
+        a.retrato_pendente = false;
+    }
+    drop(a);
+    atualizar(app, widgets);
+    focar_selecao(app, widgets);
+}
+
 fn aplicar_barra(app: &Compartilhado, widgets: &Tela, acao: AcaoBarra) {
     // Ações nomeadas do painel lateral, cada uma no seu tipo de
     // seleção — sem misturar preencher com editar texto.
@@ -721,6 +858,7 @@ fn aplicar_barra(app: &Compartilhado, widgets: &Tela, acao: AcaoBarra) {
             return atualizar(app, widgets);
         }
         AcaoBarra::ApagarBloco => return super::acoes::apagar_bloco(app, widgets),
+        AcaoBarra::Caixa(tipo) => return aplicar_caixa(app, widgets, tipo),
         AcaoBarra::PreenchimentoForma(cor) => {
             return ajustar_forma(app, widgets, move |f| f.preenchimento = cor);
         }
@@ -904,6 +1042,20 @@ fn aplicar_barra(app: &Compartilhado, widgets: &Tela, acao: AcaoBarra) {
 #[cfg(test)]
 mod testes_interacao {
     use super::*;
+
+    #[test]
+    fn caixa_do_texto_quatro_opcoes() {
+        assert_eq!(transformar_caixa("São José", 0), "SÃO JOSÉ");
+        assert_eq!(transformar_caixa("SÃO JOSÉ", 1), "são josé");
+        assert_eq!(
+            transformar_caixa("o rio subiu. a fé move.", 2),
+            "O rio subiu. A fé move."
+        );
+        assert_eq!(
+            transformar_caixa("nossa senhora aparecida", 3),
+            "Nossa Senhora Aparecida"
+        );
+    }
 
     fn app_sujo() -> App {
         let mut a = App::novo(Config::default(), Idioma::PtBr);

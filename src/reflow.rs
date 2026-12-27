@@ -434,6 +434,28 @@ pub fn largura_bloco_com(bloco: &Bloco, medir: &dyn Fn(&str, &Formatacao) -> f64
             medir(&bloco.texto, &bloco.formato) * escala_trechos_com(bloco, &bloco.formato, medir),
         ));
     }
+    if bloco.texto.contains('\n')
+        && linhas_originais_bloco(bloco) <= 1.0
+        && bloco.largura_extra == 0.0
+    {
+        // Linha única curta que ganhou Enter: a largura de
+        // quebra acompanha a linha mais longa, senão cada
+        // linha nova quebrava na largura estreita do
+        // segmento e o texto virava em pé na prévia/cópia
+        // (Elton). Teto na folha quando conhecida.
+        let mais_longa = bloco
+            .texto
+            .lines()
+            .map(|l| medir(l, &bloco.formato) * escala_trechos_com(bloco, &bloco.formato, medir))
+            .fold(0.0f64, f64::max);
+        let conteudo = folga(mais_longa);
+        let disponivel = if bloco.largura_pagina > 0.0 {
+            (bloco.largura_pagina - 24.0 - (bloco.area.x + bloco.deslocamento.0)).max(atual)
+        } else {
+            conteudo
+        };
+        return atual.max(conteudo.min(disponivel));
+    }
     if bloco.largura_extra == 0.0
         && bloco.texto == bloco.texto_original
         && bloco.formato == bloco.formato_original

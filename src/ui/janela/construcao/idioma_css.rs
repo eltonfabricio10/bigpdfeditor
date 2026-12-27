@@ -240,7 +240,9 @@ pub(in super::super::super) fn instalar_css() {
          .tela-vazia { background-color: @window_bg_color; color: @window_fg_color; } \
          .menu-itens button { border-radius: 8px; padding: 6px 10px; } \
          .menu-itens button:hover { background-color: alpha(@accent_bg_color, 0.28); } \
-         .menu-itens.sem-hover button:hover { background-color: transparent; } \
+         .menu-itens.sem-hover button:hover, \
+         .menu-itens.sem-hover button:active, \
+         .menu-itens.sem-hover button:focus { background-color: transparent; } \
          popover.menu button { border-radius: 8px; padding: 6px 10px; } \
          popover.menu button:hover { background-color: alpha(@accent_bg_color, 0.28); \
            color: @window_fg_color; } \

@@ -749,6 +749,26 @@ pub(in super::super) fn mostrar_menu_clique(app: &Compartilhado, widgets: &Tela,
     caixa.set_margin_start(6);
     caixa.set_margin_end(6);
     caixa.add_css_class("menu-itens");
+    // Menu abre neutro: sem item destacado/pressionado. O
+    // popover nasce sob o ponteiro (perto da borda de baixo,
+    // o último item fica embaixo dele) e o soltar do botão
+    // direito vazava como clique rápido nesse item. A
+    // classe segura hover/active/focus até o ponteiro se
+    // mexer de verdade dentro do menu, e a guarda abaixo
+    // ignora clique sem movimento logo após abrir.
+    caixa.add_css_class("sem-hover");
+    let abertura = std::time::Instant::now();
+    let mexeu = Rc::new(Cell::new(false));
+    {
+        let caixa2 = caixa.clone();
+        let mexeu2 = mexeu.clone();
+        let movimento = gtk4::EventControllerMotion::new();
+        movimento.connect_motion(move |_, _, _| {
+            mexeu2.set(true);
+            caixa2.remove_css_class("sem-hover");
+        });
+        caixa.add_controller(movimento);
+    }
     ligar_setas_menu(&caixa);
     let popover = gtk4::Popover::new();
     popover.set_direction(if app.borrow().idioma.direita_para_esquerda() {
@@ -790,7 +810,15 @@ pub(in super::super) fn mostrar_menu_clique(app: &Compartilhado, widgets: &Tela,
         let app = app.clone();
         let widgets = widgets.clone();
         let popover2 = popover.clone();
+        let mexeu2 = mexeu.clone();
         botao.connect_clicked(move |_| {
+            // Clique fantasma da abertura: sem movimento do
+            // ponteiro dentro do menu e colado no abrir, é o
+            // soltar do botão direito vazando pro item que
+            // nasceu embaixo dele — ignora, sem fechar.
+            if !mexeu2.get() && abertura.elapsed() < std::time::Duration::from_millis(400) {
+                return;
+            }
             popover2.popdown();
             acao(&app, &widgets);
         });
@@ -799,7 +827,30 @@ pub(in super::super) fn mostrar_menu_clique(app: &Compartilhado, widgets: &Tela,
     popover.set_child(Some(&caixa));
     popover.connect_closed(|p| p.unparent());
     popover.popup();
-    focar_primeiro_menu(&popover);
+    // Foco na caixa (invisível), pra seta do teclado entrar
+    // no menu sem destacar item nenhum.
+    caixa.set_focusable(true);
+    caixa.grab_focus();
+    // Nada de focar o primeiro item: menu neutro, foco só
+    // entra pela seta do teclado ou pelo ponteiro mexendo.
+    // O enter sintético pode chegar depois do popup e
+    // reacender o item sob o ponteiro: limpa no idle
+    // enquanto ninguém mexeu lá dentro.
+    let popover2 = popover.clone();
+    let caixa2 = caixa.clone();
+    let mexeu2 = mexeu.clone();
+    gtk4::glib::idle_add_local_once(move || {
+        if !popover2.is_visible() || mexeu2.get() {
+            return;
+        }
+        let mut filho = caixa2.first_child();
+        while let Some(atual) = filho {
+            if let Ok(botao) = atual.clone().downcast::<gtk4::Button>() {
+                botao.unset_state_flags(gtk4::StateFlags::PRELIGHT | gtk4::StateFlags::ACTIVE);
+            }
+            filho = atual.next_sibling();
+        }
+    });
 }
 
 /// Menu Editar → Copiar: seleção de área, senão o texto do

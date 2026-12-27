@@ -45,6 +45,15 @@ impl Barra {
             botao.set_tooltip_text(Some(dica));
             botao.update_property(&[gtk4::accessible::Property::Label(dica)]);
         }
+        for (botao, dica) in self.botoes_caixa.iter().zip([
+            textos.caixa_maiusculas,
+            textos.caixa_minusculas,
+            textos.caixa_frase,
+            textos.caixa_titulo,
+        ]) {
+            botao.set_tooltip_text(Some(dica));
+            botao.update_property(&[gtk4::accessible::Property::Label(dica)]);
+        }
         for (botao, dica) in self.alinhamentos.iter().zip([
             textos.alinhar_esquerda,
             textos.centralizar,
@@ -415,6 +424,9 @@ impl Barra {
         // não tem justificado (linha única).
         self.italico.set_visible(formato_visivel);
         self.sublinhado.set_visible(formato_visivel);
+        for botao in &self.botoes_caixa {
+            botao.set_visible(formato_visivel);
+        }
         for (i, botao) in self.alinhamentos.iter().enumerate() {
             botao.set_visible(formato_visivel && (contexto == ContextoPainel::Paragrafo || i < 3));
         }

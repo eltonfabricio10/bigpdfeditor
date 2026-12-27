@@ -129,7 +129,13 @@ pub(in super::super::super) fn posicionar_editores(app: &Compartilhado, widgets:
                     // como linha única e o editor alargava
                     // pra natural desenrolada — 2 linhas
                     // viravam 1 ao editar (Montagem).
-                    let multilinha = linhas > 1 || reflow::linhas_originais_bloco(bloco) > 1.0;
+                    // Multilinha é o original, não o Enter
+                    // digitado: linha única curta que ganha
+                    // Enter ficava presa na largura estreita
+                    // do segmento e o texto virava em pé
+                    // (Elton). Com Enter novo, expande igual
+                    // linha única, até a margem.
+                    let multilinha = reflow::linhas_originais_bloco(bloco) > 1.0;
                     let largura_editor = if multilinha {
                         // Mesma largura de quebra da prévia:
                         // caixa só na área detectada quebrava
@@ -151,7 +157,12 @@ pub(in super::super::super) fn posicionar_editores(app: &Compartilhado, widgets:
                                 2.0 * (centro - margem).min(largura_pagina - margem - centro);
                             (base * 1.18).min(disponivel.max(base))
                         } else {
-                            base
+                            // Respiro de 8pt pra fonte de tela
+                            // mais larga caber sem encolher a
+                            // letra ao abrir; quebra dura da
+                            // abertura segura as linhas, não
+                            // desenrola o parágrafo.
+                            base + 8.0
                         }
                     } else {
                         // Só passa da área se o texto natural
@@ -400,26 +411,20 @@ pub(in super::super::super) fn posicionar_editores(app: &Compartilhado, widgets:
                             // 1 (abrir é no-op); não cabendo,
                             // encolhe só o que falta. O 0,99
                             // global encolhia até quem cabia.
-                            * reflow::fator_abertura_editor(
-                                bloco,
-                                largura_editor,
-                                &formato_editor,
-                                escala_trechos,
-                            )
                             // Medida de verdade no Pango, com a
-                            // fonte que a tela vai usar: a conta
-                            // interna mede na fonte do documento
-                            // e a substituta mais larga quebrava
-                            // a linha cheia na margem ao abrir,
-                            // mesmo com fator interno 1 (Elton:
-                            // "texto na margem bagunca continua").
-                            .min(fator_pango_editor(
+                            // fonte que a tela vai usar — só ela:
+                            // somar o fator interno (fonte do
+                            // documento) encolhia duas vezes e o
+                            // texto abria visivelmente menor
+                            // (Elton). Quem desenha é o Pango;
+                            // a quebra do modelo é outra conta.
+                            * fator_pango_editor(
                                 widgets,
                                 bloco,
                                 largura_editor,
                                 a.zoom,
                                 &a,
-                            )))
+                            ))
                         .max(1.0),
                         trechos: bloco.trechos.clone(),
                         espacamento: (
@@ -743,11 +748,14 @@ fn fator_pango_editor(
         mais_larga = mais_larga.max(largura);
         inicio_linha = fim_linha + 1;
     }
-    // Folga pro respiro interno do GtkTextView
-    // (borda/padding/cursor): medir encostado no
-    // alvo quebrava a linha cheia mesmo cabendo
-    // no layout do Pango.
-    let alvo = (largura_editor - 10.0).max(1.0);
+    // Folga mínima pro cursor do GtkTextView: o editor não
+    // tem margem nem borda (zeradas na construção), então
+    // 5pt com a medida só do Pango; os 10pt de antes
+    // encolhiam
+    // visivelmente ao abrir a edição (Elton percebeu);
+    // medir encostado no alvo, sem folga nenhuma,
+    // quebrava a linha cheia por arredondamento.
+    let alvo = (largura_editor - 5.0).max(1.0);
     if mais_larga <= alvo {
         1.0
     } else {

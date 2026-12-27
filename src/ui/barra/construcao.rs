@@ -112,6 +112,21 @@ impl Barra {
         linha_estilo.append(&sublinhado);
         grupo_fonte.append(&linha_estilo);
 
+        // Caixa do texto (case): AA aa Aa Aa, rótulo curto
+        // no botão e nome inteiro na dica.
+        let linha_caixa = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
+        linha_caixa.set_margin_top(6);
+        let botoes_caixa = [
+            botao_caixa("AA", textos.caixa_maiusculas),
+            botao_caixa("aa", textos.caixa_minusculas),
+            botao_caixa("Aa", textos.caixa_frase),
+            botao_caixa("Aa", textos.caixa_titulo),
+        ];
+        for botao in &botoes_caixa {
+            linha_caixa.append(botao);
+        }
+        grupo_fonte.append(&linha_caixa);
+
         let linha_alinhamento = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
         let alinhamentos = [
             botao_alternar("align-left", textos.alinhar_esquerda),
@@ -477,6 +492,7 @@ impl Barra {
             negrito,
             italico,
             sublinhado,
+            botoes_caixa,
             alinhamentos,
             aplicar_todos,
             botao_dado,

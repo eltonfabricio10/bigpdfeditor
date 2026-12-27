@@ -1021,3 +1021,19 @@ msgstr "この PDF にはそのページがありません。"
 #. campo: texto_sobrepoe_aviso
 msgid "The text grew over the content below it. Shorten the text or move the block."
 msgstr "テキストが下の内容に重なって伸びました。テキストを短くするか、ブロックを移動してください。"
+
+#. campo: caixa_maiusculas
+msgid "UPPERCASE"
+msgstr "大文字"
+
+#. campo: caixa_minusculas
+msgid "lowercase"
+msgstr "小文字"
+
+#. campo: caixa_frase
+msgid "Sentence case"
+msgstr "文頭を大文字"
+
+#. campo: caixa_titulo
+msgid "Title Case"
+msgstr "タイトルケース"
