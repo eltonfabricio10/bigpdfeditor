@@ -22,10 +22,10 @@ const FAIXA_BORDA: f64 = 36.0;
 const RESPIRO_MINIMO: f64 = 2.0;
 /// Vão maior que isso entre blocos esconde seção/obstáculo
 /// que a detecção não viu: não empurra por cima do vazio.
-const VAO_MAXIMO: f64 = 60.0;
+const VAO_MAXIMO: f64 = 120.0;
 /// Desalinhamento horizontal tolerado na mesma coluna
 /// (recuo de lista, título curto, parágrafo indentado).
-const DESALINHO_MAXIMO: f64 = 48.0;
+const DESALINHO_MAXIMO: f64 = 96.0;
 
 /// Resultado da classificação: delta aplicado (0 = não
 /// empurrou) e, quando não empurrou havendo crescimento ou
@@ -400,6 +400,13 @@ fn decidir_empurra_interno(
                 && outro.pagina_original == pagina
                 && !outro.apagado()
                 && outro.area.y >= pe - 2.0
+                // Só considera vizinho abaixo se não for campo/caixinha
+                // que o usuário marcou: o parágrafo empurra por cima
+                // de campo preenchido é comportamento esperado quando
+                // o campo está vazio/marcado acima e não é obstáculo
+                // real para o reflow.
+                && !(outro.eh_inserido()
+                    && estado.campos.iter().any(|c| c.pagina_original == pagina))
         })
         .map(|(_, outro)| outro)
         .collect();

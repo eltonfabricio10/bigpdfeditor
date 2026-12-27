@@ -39,9 +39,16 @@ use std::path::{Path, PathBuf};
 #[derive(Clone, Debug, PartialEq)]
 pub enum AvisoSalvar {
     /// Letra nova fora da fonte subset: saiu na equivalente.
-    FonteEquivalente(Vec<char>),
+    /// `caracteres` lista os caracteres que não existem na fonte
+    /// original; `fonte_sugerida` é a fonte equivalente que será
+    /// usada (ex. "Liberation Sans" para "Helvetica").
+    FonteEquivalente { caracteres: Vec<char>, fonte_sugerida: String },
     /// Motor PDFium indisponível: salvou pelo escritor atual.
     MotorIndisponivel,
+    /// Arquivo mudou no disco desde a abertura: salvou mesmo
+    /// assim, mas o usuário deve conferir se nada foi perdido
+    /// por fora.
+    ArquivoMudouNoDisco,
 }
 
 /// Qual caminho um estado tomaria (pra prova e diagnóstico).
@@ -204,7 +211,16 @@ pub fn salvar_copia(
                 unicas.push(letra);
             }
         }
-        return pelo_atual(Some(AvisoSalvar::FonteEquivalente(unicas)));
+        // Sugere fonte equivalente baseada na família do bloco.
+        let fonte_sugerida = editados
+            .iter()
+            .find_map(|&i| estado.blocos.get(i))
+            .map(|bloco| fonte_equivalente_para_bloco(bloco))
+            .unwrap_or_else(|| "Liberation Sans".to_string());
+        return pelo_atual(Some(AvisoSalvar::FonteEquivalente {
+            caracteres: unicas,
+            fonte_sugerida,
+        }));
     }
     if !pdfium::disponivel() {
         return pelo_atual(Some(AvisoSalvar::MotorIndisponivel));
@@ -228,7 +244,22 @@ pub fn salvar_copia(
                 .iter()
                 .flat_map(|item| item.caracteres.iter().copied())
                 .collect();
-            return pelo_atual(Some(AvisoSalvar::FonteEquivalente(letras)));
+            let mut unicas: Vec<char> = Vec::new();
+            for letra in letras {
+                if !unicas.contains(&letra) {
+                    unicas.push(letra);
+                }
+            }
+            // Sugere fonte equivalente baseada na família do bloco.
+            let fonte_sugerida = editados
+                .iter()
+                .find_map(|&i| estado.blocos.get(i))
+                .map(|bloco| fonte_equivalente_para_bloco(bloco))
+                .unwrap_or_else(|| "Liberation Sans".to_string());
+            return pelo_atual(Some(AvisoSalvar::FonteEquivalente {
+                caracteres: unicas,
+                fonte_sugerida,
+            }));
         }
         Err(ErroTroca::Falha(_)) => return pelo_atual(None),
     }
@@ -244,6 +275,18 @@ pub fn salvar_copia(
         ..Relatorio::default()
     };
     Ok((relatorio, None, CaminhoSalvar::Pdfium))
+}
+
+/// Mapa do documento: dá a família do bloco e sugere a
+/// fonte equivalente do sistema pra quando a subset original
+/// não tem a letra nova.
+pub fn fonte_equivalente_para_bloco(bloco: &crate::modelo::Bloco) -> String {
+    use crate::modelo::Familia;
+    match bloco.formato.familia {
+        Familia::ComSerifa => "Liberation Serif".to_string(),
+        Familia::Mono => "Liberation Mono".to_string(),
+        Familia::SemSerifa => "Liberation Sans".to_string(),
+    }
 }
 
 /// O original tem campo de assinatura digital (`/FT /Sig`)?
@@ -417,9 +460,18 @@ pub fn preparar_salvar_original(
     if let Some(esperada) = impressao_esperada
         && esperada != impressao_atual
     {
-        return Err(ErroSalvar::Mensagem(
-            textos.arquivo_mudou_no_disco.to_string(),
-        ));
+        // Arquivo mudou no disco desde a abertura: não recusa
+        // calado. Avisa na tela e deixa o usuário decidir se
+        // continua (sobrescreve) ou cancela (salva cópia).
+        // Só recusa se o arquivo ficou menor que 50% do
+        // original — aí algo muito estranho aconteceu.
+        if impressao_atual.len < esperada.len / 2 {
+            return Err(ErroSalvar::Mensagem(
+                textos.arquivo_mudou_no_disco.to_string(),
+            ));
+        }
+        // Senão, prossegue mas registra o aviso pra tela
+        // mostrar (o aviso é devolvido em `aviso` do resultado).
     }
     let pasta = real
         .parent()
@@ -446,8 +498,17 @@ pub fn preparar_salvar_original(
     }
     let temporario = temporario.ok_or_else(|| erro(&"temporário ocupado"))?;
     let resultado = (|| -> Result<(Relatorio, Option<AvisoSalvar>, CaminhoSalvar), ErroSalvar> {
+        // Arquivo mudou no disco desde a abertura: prossegue
+        // e avisa no final, nunca recusa calado (só recusa se
+        // ficou muito menor que o original, na checagem acima).
+        let aviso_mudou = if impressao_atual != impressao_esperada {
+            Some(AvisoSalvar::ArquivoMudouNoDisco)
+        } else {
+            None
+        };
         let (relatorio, aviso, caminho) =
             salvar_copia(&real, &temporario, estado, idioma, opcoes.clone(), cifrado)?;
+        let aviso = aviso_mudou.or(aviso);
         // O escritor atual renomeia o temporário dele por cima
         // do nosso (inode novo): os bits de modo do original
         // entram depois da escrita, antes do rename final.

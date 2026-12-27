@@ -243,11 +243,13 @@ pub(super) fn ligar_atalhos(app: &Compartilhado, widgets: &Tela) {
             }
         });
     }
-    // Ctrl+Z/Y digitando na folha: captura antes do editor
-    // (Entry/TextView engolem a tecla no caminho de bolha e
-    // o desfazer do documento nunca chegava). Só com o
-    // editor da folha focado e editando de verdade; controle
-    // da lateral mantém o desfazer dele.
+    // Ctrl+Z/Y digitando na folha: captura ANTES do editor
+    // (TextView/Entry engolem a tecla no caminho de bolha).
+    // A regra é o documento, não o texto: desfazer/refazer
+    // o parágrafo editado, mesmo com cursor no meio do
+    // texto. O undo do texto (conta de caracteres) fica
+    // fora: o usuário não ganha nada com ele e o documento
+    // não salvaria a edição intermediária.
     {
         let app = app.clone();
         let widgets2 = widgets.clone();
@@ -273,6 +275,10 @@ pub(super) fn ligar_atalhos(app: &Compartilhado, widgets: &Tela) {
                 return gtk4::glib::Propagation::Proceed;
             }
             let shift = estado.contains(gtk4::gdk::ModifierType::SHIFT_MASK);
+            // Commita o texto do editor antes de desfazer,
+            // senão a edição em andamento nunca era salva
+            // (o flush acontece dentro de desfazer).
+            flush_editor(&app, &widgets2);
             if tecla == gtk4::gdk::Key::y || shift {
                 refazer(&app, &widgets2);
             } else {

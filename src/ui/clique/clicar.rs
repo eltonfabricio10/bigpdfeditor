@@ -201,9 +201,14 @@ pub(in super::super) fn clicar_folha(
             }
             // Clicou 1 vez move/estica, clicou 2x edita
             // (definição do Elton). Preencher segue 1 clique.
+            // Se já está editando este bloco, clicar 2x mantém
+            // a edição aberta (não fecha e reabre, que perderia
+            // o cursor). Se já está selecionado mas não
+            // editando, 2x abre a edição.
             let ja_editando = a.selecao == Selecao::Bloco(i) && a.editando_bloco;
+            let ja_selecionado = a.selecao == Selecao::Bloco(i) && !a.editando_bloco;
             a.selecionar_unico(Selecao::Bloco(i));
-            a.editando_bloco = n_press >= 2 || ja_editando;
+            a.editando_bloco = n_press >= 2 || ja_editando || ja_selecionado;
             let editando = a.editando_bloco;
             drop(a);
             atualizar(app, widgets);

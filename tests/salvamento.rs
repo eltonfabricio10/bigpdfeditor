@@ -163,7 +163,7 @@ fn gabarito_letra_fora_do_subset_cai_no_atual_com_aviso() {
     let destino = pasta("subset").join("copia.pdf");
     let (aviso, caminho_salvar) = salvar(&caminho, &destino, &estado);
     assert_eq!(caminho_salvar, CaminhoSalvar::Atual);
-    assert_eq!(aviso, Some(AvisoSalvar::FonteEquivalente(vec!['Ω'])));
+    assert_eq!(aviso, Some(AvisoSalvar::FonteEquivalente { caracteres: vec!['Ω'], fonte_sugerida: "Liberation Sans".to_string() }));
     // A letra não some: a cópia relê com o texto novo.
     let relido = Documento::abrir(&destino, None).unwrap();
     let textos: Vec<String> = relido
