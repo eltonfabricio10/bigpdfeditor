@@ -272,8 +272,18 @@ pub fn area_bloco(bloco: &Bloco) -> Retangulo {
     // área estreita original com o texto vazando dela.
     let (geo_x, geo_largura) = geometria_bloco(bloco);
     // Só quando cresceu de verdade: um fio a mais (x no
-    // rótulo) não estica a caixa, como antes.
-    let (x, largura) = if bloco.foi_editado() && geo_largura > largura + bloco.formato.tamanho * 1.2
+    // rótulo) não estica a caixa, como antes. Mas palavra
+    // nova depois de espaço estica já na primeira letra:
+    // esperar passar de 1,2 tamanho fazia a borda só
+    // esticar na segunda letra digitada (foto do Elton:
+    // espaço + "t" fora da moldura).
+    let palavra_nova = bloco
+        .texto
+        .strip_prefix(&bloco.texto_original)
+        .is_some_and(|resto| resto.starts_with(char::is_whitespace) && !resto.trim().is_empty());
+    let (x, largura) = if bloco.foi_editado()
+        && (geo_largura > largura + bloco.formato.tamanho * 1.2
+            || (palavra_nova && geo_largura > largura))
     {
         (geo_x, geo_largura)
     } else {

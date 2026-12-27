@@ -2,8 +2,8 @@
 //! “vc tem que analisar tipo, tamanho, cor, peso, case”
 //! e “algumas coisas perderam bloco provavelmente por
 //! causa da maiuscula”. Chave completa de estilo na
-//! segmentação, fusão de small caps só dentro da mesma
-//! palavra, número/sigla/palavra separada com bloco
+//! segmentação, dois tamanhos na mesma palavra separam
+//! o bloco (foto da APARECIDA), número/sigla/palavra com bloco
 //! próprio. Dados fictícios.
 
 use bigpdfeditor::modelo::*;
@@ -176,9 +176,9 @@ fn chave_completa_separa_um_atributo_por_vez() {
 }
 
 #[test]
-fn small_caps_funde_so_dentro_da_palavra() {
-    // Título do vídeo: A grande + ULA menor = AULA, e o
-    // número vizinho volta a ter bloco próprio.
+fn dois_tamanhos_na_palavra_separam_o_bloco() {
+    // Foto da APARECIDA: A inicial maior é um bloco, o
+    // resto menor é outro, e o número vizinho também.
     assert_eq!(
         linha(vec![
             Seg {
@@ -201,10 +201,10 @@ fn small_caps_funde_so_dentro_da_palavra() {
                 ..seg("29")
             },
         ]),
-        vec!["AULA", "29"],
-        "número engolido ou palavra picada"
+        vec!["A", "ULA", "29"],
+        "dois tamanhos fundiram ou número engolido"
     );
-    // Palavras separadas em small caps: cada uma é bloco.
+    // Palavras separadas com inicial maior: cada pedaço é bloco.
     assert_eq!(
         linha(vec![
             Seg {
@@ -234,8 +234,8 @@ fn small_caps_funde_so_dentro_da_palavra() {
                 ..seg("ENHORA")
             },
         ]),
-        vec!["NOSSA", "SENHORA"],
-        "palavra separada engolida"
+        vec!["N", "OSSA", "S", "ENHORA"],
+        "inicial maior fundiu ou palavra engolida"
     );
 }
 

@@ -28,11 +28,11 @@ altera o texto, partindo das métricas originais.
   junto de maiúscula têm bloco próprio e nunca são
   engolidos pelo vizinho; palavra capitalizada de frase/
   título é caixa normal e não pica a palavra; marcador de
-  lista e ano no parágrafo não picam o bloco. A fusão de
-  small caps é só **dentro da mesma palavra**, quando
-  tipo/cor/peso/linha de base batem e a diferença é só o
-  desenho da caixa com tamanho próximo — palavra separada,
-  número e sigla vizinha nunca fundem. No painel, a opção
+  lista e ano no parágrafo não picam o bloco. **Dois
+  tamanhos na mesma palavra separam o bloco** (foto da
+  “APARECIDA” com o A inicial maior, decisão do Elton):
+  a inicial maior é um bloco, o resto é outro — nada de
+  fundir small caps nem igualar tamanho na chave. No painel, a opção
   de caixa (AA aa Aa Aa) vem **já selecionada** conforme o
   bloco ou o trecho selecionado; caixa mista sem padrão
   não acende nenhuma, sem mentir, e palavra única

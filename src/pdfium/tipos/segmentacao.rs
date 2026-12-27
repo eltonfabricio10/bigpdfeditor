@@ -36,7 +36,7 @@ use crate::modelo::{Bloco, Formatacao, Retangulo};
 /// cobertura total dos glifos casados, não particiona:
 /// bloco inteiro com trechos, como antes.
 pub fn aplicar_fonte_real(blocos: &mut Vec<Bloco>, trechos: &[Trecho]) {
-    let originais = fundir_small_caps(filtrar_sujeira(std::mem::take(blocos)));
+    let originais = filtrar_sujeira(std::mem::take(blocos));
     for mut bloco in originais {
         aplicar_e_segmentar(&mut bloco, trechos, blocos);
     }
@@ -77,69 +77,6 @@ fn filtrar_sujeira(originais: Vec<Bloco>) -> Vec<Bloco> {
         })
         .map(|(_, bloco)| bloco.clone())
         .collect()
-}
-
-/// Small caps de mentira já chega picado do agrupamento
-/// inicial ("A" grande + "ULA" menor = 2 blocos, título
-/// desmontando ao editar, vídeo do Elton). A fusão é só
-/// dentro da mesma palavra: vizinhos colados como letra
-/// (vão de letra, não de palavra), mesma linha de base,
-/// mesmo tipo/cor/peso, caixa alta dos dois lados e
-/// tamanhos próximos. Palavra separada, número e sigla
-/// vizinha nunca são engolidos (Elton, 2026-12-27:
-/// “algumas coisas perderam bloco provavelmente por
-/// causa da maiuscula” — a fusão larga comia o “29” do
-/// título e juntava as palavras do título num bloco só).
-/// Os tamanhos reais ficam nos trechos de estilo.
-fn fundir_small_caps(originais: Vec<Bloco>) -> Vec<Bloco> {
-    let palavra_alta = |texto: &str| {
-        let texto = texto.trim();
-        !texto.is_empty()
-            && !texto.contains(char::is_whitespace)
-            && texto.chars().all(|c| c.is_uppercase())
-    };
-    let mut saida: Vec<Bloco> = Vec::new();
-    for bloco in originais {
-        let fundir = saida.last().is_some_and(|antes: &Bloco| {
-            let (menor, maior) = (
-                antes.formato.tamanho.min(bloco.formato.tamanho),
-                antes.formato.tamanho.max(bloco.formato.tamanho),
-            );
-            let gap = bloco.area.x - antes.area.direita();
-            antes.pagina == bloco.pagina
-                && (antes.area.baixo() - bloco.area.baixo()).abs() <= (maior * 0.18).max(1.5)
-                && gap >= -2.0
-                && gap < maior * 0.14
-                && antes.formato.familia == bloco.formato.familia
-                && antes.formato.negrito == bloco.formato.negrito
-                && antes.formato.italico == bloco.formato.italico
-                && antes.formato.cor == bloco.formato.cor
-                && maior > 0.0
-                && menor / maior >= 0.62
-                && (antes.formato.tamanho - bloco.formato.tamanho).abs() > 0.6
-                && palavra_alta(&antes.texto)
-                && palavra_alta(&bloco.texto)
-        });
-        if fundir {
-            let antes = saida.last_mut().expect("vizinho existe");
-            // Mesma palavra: sem separador, nunca espaço
-            // inventado entre pedaços da palavra.
-            antes.texto = format!("{}{}", antes.texto, bloco.texto);
-            antes.texto_original = format!("{}{}", antes.texto_original, bloco.texto_original);
-            let x = antes.area.x.min(bloco.area.x);
-            let y = antes.area.y.min(bloco.area.y);
-            antes.area = Retangulo::new(
-                x,
-                y,
-                antes.area.direita().max(bloco.area.direita()) - x,
-                antes.area.baixo().max(bloco.area.baixo()) - y,
-            );
-            antes.formato.tamanho = antes.formato.tamanho.max(bloco.formato.tamanho);
-        } else {
-            saida.push(bloco);
-        }
-    }
-    saida
 }
 
 /// Caixa do glifo na chave de estilo (Elton, 2026-12-27:
@@ -629,15 +566,14 @@ fn aplicar_e_segmentar(bloco: &mut Bloco, trechos: &[Trecho], saida: &mut Vec<Bl
             && a.chave.negrito == b.chave.negrito
             && a.chave.italico == b.chave.italico
             && (a.area.baixo() - b.area.baixo()).abs() <= (maior * 0.3).max(1.5);
-        let menor = a.formato.tamanho.min(b.formato.tamanho);
-        if mesma_palavra && maior > 0.0 && menor / maior >= 0.62 {
-            let tamanho = a.chave.tamanho_meio.max(b.chave.tamanho_meio);
-            a.chave.tamanho_meio = tamanho;
-            b.chave.tamanho_meio = tamanho;
-            b.chave.espacamento = a.chave.espacamento;
-            if espaco_inventado {
-                b.mesma_palavra_anterior = true;
-            }
+        // Dois tamanhos na mesma palavra separam o bloco
+        // (Elton, foto da "APARECIDA" com A inicial maior:
+        // "ele precisa reconhecer dois tamanhos de letra e
+        // separar o bloco"). Nada de igualar tamanho na
+        // chave: A maior é um bloco, o resto é outro. Só o
+        // espaço inventado entre pedaços da palavra sai.
+        if mesma_palavra && espaco_inventado {
+            b.mesma_palavra_anterior = true;
         }
     }
     let cobertura_total = chars_bloco

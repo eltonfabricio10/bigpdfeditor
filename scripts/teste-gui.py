@@ -158,7 +158,7 @@ def gerar_sinteticos(pasta):
         (240, 120, "F2", 20, "A", 0),
         (255, 120, "F2", 14, "ULA", 0),
         (292, 120, "F2", 20, "29", 0),
-        (200, 150, "F2", 16, "Subtitulo do documento", 0),
+        (200, 210, "F2", 16, "Subtitulo do documento", 0),
     ])
     # Chave de estilo (tipo, tamanho, cor, peso, case):
     # caixa alta e sigla com bloco próprio, número fora do
@@ -191,6 +191,12 @@ def gerar_sinteticos(pasta):
     pdf_sintetico(pasta / "titulo-maiusculo.pdf", [
         (238, 63, "F2", 20, "CURRÍCULO", 0),
         (86, 150, "F1", 12, "Texto vizinho abaixo do titulo.", 0),
+    ])
+    # Borda na primeira letra (foto do Elton): linha cheia
+    # perto da margem, espaço + uma letra.
+    pdf_sintetico(pasta / "borda.pdf", [
+        (60, 120, "F1", 12, "Quem procura com calma, abra os olhos com atencao.", 0),
+        (60, 170, "F1", 12, "Linha vizinha abaixo, parada.", 0),
     ])
     # Empurrão seguro: parágrafo com vizinhos empilhados e respiro.
     pdf_sintetico(pasta / "empurra.pdf", [
@@ -246,7 +252,10 @@ def preparar_schemas(saida):
 
 
 class Tela:
-    def __init__(self, saida, display=":99"):
+    def __init__(self, saida, display=None):
+        # Display configurável: outra tela virtual ocupando
+        # o :99 fazia captura/clique caírem na tela errada.
+        display = display or os.environ.get("BIGPDFEDITOR_DISPLAY", ":99")
         self.saida = saida
         self.display = display
         self.env = dict(os.environ, DISPLAY=display)
@@ -351,8 +360,11 @@ class Tela:
 
     def captura(self, nome):
         caminho = self.saida / f"{nome}.png"
-        subprocess.run(["import", "-window", "root", str(caminho)],
-                       env=self.env, capture_output=True)
+        r = subprocess.run(["import", "-window", "root", str(caminho)],
+                           env=self.env, capture_output=True, text=True)
+        if r.returncode != 0 or not caminho.exists():
+            raise RuntimeError(
+                f"captura {nome} falhou: {r.stderr.strip()}")
         return caminho
 
     def pdf_xy(self, x_pt, y_topo_pt):
@@ -518,6 +530,8 @@ def cenario_declaracao(t):
     base = t.captura("declaracao-01-aberta")
     x, y = t.pdf_xy(180, 132)  # branco depois do "Eu,"
     t.duplo(x, y)
+    t.xdo("mousemove", "700", "650")  # ponteiro fora do recorte
+    time.sleep(0.3)
     aberta = t.captura("declaracao-02-editando")
     # Interior do branco (sem a borda azul): sem texto
     # copiado, nenhum pixel escuro de letra dentro da caixa.
@@ -692,21 +706,31 @@ def cenario_ficha(t):
     t.tecla("Tab")
     t.digitar("Rua das Flores, 123")
     t.tecla("Escape")
-    # Caixinha Elétrica.
-    x, y = t.pdf_xy(62, 334)
+    # Caixinha Elétrica (centro do [ ], não o rótulo).
+    # Ponteiro fora do recorte antes de capturar: a mãozinha
+    # sobre a caixinha entrava na conta de pixels e a
+    # comparação marcada/desmarcada/refeito oscilava.
+    x, y = t.pdf_xy(58, 334)
     t.clicar(x, y)
+    t.xdo("mousemove", "100", "650")
+    time.sleep(0.4)
     marcada = t.captura("ficha-03-caixinha")
     registrar("ficha: preencher e marcar caixinha muda a tela",
               pixels_diferentes(base, marcada, (300, 100, 920, 700)) > 300)
-    x, y = t.pdf_xy(62, 334)
+    x, y = t.pdf_xy(58, 334)
     t.clicar(x, y)
+    t.xdo("mousemove", "100", "650")
+    time.sleep(0.4)
     desmarcada = t.captura("ficha-04-desmarcada")
     registrar("ficha: desmarcar volta (difere da marcada)",
-              pixels_diferentes(marcada, desmarcada, (350, 420, 430, 470)) > 5)
+              pixels_diferentes(marcada, desmarcada, (355, 445, 405, 485)) > 5,
+              f"pixels={pixels_diferentes(marcada, desmarcada, (355, 445, 405, 485))}")
     # Desfazer/refazer.
     t.tecla("ctrl+z")
     t.captura("ficha-05-desfazer")
     t.tecla("ctrl+y")
+    t.xdo("mousemove", "100", "650")
+    time.sleep(0.4)
     refeito = t.captura("ficha-06-refazer")
     registrar("ficha: desfazer+refazer volta ao estado",
               pixels_diferentes(desmarcada, refeito, (300, 100, 920, 700)) < 50)
@@ -861,6 +885,12 @@ def cenario_menu_alcas(t):
               pixels_diferentes(menu, menu) == 0 and tem_cor(
                   menu, (0, 80, 320, 500), (250, 250, 250), 20))
     t.tecla("Escape")
+    # Espera o popover principal fechar de verdade: clique
+    # direito chegando durante o fechamento era engolido
+    # pra dispensar o menu e o menu direito não abria.
+    time.sleep(1.0)
+    t.xdo("mousemove", "700", "650")
+    time.sleep(0.4)
     # Clique direito sobre a página: abre neutro, sem item
     # destacado/pressionado nem clique fantasma no último.
     x, y = t.pdf_xy(200, 127)
@@ -1047,8 +1077,8 @@ def cenario_titulo(t):
     t.abrir(t.saida / "titulo.pdf")
     t.clicar(326, 75)
     time.sleep(0.8)
-    # Primeira letra do small caps: palavra inteira abre
-    # junta, digitar não sobrepõe o vizinho em silêncio.
+    # Primeira letra maior (APARECIDA): bloco próprio,
+    # digitar nela não sobrepõe o vizinho em silêncio.
     x, y = t.pdf_xy(246, 114)
     t.duplo(x, y)
     time.sleep(0.5)
@@ -1056,8 +1086,35 @@ def cenario_titulo(t):
     t.digitar("AAAAA")
     letra = t.captura("titulo-03-letra")
     largura, altura = bbox_tinta(letra, (540, 225, 860, 265))
-    registrar("titulo: small caps nao pica a palavra",
+    registrar("titulo: inicial maior com bloco proprio",
               largura > 60, f"titulo inteiro tinta {largura}x{altura}")
+    t.tecla("Escape")
+
+
+def cenario_borda_primeira_letra(t):
+    """Elton: abrir edição, deixar espaço e digitar uma
+    letra — a borda só esticava na segunda letra. Tem de
+    acompanhar a primeira, na mesma tecla."""
+    t.abrir(t.saida / "borda.pdf")
+    t.clicar(326, 75)
+    time.sleep(0.8)
+    x, y = t.pdf_xy(200, 114)
+    t.duplo(x, y)
+    t.tecla("ctrl+End")
+    antes = caixa_laranja(t.captura("borda-01-aberto"))
+    t.tecla("space")
+    t.xdo("key", "t")
+    time.sleep(0.15)
+    uma = caixa_laranja(t.captura("borda-02-uma-letra"))
+    t.xdo("key", "e")
+    time.sleep(0.15)
+    duas = caixa_laranja(t.captura("borda-03-duas-letras"))
+    largura = lambda c: (c[2] - c[0]) if c else 0
+    altura = lambda c: (c[3] - c[1]) if c else 0
+    registrar("borda: estica ja na primeira letra",
+              largura(uma) > largura(antes) + 2
+              or altura(uma) > altura(antes) + 4,
+              f"antes={antes} uma={uma} duas={duas}")
     t.tecla("Escape")
 
 
@@ -1182,6 +1239,7 @@ def cenario_editar_sair(t):
     time.sleep(0.5)
     t.tecla("ctrl+End")
     t.digitar("9" * 60)
+    t.xdo("mousemove", "700", "650")  # ponteiro fora das faixas
     time.sleep(0.5)
     editando = t.captura("editsair-01-editando")
     t.tecla("Escape")
@@ -1269,7 +1327,7 @@ def cenario_reconhecimento(t):
               "campos=4 caixinhas=2" in r.stdout)
     registrar("reconhecimento: chave de estilo sem engolir vizinho",
               "chave.pdf" in r.stdout
-              and "blocos=8" in r.stdout.split("chave.pdf")[1].split("==")[0],
+              and "blocos=9" in r.stdout.split("chave.pdf")[1].split("==")[0],
               "casa|GRANDE|casa + AULA|29 + a|ONU|anunciou")
 
 
@@ -1282,8 +1340,14 @@ def main():
                     help="so o cenario do titulo maiusculo")
     ap.add_argument("--so-editar-sair", action="store_true",
                     help="so o cenario editar x sair")
+    ap.add_argument("--so-borda", action="store_true",
+                    help="só o cenário da borda na primeira letra")
     ap.add_argument("--so-design", action="store_true",
                     help="só o cenário de design da barra (antes/depois)")
+    ap.add_argument("--so-ficha", action="store_true",
+                    help="só o cenário da ficha fictícia")
+    ap.add_argument("--so-menu", action="store_true",
+                    help="só o cenário de menu e alças")
     ap.add_argument("--saida", default="/tmp/bigpdfeditor-teste-gui")
     args = ap.parse_args()
     saida = Path(args.saida)
@@ -1303,8 +1367,20 @@ def main():
             cenario_editar_sair(t)
             print(f"\n{len(OKS)} OK, {len(FALHAS)} falhas. Capturas em {saida}")
             return 1 if FALHAS else 0
+        if args.so_borda:
+            cenario_borda_primeira_letra(t)
+            print(f"\n{len(OKS)} OK, {len(FALHAS)} falhas. Capturas em {saida}")
+            return 1 if FALHAS else 0
         if args.so_design:
             cenario_design_barra(t)
+            print(f"\n{len(OKS)} OK, {len(FALHAS)} falhas. Capturas em {saida}")
+            return 1 if FALHAS else 0
+        if args.so_ficha:
+            cenario_ficha(t)
+            print(f"\n{len(OKS)} OK, {len(FALHAS)} falhas. Capturas em {saida}")
+            return 1 if FALHAS else 0
+        if args.so_menu:
+            cenario_menu_alcas(t)
             print(f"\n{len(OKS)} OK, {len(FALHAS)} falhas. Capturas em {saida}")
             return 1 if FALHAS else 0
         cenario_telefone(t)
@@ -1321,6 +1397,7 @@ def main():
         cenario_guias(t)
         cenario_caixa_enter_encolhida(t)
         cenario_titulo(t)
+        cenario_borda_primeira_letra(t)
         cenario_caixa_selecionada(t)
         cenario_titulo_uma_linha(t)
         cenario_titulo_maiusculo(t)
