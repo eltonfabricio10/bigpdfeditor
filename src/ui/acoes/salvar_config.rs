@@ -301,22 +301,13 @@ fn mensagem_resultado(
     }
     // Letra fora da fonte original saiu na equivalente:
     // aviso curto, nunca silêncio.
-    if let Some(AvisoSalvar::FonteEquivalente { caracteres, fonte_sugerida }) = aviso {
-        let letras: Vec<String> = caracteres.iter().map(|c| format!("'{c}'")).collect();
+    if let Some(AvisoSalvar::FonteEquivalente(letras)) = aviso {
+        let letras: Vec<String> = letras.iter().map(|c| format!("'{c}'")).collect();
         mensagem.push(' ');
         mensagem.push_str(&preencher(
             textos.fonte_equivalente_aviso,
-            &[
-                ("letras", &letras.join(", ")),
-                ("fonte", fonte_sugerida.as_str()),
-            ],
+            &[("letras", &letras.join(", "))],
         ));
-    }
-    // Arquivo mudou no disco durante o salvamento: aviso
-    // curto pra conferir que nada foi perdido por fora.
-    if let Some(AvisoSalvar::ArquivoMudouNoDisco) = aviso {
-        mensagem.push(' ');
-        mensagem.push_str(&textos.arquivo_mudou_no_disco);
     }
     match protecao {
         ProtecaoAplicada::Recifrada => {

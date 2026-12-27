@@ -209,9 +209,6 @@ fn largura_moldada_cache(texto: &str, formato: &Formatacao) -> Option<f64> {
 
 /// Largura (fração do tamanho) do caractere na fonte
 /// reserva genérica da família, em cache.
-/// Mede sempre na fonte que a cópia usará: se há nome_fonte
-/// escolhido pelo usuário, usa-se a fonte do sistema; senão,
-/// usa-se a fonte embutida original (ou reserva quando não houver).
 fn largura_reserva(c: char, formato: &Formatacao) -> f64 {
     use std::collections::HashMap;
     use std::sync::{Mutex, OnceLock};
@@ -224,39 +221,18 @@ fn largura_reserva(c: char, formato: &Formatacao) -> f64 {
     {
         return *largura;
     }
-    // Mede na fonte que a cópia usará: se o usuário escolheu
-    // fonte no painel, usa a genérica; senão, usa a embutida.
-    let fonte_usada = if let Some(ref nome) = formato.nome_fonte {
-        // Fonte escolhida pelo usuário na lateral: medir na
-        // fonte do sistema (Liberation etc.) — essa é a que
-        // o editor de texto mostra.
-        let mut generico = formato.clone();
-        generico.nome_fonte = None;
-        fonte_do_estilo(&generico)
-            .and_then(|f| f.glifo(c).map(|gid| f.largura_glifo(gid)))
-            .unwrap_or_else(|| fracao_char(c, formato.familia))
-    } else {
-        // Nenhuma fonte escolhida: usar a embutida original
-        // (subset) ou a reserva genérica. A embutida pode não
-        // ter o glifo: nisso cai na reserva real que a tela
-        // também desenha, pra não quebrar diferente.
-        let mut generico = formato.clone();
-        generico.nome_fonte = None;
-        if let Some(f) = fonte_do_estilo(&generico) {
-            if let Some(l) = f.glifo(c).map(|gid| f.largura_glifo(gid)) {
-                return l;
-            }
-        }
-        // Última instância: fração média antiga (compatibilidade)
-        fracao_char(c, formato.familia)
-    };
+    let mut generico = formato.clone();
+    generico.nome_fonte = None;
+    let largura = fonte_do_estilo(&generico)
+        .and_then(|fonte| fonte.glifo(c).map(|gid| fonte.largura_glifo(gid)))
+        .unwrap_or_else(|| fracao_char(c, formato.familia));
     if let Ok(mut guardado) = cache.lock() {
         if guardado.len() > 4096 {
             guardado.clear();
         }
-        guardado.insert(chave, fonte_usada);
+        guardado.insert(chave, largura);
     }
-    fonte_usada
+    largura
 }
 
 pub fn largura_texto(texto: &str, formato: &Formatacao) -> f64 {
