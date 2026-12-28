@@ -7,7 +7,7 @@ use crate::modelo::Familia;
 /// nome: o mesmo documento traz vários subsets da mesma
 /// família (um por trecho), e reusar pelo nome o subset de
 /// outro bloco — sem o I, por exemplo — fazia a letra virar
-/// borrão/□ no editor e na prévia (EXPERIENCIA do Elton,
+/// borrão/□ no editor e na prévia (EXPERIENCIA registrada,
 /// mesmo depois da cobertura inteira e da família única:
 /// o cache nem chegava a extrair o subset certo).
 pub fn chave_cache(

@@ -48,7 +48,7 @@ pub(super) fn eh_caixinha(texto: &str) -> Option<(&str, bool, &str, (usize, usiz
 /// reaberta: o vão tinha espaço). Número colado nos dois
 /// lados ("(19) Questão") é conteúdo do documento, não
 /// vão vazio — inventar caixinha desenhava o valor azul
-/// sobre o número preto original (foto do Elton).
+/// sobre o número preto original (foto registrada).
 /// Número no fim do rótulo ("[] Opção 2") é do rótulo,
 /// nunca valor da caixinha. Devolve (comprimento do
 /// conteúdo, marcada, texto da caixinha).
@@ -119,7 +119,7 @@ pub(super) fn area_caixinha_texto(
     } else {
         (x0, x1)
     };
-    // X bem visível preenchendo o vão (Elton: estava
+    // X bem visível preenchendo o vão (relato: estava
     // minúsculo): altura quase a da letra e largura generosa
     // centrada no vão — o respiro lateral dos parênteses/
     // colchetes absorve sem o X estourar pra cima deles.
@@ -127,7 +127,7 @@ pub(super) fn area_caixinha_texto(
     // parênteses/colchetes): mais larga que isso o X monta
     // em cima da marca. Altura quase a da letra.
     // Teto é o vão + respiro curto: passar disso monta o X
-    // em cima dos colchetes/parênteses (foto do Elton).
+    // em cima dos colchetes/parênteses (foto registrada).
     let teto = x1 - x0 + linha.tamanho * 0.1;
     let largura = (x1 - x0 + linha.tamanho * 0.2)
         .clamp(linha.tamanho * 0.42, linha.tamanho * 0.72)
@@ -135,9 +135,9 @@ pub(super) fn area_caixinha_texto(
     let altura = linha.tamanho * 0.84;
     // Centrado na altura da letra, não na caixa da linha:
     // centrar na caixa jogava o X pro canto inferior do vão
-    // (foto do Elton).
+    // (foto registrada).
     // Parênteses e colchetes limitam o X: ele fica dentro
-    // do vão sem encostar (foto do Elton no "[ ]"). O vão
+    // do vão sem encostar (foto registrada no "[ ]"). O vão
     // dos parênteses inclui o respiro dos glifos; o do
     // colchete é o interior entre as hastes, sem respiro.
     let largura_vao = if prefixo.starts_with('(') {

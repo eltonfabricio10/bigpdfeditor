@@ -424,7 +424,7 @@ pub fn familia_exata(pedida: &str, devolvida: &str) -> bool {
 /// entra no topo (★) e qual índice nasce selecionado no
 /// modelo `[★ detectada?, ...fontes do sistema]`.
 ///
-/// A regra é a do Elton: o painel mostra o nome da fonte do
+/// A regra de produto: o painel mostra o nome da fonte do
 /// documento, nunca o da substituta que desenha na tela.
 /// Fonte do documento fora da lista do sistema (Helvetica não
 /// embutida, por exemplo) entra no topo e nasce selecionada —
@@ -579,7 +579,7 @@ pub struct EmbutidaTela {
     /// A face já é negrito/itálico nos glifos (metadado dela).
     /// Pedir o estilo de novo por cima vira negrito sintético
     /// do fontconfig e a letra estreita (I) vira borrão
-    /// sobreposto no editor (foto do Elton).
+    /// sobreposto no editor (foto registrada).
     pub negrito_face: bool,
     pub italico_face: bool,
 }

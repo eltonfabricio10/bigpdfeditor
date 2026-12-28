@@ -1,6 +1,6 @@
 //! Regressão: ir adicionando espaço/Enter depois do
 //! parágrafo não aumentava o bloco e fazia o texto subir
-//! dentro da caixa fixa do editor (relato do Elton,
+//! dentro da caixa fixa do editor (relato registrado,
 //! 2026-12-26). O bloco tem de crescer pra baixo, topo
 //! ancorado. Dados fictícios.
 

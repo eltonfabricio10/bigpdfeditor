@@ -115,7 +115,7 @@ pub(in super::super) fn css_editor(
     format!(
         // line-height normal: altura de linha fixa em px
         // espremia/cortava o topo da letra no TextView de
-        // caixa exata (título editando, foto do Elton); o
+        // caixa exata (título editando, foto registrada); o
         // espaçamento entre linhas vai por pixels_below.
         // Sem font-size no CSS: px de CSS passa pela escala de
         // texto/DPI do sistema e o texto "aumentava" ao clicar
@@ -154,7 +154,7 @@ pub(in super::super) fn css_editor(
         },
         // Sem padding pra assentar a base: padding comia a
         // caixa exata do campo baixo e espremia/cortava a
-        // letra (foto do Elton). A base assenta pelo rise
+        // letra (foto registrada). A base assenta pelo rise
         // do Pango em posicionar_editores, sem comer caixa.
         formato.cor.para_hex(),
     )
@@ -242,7 +242,7 @@ pub(in super::super) fn resolver_fonte_tela(app: &Compartilhado, widgets: &Tela)
             // registrado nunca muda nem some enquanto o Pango
             // aponta pra ele (subset sem tabela de nomes tem a
             // família = nome do arquivo; apagar/sobrescrever
-            // era o `file not found` no log do Elton).
+            // era o `file not found` no log registrado).
             let hash = bigpdfeditor::fonte_tela::hash_fonte(&embutida.bytes);
             let registrada = app.borrow().fontes_registradas.get(&hash).cloned();
             if let Some(registrada) = registrada {
@@ -253,7 +253,7 @@ pub(in super::super) fn resolver_fonte_tela(app: &Compartilhado, widgets: &Tela)
                 // Família única por conteúdo: subsets da mesma
                 // família registrados pelo mesmo nome colidem no
                 // fontconfig e a letra que falta no subset
-                // escolhido vira borrão/□ (EXPERIENCIA do Elton).
+                // escolhido vira borrão/□ (EXPERIENCIA registrada).
                 let familia_unica = format!("BPE{hash:016x}");
                 let bytes_tela =
                     bigpdfeditor::subset_fonte::renomear_familia(&embutida.bytes, &familia_unica);

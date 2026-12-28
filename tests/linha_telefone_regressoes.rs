@@ -1,4 +1,4 @@
-//! Regressão (2026-12-26, foto do Elton na v1.0.40): linha
+//! Regressão (2026-12-26, foto registrada na v1.0.40): linha
 //! de formulário com vários brancos e rótulos no meio —
 //! "____ ( ____ ), telefone ____." — abria como campo único
 //! cobrindo a linha inteira e, ao preencher, o rótulo

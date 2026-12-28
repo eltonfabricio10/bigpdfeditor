@@ -138,7 +138,7 @@ pub(super) fn quebrar_interno(
         // largura. Ignorar esses espaços na conta deixava a
         // caixa do editor com a altura antiga e o TextView
         // rolava o texto pra cima em vez de o bloco crescer
-        // pra baixo (foto/relato do Elton). Conta as linhas
+        // pra baixo (foto/relato registrado). Conta as linhas
         // visuais que os espaços finais criam, mesma conta
         // pra altura do editor, moldura e empurrão.
         let espacos_finais = paragrafo

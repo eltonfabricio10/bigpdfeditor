@@ -200,7 +200,7 @@ pub(in super::super) fn clicar_folha(
                 sem_permissao!();
             }
             // Clicou 1 vez move/estica, clicou 2x edita
-            // (definição do Elton). Preencher segue 1 clique.
+            // (definição de produto). Preencher segue 1 clique.
             let ja_editando = a.selecao == Selecao::Bloco(i) && a.editando_bloco;
             a.selecionar_unico(Selecao::Bloco(i));
             a.editando_bloco = n_press >= 2 || ja_editando;

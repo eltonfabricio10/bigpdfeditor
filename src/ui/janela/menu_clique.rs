@@ -686,7 +686,7 @@ pub(in super::super) fn mostrar_menu_clique(app: &Compartilhado, widgets: &Tela,
                 sensivel,
                 apagar_imagem,
             ),
-            // Propriedades por último (decisão do Elton).
+            // Propriedades por último (decisão de produto).
             ItemDecidido::Propriedades => {
                 item(
                     textos.propriedades,
@@ -777,7 +777,7 @@ pub(in super::super) fn mostrar_menu_clique(app: &Compartilhado, widgets: &Tela,
         gtk4::TextDirection::Ltr
     });
     popover.set_parent(&widgets.area);
-    // Bico triangular apontando pro botão/ponto (gosto do Elton).
+    // Bico triangular apontando pro botão/ponto (preferência de produto).
     super::super::icones::com_bico(&popover);
     popover.set_pointing_to(Some(&gtk4::gdk::Rectangle::new(x as i32, y as i32, 1, 1)));
     for linha_menu in itens {

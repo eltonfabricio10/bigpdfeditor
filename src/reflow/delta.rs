@@ -50,7 +50,7 @@ pub fn linhas_originais_bloco(bloco: &Bloco) -> f64 {
 }
 
 // Quanto o bloco editado empurra o conteúdo abaixo dele
-// mora em `empurra.rs`: decisão do Elton (2026-12-26) de
+// mora em `empurra.rs`: decisão de produto (2026-12-26) de
 // empurrar só quando for seguro — coluna única empilhada,
 // sem obstáculo; na dúvida, zero e o vizinho não mexe.
 
@@ -157,7 +157,7 @@ pub fn linhas_bloco(bloco: &Bloco) -> usize {
 }
 
 /// Área única do bloco nos três estados — hover, edição e
-/// seleção fora dela mostram a MESMA caixa (foto do Elton:
+/// seleção fora dela mostram a MESMA caixa (foto registrada:
 /// hover certo, editor maior, seleção diferente). Sem o
 /// deslocamento de reflow da página, que quem desenha soma.
 /// Inalterado é a área reconhecida; editado mantém x e
@@ -166,7 +166,7 @@ pub fn linhas_bloco(bloco: &Bloco) -> usize {
 /// de largura_bloco é só pra quebra não jogar a última
 /// palavra pra baixo: usá-la na moldura fazia a seleção
 /// pós-edição maior e deslocada da prévia (Aula 29, foto
-/// do Elton; a linha de baixo, sem editar, estava certa).
+/// registrada; a linha de baixo, sem editar, estava certa).
 /// Geometria efetiva (x, largura) da linha única que
 /// cresceu editando: a caixa expandida ancorada pelo
 /// alinhamento (centro expande pros dois lados, direita
@@ -217,7 +217,7 @@ pub fn area_bloco(bloco: &Bloco) -> Retangulo {
     // Linha única: a caixa abraça a altura da linha mesmo
     // quando a área reconhecida é só a tinta baixa (título
     // de 20pt em área de 18: a moldura cortava o acento e
-    // o topo das maiúsculas, foto do Elton) e mesmo quando
+    // o topo das maiúsculas, foto registrada) e mesmo quando
     // é alta demais (foto "Cana": teto de 1,15 linha).
     let altura_base = if linhas_originais_bloco(bloco) <= 1.0 && !bloco.eh_inserido() {
         bloco.area.altura.clamp(
@@ -275,7 +275,7 @@ pub fn area_bloco(bloco: &Bloco) -> Retangulo {
     // rótulo) não estica a caixa, como antes. Mas palavra
     // nova depois de espaço estica já na primeira letra:
     // esperar passar de 1,2 tamanho fazia a borda só
-    // esticar na segunda letra digitada (foto do Elton:
+    // esticar na segunda letra digitada (foto registrada:
     // espaço + "t" fora da moldura).
     let palavra_nova = bloco
         .texto
@@ -292,8 +292,8 @@ pub fn area_bloco(bloco: &Bloco) -> Retangulo {
     // Caixa de uma linha centrada na tinta reconhecida:
     // área alta demais não pendura pra baixo cobrindo a
     // vizinha (foto "Cana") e área baixa demais sobe o
-    // topo pra abraçar acento e maiúscula (título do
-    // Elton). Crescer pra baixo parte dessa base.
+    // topo pra abraçar acento e maiúscula (título
+    // registrado). Crescer pra baixo parte dessa base.
     let y = bloco.area.y
         + bloco.deslocamento.1
         + if linhas_originais_bloco(bloco) <= 1.0 && !bloco.eh_inserido() {

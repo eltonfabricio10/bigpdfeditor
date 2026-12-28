@@ -55,7 +55,7 @@ pub(super) fn alvo_clique(
 /// Imagem original desenhada ANTES do parágrafo sob o ponto
 /// (pauta, fundo): quem está por cima é o texto, ele pega o
 /// clique. Foto desenhada depois do texto continua mandando
-/// (decisão do Elton). Fora do texto, a imagem seleciona.
+/// (decisão de produto). Fora do texto, a imagem seleciona.
 pub(super) fn imagem_sob_texto(
     a: &App,
     original: &ImagemOriginal,
@@ -70,7 +70,7 @@ pub(super) fn imagem_sob_texto(
     // Fundo grande (pauta/folha decorada cobrindo metade da
     // página ou mais): texto manda sobre o fundo mesmo se o
     // fundo foi desenhado depois no fluxo — senão a página
-    // inteira vira imagem e o texto morre (relato do Elton:
+    // inteira vira imagem e o texto morre (relato registrado:
     // "só imagem pega, texto morto"). Foto comum sobre texto
     // continua mandando pela ordem de desenho.
     let tamanho_pagina = a

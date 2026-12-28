@@ -72,7 +72,7 @@ pub(in super::super) enum ItemDecidido {
 
 /// (item, aceso?) na ordem de exibição; destrutivo por
 /// último no grupo dele, Propriedades por último na imagem
-/// (decisão do Elton).
+/// (decisão de produto).
 pub(in super::super) fn itens_do_alvo(
     alvo: AlvoMenu,
     ctx: &ContextoMenu,

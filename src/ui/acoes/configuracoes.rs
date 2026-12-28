@@ -241,7 +241,7 @@ pub(in super::super) fn abrir_configuracoes(app: &Compartilhado, widgets: &Tela)
         });
         let abrir2 = abrir_seletor.clone();
         escolher_pasta.connect_clicked(move |_| abrir2());
-        // Desmarcar NÃO abre diálogo (decisão do Elton):
+        // Desmarcar NÃO abre diálogo (decisão de produto):
         // primeiro desativa, depois clica no seletor quando
         // quiser. Cancelar o seletor sem pasta volta pra
         // mesma do original (callback acima).

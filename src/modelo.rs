@@ -184,7 +184,7 @@ impl Default for Formatacao {
             nome_fonte: None,
             tamanho: 11.0,
             // Recém-instalado, cor padrão é preto (decisão
-            // do Elton); azul só se ele escolher e salvar.
+            // de produto); azul só se ele escolher e salvar.
             cor: Cor::PRETO,
             negrito: false,
             italico: false,
@@ -272,7 +272,7 @@ pub fn aplicar_case_original(texto_original: &str, texto: &str) -> String {
 /// letra de cada frase maiúscula, 3 título (cada palavra).
 /// Pura e testável; acento acompanha a letra. É a mesma
 /// conta que o painel usa pra aplicar e pra mostrar a
-/// opção atual selecionada (Elton: “a opção de caixa vir
+/// opção atual selecionada (relato: “a opção de caixa vir
 /// selecionado”) — uma fonte só da verdade.
 pub fn transformar_caixa_texto(texto: &str, tipo: u8) -> String {
     match tipo {
@@ -408,8 +408,8 @@ pub fn tamanho_que_cabe_campo(altura: f64, desejado: f64) -> f64 {
 /// Base do campo a partir da área: 2pt acima do pé da área
 /// (a linha impressa), independente do tamanho da fonte —
 /// aumentar a letra faz ela crescer pra cima a partir da
-/// linha, sem a base subir nem descer junto (relato do
-/// Elton: aumentando o tamanho, o texto subia no campo).
+/// linha, sem a base subir nem descer junto (relato
+/// registrado: aumentando o tamanho, o texto subia no campo).
 pub fn base_campo(area: Retangulo, _tamanho: f64) -> f64 {
     area.baixo() - 2.0
 }
@@ -440,7 +440,7 @@ pub struct Caixinha {
 /// Caixa do X da caixinha: grande e proporcional, como
 /// X de caneta — altura quase a do colchete/parêntese e
 /// largura ~0,85 da altura, mas dentro do vão livre sem
-/// encostar nos colchetes/parênteses (foto do Elton:
+/// encostar nos colchetes/parênteses (foto registrada:
 /// "[X] Hidráulica" encostando de novo). Mesma conta na
 /// tela e na cópia.
 /// Devolve (área, espessura).

@@ -458,7 +458,7 @@ fn fonte_ttf_lixo_nao_derruba() {
 
 #[test]
 fn copia_da_copia_campo_alterado_nao_duplica_valor_antigo() {
-    // Foto do Elton: salvar cópia, reabrir, alterar e salvar
+    // Foto registrada: salvar cópia, reabrir, alterar e salvar
     // de novo deixava valor antigo + novo sobrepostos.
     let pasta = pasta("copia-da-copia-campo");
     let original = pasta.join("ficha.pdf");
@@ -556,7 +556,7 @@ fn copia_da_copia_bloco_editado_nao_duplica_original() {
 
 #[test]
 fn bloco_excluido_some_da_copia_sem_fantasma() {
-    // Elton: não tinha excluir bloco/texto, só "excluir texto
+    // Relato: não tinha excluir bloco/texto, só "excluir texto
     // editado". Bloco original excluído (texto vazio, original
     // guardado) não pode sobrar escondido na cópia.
     let pasta = pasta("bloco-excluido");
@@ -596,7 +596,7 @@ fn bloco_excluido_some_da_copia_sem_fantasma() {
 
 #[test]
 fn bloco_apagado_area_some_e_editor_vazio_mantem_altura() {
-    // Elton: apagar bloco some de vez, texto e área; e apagar
+    // Relato: apagar bloco some de vez, texto e área; e apagar
     // todo o texto editando não revela o vizinho subindo por
     // trás do editor (caixa mantém a altura até fechar).
     let mut bloco = Bloco {
@@ -632,7 +632,7 @@ fn bloco_apagado_area_some_e_editor_vazio_mantem_altura() {
 
 #[test]
 fn objetos_entre_paginas_sem_duplicar_na_copia() {
-    // Elton: objeto vai pra outra página e arrastar de volta
+    // Relato: objeto vai pra outra página e arrastar de volta
     // criava cópias em vez de mover; e não subia de página.
     // Bloco e campo da página 1 na página 2: somem da 1,
     // aparecem uma vez na 2.

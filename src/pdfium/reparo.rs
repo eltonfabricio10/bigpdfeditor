@@ -1,6 +1,6 @@
 //! Reparo de texto sem ToUnicode: gerador que omite um CID do
 //! ToUnicode (OnlyOffice omite o I do título em negrito no
-//! currículo do Elton) faz o PDFium devolver o próprio CID como
+//! currículo real) faz o PDFium devolver o próprio CID como
 //! caractere de controle (U+0005) — no editor e na prévia vira
 //! quadrado, embora a folha renderize a letra certa. A letra se
 //! recupera da própria fonte embutida: CID -> GID pelo

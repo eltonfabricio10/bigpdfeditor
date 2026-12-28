@@ -134,7 +134,7 @@ fn pixbuf_icone(nome: &str) -> Pixbuf {
 }
 
 /// Imagem do ícone na cor do tema, tamanho em pixels.
-/// Bico triangular do menu aberto (gosto do Elton: "eu
+/// Bico triangular do menu aberto (preferência de produto: "eu
 /// quero que seja assim"): todo popover do programa abre
 /// com a setinha apontando pro botão/ponto clicado, em
 /// qualquer tema e em RTL — quem desenha e posiciona é o
@@ -168,7 +168,7 @@ pub fn imagem(nome: &str, tamanho: i32) -> gtk4::Image {
     imagem
 }
 
-/// Ícone do aplicativo (o que o Elton mandou), embutido pra
+/// Ícone do aplicativo (fornecido), embutido pra
 /// tela vazia mostrar a cara do app sem depender de instalado.
 pub fn textura_app() -> gtk4::gdk::Texture {
     let svg = include_str!("../../data/icons/hicolor/scalable/apps/br.bigpdfeditor.Editor.svg");

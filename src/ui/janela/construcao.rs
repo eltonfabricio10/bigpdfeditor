@@ -85,7 +85,7 @@ pub fn construir(
     }
 
     // --- Barra de título separada da barra de ferramentas
-    // (decisão do Elton em 2026-12-23: misturar as duas ficou
+    // (decisão de produto em 2026-12-23: misturar as duas ficou
     // ruim). Título do documento em cima; ferramentas na
     // linha de baixo, nesta ordem: Menu | Abrir | Salvar
     // cópia | Desfazer/Refazer | Data | Assinatura | lupa −
@@ -96,7 +96,7 @@ pub fn construir(
     cabecalho.add_css_class("cabecalho-app");
     let titulo = libadwaita::WindowTitle::new("BigPDFEditor", "");
     cabecalho.set_title_widget(Some(&titulo));
-    // Desenho da barra (Elton, 2026-12-26: "preciso de um
+    // Desenho da barra (decisão de produto, 2026-12-26: "preciso de um
     // designer melhor"): grupos por função em cápsulas
     // discretas com respiro entre elas, no lugar dos
     // separadores verticais duros; título discreto sem
@@ -136,7 +136,7 @@ pub fn construir(
     let (botao_assinatura, rotulo_assinatura) = botao_texto("signature", textos.assinatura);
     let zoom_menos = icones::botao("zoom-out", textos.diminuir_zoom);
     // Percentual entre as lupas vira dropdown de zooms
-    // (decisão do Elton): lupa−, [100% ▾], lupa+. O texto
+    // (decisão de produto): lupa−, [100% ▾], lupa+. O texto
     // mostra o zoom atual, mesmo fora da lista; largura
     // fixa pra barra não dançar quando o número muda.
     let rotulo_zoom = gtk4::MenuButton::new();

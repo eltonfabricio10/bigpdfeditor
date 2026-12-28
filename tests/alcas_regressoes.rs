@@ -1,9 +1,9 @@
-//! Alças de seleção/redimensionamento (Elton, 2026-12-26:
+//! Alças de seleção/redimensionamento (decisão de produto, 2026-12-26:
 //! "melhora o menu com as alças e reveja se tem bug"):
 //! mínimo da alça de largura não despenca no meio do
 //! arrasto e arrasto que volta pra origem não deixa passo
-//! vazio no desfazer. Cenários sintéticos, sem dado do
-//! Elton. A geometria pura das alças (pegada, cursor,
+//! vazio no desfazer. Cenários sintéticos, sem dado
+//! pessoal. A geometria pura das alças (pegada, cursor,
 //! encaixe, prender na folha) é testada nos módulos da
 //! interface.
 

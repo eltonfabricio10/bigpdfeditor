@@ -302,7 +302,7 @@ pub fn extrair_face(bytes: &[u8], indice: u32) -> Option<Vec<u8>> {
 /// diferentes, um sem o glifo do I) registrados no fontconfig
 /// pelo mesmo nome colidem — Pango/Cairo escolhem qualquer
 /// um e a letra que falta no escolhido vira borrão no
-/// editor e □ na prévia (fotos do Elton). Com família única
+/// editor e □ na prévia (fotos registradas). Com família única
 /// por conteúdo, editor e prévia usam exatamente o subset
 /// extraído. `None` se não é SFNT (CFF puro).
 pub fn renomear_familia(bytes: &[u8], familia_unica: &str) -> Option<Vec<u8>> {

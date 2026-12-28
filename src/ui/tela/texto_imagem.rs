@@ -193,8 +193,8 @@ pub(in super::super) fn desenhar_texto_bloco(
         // nova da cópia; na folha ela some em vez de invadir o
         // rodapé.
         // Linha de estouro aparece na margem de baixo em
-        // vez de sumir cortada no pé da página (vídeo do
-        // Elton): na cópia ela continua na página nova,
+        // vez de sumir cortada no pé da página (vídeo
+        // registrado): na cópia ela continua na página nova,
         // aqui o usuário vê que o texto existe. Só some
         // o que passaria da folha inteira.
         if y > limite + 36.0 {
@@ -403,7 +403,7 @@ fn mostrar_espacado_fonte(
         // Avanço medido na face que desenhou: medir depois
         // de restaurar a embutida dava o avanço do .notdef
         // do subset e a letra nova saía espaçada na prévia
-        // ("t est e de edi t ar", vídeo do Elton).
+        // ("t est e de edi t ar", vídeo registrado).
         let avanco = contexto
             .text_extents(&texto)
             .map(|e| e.x_advance())

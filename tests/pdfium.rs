@@ -544,7 +544,7 @@ fn tamanho_e_o_da_folha_nao_o_nominal() {
 
 /// Lista numerada com negrito, palavra por trecho e vão de
 /// tinta pequeno entre palavras: abrir pra editar preserva
-/// espaços e linhas como no original (defeito do Elton:
+/// espaços e linhas como no original (defeito relatado:
 /// "ouvirestrela,aponteparacima").
 #[test]
 fn lista_numerada_negrito_preserva_espacos() {

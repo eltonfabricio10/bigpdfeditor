@@ -1,4 +1,4 @@
-//! Regressão (2026-12-26, foto do Elton): "Eu, ____,"
+//! Regressão (2026-12-26, foto registrada): "Eu, ____,"
 //! abria a edição já com "Eu," copiado dentro da caixa.
 //! O rótulo impresso antes do branco, sem dois-pontos, era
 //! capturado como valor já desenhado do campo. Campo vazio

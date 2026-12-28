@@ -128,7 +128,7 @@ pub(super) fn desenhar_campos_imagens(
             }
             // Número já desenhado na página e intacto: desenhar
             // o valor azul por cima duplicava deslocado sobre
-            // o original (foto do Elton, "(19)"). Igual à
+            // o original (foto registrada, "(19)"). Igual à
             // trava do X original e à da cópia.
             if !caixa.texto.is_empty() && caixa.texto == caixa.texto_original {
                 continue;

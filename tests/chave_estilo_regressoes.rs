@@ -1,4 +1,4 @@
-//! Regressões do critério do Elton (2026-12-27):
+//! Regressões do critério de produto (2026-12-27):
 //! “vc tem que analisar tipo, tamanho, cor, peso, case”
 //! e “algumas coisas perderam bloco provavelmente por
 //! causa da maiuscula”. Chave completa de estilo na
@@ -252,7 +252,7 @@ fn opcao_de_caixa_vem_selecionada() {
     assert_eq!(caixa_do_texto(""), None);
 }
 
-/// Foto do Elton (2026-12-27): título era uma linha só;
+/// Foto registrada (2026-12-27): título era uma linha só;
 /// digitando até quebrar, a primeira linha fica a
 /// original e o acréscimo desce — nada de derrubar a
 /// última palavra nem cortar a primeira linha.

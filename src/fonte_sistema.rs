@@ -224,8 +224,8 @@ impl FonteSistema {
     /// parte dos glifos porque o PDF guarda as larguras no
     /// /Widths — o original renderiza certo, mas quem usa o
     /// programa da fonte fora do PDF (editor na tela) vê a
-    /// letra sobreposta na seguinte ou sumindo (W/H/J/I do
-    /// Elton). Combinante e largura-zero de verdade não
+    /// letra sobreposta na seguinte ou sumindo (caso W/H/J/I
+    /// registrado). Combinante e largura-zero de verdade não
     /// contam; letra/pontuação real não é tão estreita.
     pub fn avanco_quebrado(&self) -> bool {
         self.mapa.iter().any(|(c, gid)| {

@@ -181,7 +181,7 @@ fn abrir_submenu_foco(
 /// Item aceso? Item com submenu (Inserir forma, Zoom,
 /// Tema) acende só se algum subitem acender — antes ele
 /// nascia sempre aceso, mesmo sem documento, com os
-/// vizinhos apagados (foto do Elton).
+/// vizinhos apagados (foto registrada).
 fn item_habilitado(widgets: &Tela, item: &ItemMenuPrincipal) -> bool {
     if !item.subitens.is_empty() {
         return item
@@ -217,7 +217,7 @@ fn popover_itens(
     caixa.set_margin_start(6);
     caixa.set_margin_end(6);
     let popover = gtk4::Popover::new();
-    // Bico triangular apontando pro botão/ponto (gosto do Elton).
+    // Bico triangular apontando pro botão/ponto (preferência de produto).
     super::super::icones::com_bico(&popover);
     let direita_esquerda = rtl(app);
     let direcao = if direita_esquerda {
@@ -525,7 +525,7 @@ pub(crate) fn montar_menus(app: &Compartilhado, widgets: &Tela) -> bool {
         caixa.append(&botao);
     }
     let popover = gtk4::Popover::new();
-    // Bico triangular apontando pro botão/ponto (gosto do Elton).
+    // Bico triangular apontando pro botão/ponto (preferência de produto).
     super::super::icones::com_bico(&popover);
     popover.set_direction(direcao);
     popover.set_child(Some(&caixa));

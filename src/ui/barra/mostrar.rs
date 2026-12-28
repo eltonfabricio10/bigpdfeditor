@@ -204,7 +204,7 @@ impl Barra {
     }
 
     /// Abas de grupo do contexto: só ícone Tabler óbvio,
-    /// nome traduzido no tooltip (decisão do Elton).
+    /// nome traduzido no tooltip (decisão de produto).
     pub(super) fn montar_abas(&self, textos: &Textos, contexto: ContextoPainel) {
         let abas: Vec<(&str, &str, Vec<&gtk4::Box>)> = match contexto {
             ContextoPainel::Campo => vec![
@@ -433,7 +433,7 @@ impl Barra {
         self.aplicar_todos
             .set_visible(contexto == ContextoPainel::Campo);
         // Nome da fonte do documento no painel, nunca o da
-        // substituta que desenha na tela (Elton, 2026-12-26:
+        // substituta que desenha na tela (decisão de produto, 2026-12-26:
         // "isso não pode"). Parágrafo: a original do PDF.
         // Campo: a herdada do documento mora em `nome_fonte`
         // até ele escolher outra pelo painel — escolhida é
@@ -602,7 +602,7 @@ impl Barra {
         self.italico.set_active(formato.italico);
         self.sublinhado.set_active(formato.sublinhado);
         // Opção de caixa vem selecionada conforme o bloco/
-        // trecho (Elton: “e a opção de caixa vir
+        // trecho (relato: “e a opção de caixa vir
         // selecionado”); mista sem padrão não acende nenhuma.
         for (i, botao) in self.botoes_caixa.iter().enumerate() {
             botao.set_active(extras.caixa_atual == Some(i as u8));

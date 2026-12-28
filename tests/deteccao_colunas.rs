@@ -509,7 +509,7 @@ fn caixinha_de_texto_ja_marcada() {
 #[test]
 fn caixinha_colchete_x_dentro_do_vao() {
     // "[ ] Hidráulica": área do X presa ao vão, sem montar
-    // nos colchetes (foto do Elton com X estourando).
+    // nos colchetes (foto registrada com X estourando).
     let linhas = vec![linha("[ ] Hidráulica", 56.0, 100.0, 85.0)];
     let (_, caixinhas) = deteccao::campos_e_caixinhas(0, &linhas, 595.0, Formatacao::default());
     assert_eq!(caixinhas.len(), 1, "{caixinhas:?}");

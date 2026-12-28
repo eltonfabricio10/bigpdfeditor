@@ -3,7 +3,7 @@
 //! `GtkFixed` aloca o tamanho natural do filho: `size_request`
 //! é só o mínimo. Num campo reconhecido de 16 px, o `GtkEntry`
 //! natural (fonte + padding + borda) media 22 px e a borda
-//! crescia pra baixo ao editar (foto do Elton, campo
+//! crescia pra baixo ao editar (foto registrada, campo
 //! EXPERIENCIA PROFISSIONAL). Aqui quem manda é a caixa
 //! reconhecida: posição e tamanho exatos, sem crescer.
 

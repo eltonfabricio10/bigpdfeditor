@@ -1,6 +1,6 @@
 //! Empurrão condicional do parágrafo reescrito.
 //!
-//! Decisão do Elton (2026-12-26): “Empurra só quando for
+//! Decisão de produto (2026-12-26): “Empurra só quando for
 //! seguro”. Substitui o empurrão zero de 2026-12-25 de forma
 //! conservadora: terreno seguro é coluna única de blocos de
 //! texto empilhados, com respiro claro e nenhum obstáculo no
@@ -33,7 +33,7 @@ const DESALINHO_MAXIMO: f64 = 48.0;
 /// `sobrepoe_vizinho` é o sinal pra interface avisar: o
 /// bloco cresceu, o empurrão foi recusado por segurança e
 /// o crescimento alcança conteúdo abaixo — sobreposição
-/// silenciosa não pode (Elton, 2026-12-26, Gabarito).
+/// silenciosa não pode (decisão de produto, 2026-12-26, Gabarito).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct DecisaoEmpurra {
     pub delta: f64,

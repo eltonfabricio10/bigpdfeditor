@@ -1,4 +1,4 @@
-//! Regressão (2026-12-26, foto do Elton): "(19)" já existente
+//! Regressão (2026-12-26, foto registrada): "(19)" já existente
 //! no documento era reconhecido como caixinha no modo
 //! Preencher e o valor azul era desenhado sobre o 19 preto
 //! original, deslocado. Parênteses/colchetes com conteúdo

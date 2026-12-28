@@ -87,7 +87,7 @@ pub(super) fn grupos_menu(
                     "apagar-campo",
                     Some("Shift+Delete"),
                 ),
-                // Configurações mora em Editar (decisão do Elton).
+                // Configurações mora em Editar (decisão de produto).
                 item_menu(textos.configuracoes, "settings", "configuracoes", None),
             ],
         ),

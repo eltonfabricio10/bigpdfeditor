@@ -102,7 +102,7 @@ fn edicoes_simples(estado: &Estado) -> Option<Vec<usize>> {
             // linha gigante vazando da folha na cópia,
             // embora editando e na prévia quebrasse em
             // três — editar, sair e salvar têm de ser a
-            // mesma verdade (fotos do Elton). Título
+            // mesma verdade (fotos registradas). Título
             // centrado/direita que alarga também muda de
             // origem na prévia: vai pelo escritor atual.
             && crate::reflow::linhas_bloco(bloco) <= 1

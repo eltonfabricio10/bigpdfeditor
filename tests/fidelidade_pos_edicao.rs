@@ -167,7 +167,7 @@ fn linhas_ficha(com_valor: bool) -> Vec<LinhaTexto> {
         linha("[ ] Hidráulica", 180.0, 329.0, 90.0),
     ];
     if com_valor {
-        linhas.insert(1, linha("Elton Teste", 150.0, 119.0, 55.0));
+        linhas.insert(1, linha("Maria Teste", 150.0, 119.0, 55.0));
     }
     linhas
 }
@@ -195,7 +195,7 @@ fn campo_e_caixinha_voltam_ao_reabrir_a_copia() {
         ..Estado::default()
     };
     assert!(!estado.campos.is_empty() && !estado.caixinhas.is_empty());
-    estado.campos[0].texto = "Elton Teste".into();
+    estado.campos[0].texto = "Maria Teste".into();
     estado.caixinhas[0].marcada = true;
     let copia = pasta.join("copia.pdf");
     pdf_copia::salvar_copia(&original, &copia, &estado).unwrap();
@@ -213,7 +213,7 @@ fn campo_e_caixinha_voltam_ao_reabrir_a_copia() {
         Formatacao::default(),
         &mut blocos,
     );
-    assert_eq!(relido.campos[0].texto, "Elton Teste");
+    assert_eq!(relido.campos[0].texto, "Maria Teste");
     assert!(relido.campos[0].valor_no_fluxo);
     assert!(relido.caixinhas[0].marcada);
     assert!(relido.caixinhas[0].marcada_original);
@@ -237,13 +237,13 @@ fn campo_e_caixinha_voltam_ao_reabrir_a_copia() {
         Formatacao::default(),
         &mut blocos,
     );
-    assert_eq!(relido2.campos[0].texto, "Elton Teste");
+    assert_eq!(relido2.campos[0].texto, "Maria Teste");
     assert!(relido2.caixinhas[0].marcada);
 }
 
 #[test]
 fn titulo_centrado_curto_que_cresce_expande_sem_quebrar() {
-    // Vídeo do Elton (Aula 29): digitar palavras num título
+    // Vídeo registrado (Aula 29): digitar palavras num título
     // centrado curto quebrava na caixa estreita, vazava pra
     // direita editando e empurrava a página ao sair. A caixa
     // expande ancorada no centro até caber na folha.

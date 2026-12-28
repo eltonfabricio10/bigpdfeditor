@@ -81,7 +81,7 @@ pub(in super::super::super) fn posicionar_editores(app: &Compartilhado, widgets:
                     // Caixa exata menor que a linha (título de
                     // 14pt em área de tinta baixa) cortava o
                     // topo e espremia a letra editando (foto
-                    // do Elton). A caixa cresce o que falta pra
+                    // registrada). A caixa cresce o que falta pra
                     // linha inteira, subindo o topo e com
                     // margem interna igual: a base fica onde
                     // estava, a letra aparece inteira.
@@ -104,7 +104,7 @@ pub(in super::super::super) fn posicionar_editores(app: &Compartilhado, widgets:
                     // duas vezes, a linha cheia estourava a
                     // margem e a última palavra caía pra linha
                     // de baixo ao abrir (bagunça na margem,
-                    // foto do Elton). Medir com Tw, a
+                    // foto registrada). Medir com Tw, a
                     // distribuição só completa o que falta.
                     // Small caps pelos trechos: medir tudo no
                     // tamanho base alargava o editor do título
@@ -121,7 +121,7 @@ pub(in super::super::super) fn posicionar_editores(app: &Compartilhado, widgets:
                     // original, sem alargar pra natural
                     // desenrolada — alargar fazia 3 linhas
                     // virarem 2 largas ao editar (declaração,
-                    // foto do Elton). Crescer pra natural só
+                    // foto registrada). Crescer pra natural só
                     // em linha única de verdade (título
                     // condensado escondia metade do texto).
                     // Multilinha pela conta única de linhas
@@ -134,7 +134,7 @@ pub(in super::super::super) fn posicionar_editores(app: &Compartilhado, widgets:
                     // digitado: linha única curta que ganha
                     // Enter ficava presa na largura estreita
                     // do segmento e o texto virava em pé
-                    // (Elton). Com Enter novo, expande igual
+                    // (caso registrado). Com Enter novo, expande igual
                     // linha única, até a margem.
                     let multilinha = reflow::linhas_originais_bloco(bloco) > 1.0;
                     let largura_editor = if multilinha {
@@ -361,7 +361,7 @@ pub(in super::super::super) fn posicionar_editores(app: &Compartilhado, widgets:
                         // ancorada pelo alinhamento e o recuo
                         // roubava largura dela — título
                         // centrado que crescia ("CURRÍCULO
-                        // SIM", foto do Elton) quebrava a
+                        // SIM", foto registrada) quebrava a
                         // última letra pra linha de baixo e o
                         // editor rolava a primeira pra fora
                         // da moldura. Editado centra/ancora
@@ -444,7 +444,7 @@ pub(in super::super::super) fn posicionar_editores(app: &Compartilhado, widgets:
                             // somar o fator interno (fonte do
                             // documento) encolhia duas vezes e o
                             // texto abria visivelmente menor
-                            // (Elton). Quem desenha é o Pango;
+                            // (caso registrado). Quem desenha é o Pango;
                             // a quebra do modelo é outra conta.
                             * fator_pango_editor(
                                 widgets,
@@ -452,8 +452,8 @@ pub(in super::super::super) fn posicionar_editores(app: &Compartilhado, widgets:
                                 // Título longo ancorado: fator
                                 // mira a largura de abertura, pra
                                 // primeira linha não crescer ao
-                                // quebrar pra segunda (foto do
-                                // Elton). Segmento curto que
+                                // quebrar pra segunda (foto
+                                // registrada). Segmento curto que
                                 // expande mira a caixa expandida:
                                 // mirar a largura original
                                 // encolhia a fonte do editor
@@ -461,7 +461,7 @@ pub(in super::super::super) fn posicionar_editores(app: &Compartilhado, widgets:
                                 // tamanho cheio, quebrava em
                                 // outro lugar ao sair — editar
                                 // e sair mostravam coisas
-                                // diferentes (fotos do Elton).
+                                // diferentes (fotos registradas).
                                 if reflow::ancora_linha_unica(bloco, bloco.largura_atual()) {
                                     bloco.largura_atual()
                                 } else {
@@ -476,7 +476,7 @@ pub(in super::super::super) fn posicionar_editores(app: &Compartilhado, widgets:
                         // desce e a primeira linha fica a
                         // original — quebra por palavra
                         // derrubava a última palavra inteira
-                        // e a primeira mexia (foto do Elton).
+                        // e a primeira mexia (foto registrada).
                         quebra_caractere: !multilinha,
                         trechos: bloco.trechos.clone(),
                         espacamento: (
@@ -810,7 +810,7 @@ fn fator_pango_editor(
     // tem margem nem borda (zeradas na construção), então
     // 5pt com a medida só do Pango; os 10pt de antes
     // encolhiam
-    // visivelmente ao abrir a edição (Elton percebeu);
+    // visivelmente ao abrir a edição (percebido em uso);
     // medir encostado no alvo, sem folga nenhuma,
     // quebrava a linha cheia por arredondamento.
     let alvo = (largura_editor - 5.0).max(1.0);

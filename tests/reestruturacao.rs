@@ -1,4 +1,4 @@
-//! Bloco a bloco por estilo (decisão do Elton,
+//! Bloco a bloco por estilo (decisão de produto,
 //! 2026-12-26, depois da v1.0.39): normal, negrito,
 //! tamanho, peso e tipo separam bloco, como partição sem
 //! sobreposição — sem bloco-mãe duplicando fragmento, a
@@ -60,7 +60,7 @@ fn lista_mista_bloco_a_bloco_por_estilo() {
     let original = pasta.join("lista.pdf");
     pdf_teste::criar_lista_negrito(&original).unwrap();
     let blocos = blocos_ui(&original, 0);
-    // Bloco a bloco por estilo (Elton, 2026-12-26): item
+    // Bloco a bloco por estilo (decisão de produto, 2026-12-26): item
     // numerado começa em bloco próprio, negrito é bloco
     // próprio e nenhum bloco funde dois itens.
     let itens: Vec<&Bloco> = blocos

@@ -6,7 +6,7 @@ use super::super::*;
 use bigpdfeditor::modelo::*;
 use gtk4::prelude::*;
 
-/// Encaixe tipo Canva ao mover (pedido do Elton): guias e
+/// Encaixe tipo Canva ao mover (pedido registrado): guias e
 /// snapping leve no centro e bordas da folha, nas margens
 /// e nas bordas/centros dos vizinhos (blocos, campos,
 /// imagens, formas). Encaixa a borda ou o centro do item

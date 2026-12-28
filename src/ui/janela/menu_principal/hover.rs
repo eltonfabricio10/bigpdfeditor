@@ -6,7 +6,7 @@ use gtk4::prelude::*;
 use std::cell::Cell;
 use std::rc::Rc;
 
-// Menu de verdade (decisão do Elton): hambúrguer e barra
+// Menu de verdade (decisão de produto): hambúrguer e barra
 // clássica só abrem no clique; com um menu aberto, passar
 // o mouse pro vizinho troca; fecha no segundo clique, no
 // Esc ou clicando fora. Hover sozinho não abre nem fecha
@@ -14,7 +14,7 @@ use std::rc::Rc;
 // Sobre abrir sozinho na mão dele. Submenu dentro do menu
 // aberto abre no hover do item, como sempre.
 
-/// Respiro de intenção do hover (decisão do Elton: estava
+/// Respiro de intenção do hover (decisão de produto: estava
 /// instantâneo demais): submenu só abre e vizinho da
 /// clássica só troca depois de ~300 ms parado no item.
 /// Varredura rápida por cima não pisca nada; sair do item
@@ -81,7 +81,7 @@ pub(super) fn vigiar_hover(caixa: &gtk4::Box) {
 /// Menu que abriu pelo hover/clique no grupo nasce sem
 /// item selecionado: o popover abrindo embaixo/perto do
 /// ponteiro parado pode acender um item que o ponteiro
-/// nem tocou (foto do Elton: hover no Arquivo, Sair já
+/// nem tocou (foto registrada: hover no Arquivo, Sair já
 /// azul). A classe segura o destaque até o ponteiro se
 /// mexer dentro do menu; o foco volta pro botão do grupo,
 /// pra nenhum item ficar focado também. Teclado não passa

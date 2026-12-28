@@ -40,8 +40,8 @@ pub(super) fn desenhar_formas_selecao(
     // Guias de encaixe do arrasto: o encaixe continua em
     // todos os pontos (vizinhos, bordas, margens, centro),
     // mas só as linhas das margens e as centrais aparecem —
-    // as intermediárias ficam transparentes (pedido do
-    // Elton). Linha sólida, cor e espessura de sempre.
+    // as intermediárias ficam transparentes (pedido
+    // registrado). Linha sólida, cor e espessura de sempre.
     if let Some((pagina_guia, guia_x, guia_y)) = a.guia
         && pagina_guia == pagina
     {

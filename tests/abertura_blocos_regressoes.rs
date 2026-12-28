@@ -1,4 +1,4 @@
-//! Regressões da prioridade do Elton (2026-12-26):
+//! Regressões da prioridade de produto (2026-12-26):
 //! reconhecimento aguçado, tudo dividido por bloco e abrir
 //! a edição sem bagunçar. Só abrir não muda linha, posição
 //! nem largura; vizinho fica intocado; cópia sem alteração
@@ -373,7 +373,7 @@ fn justificado_abre_encostado_na_margem() {
     assert!(reflow::distribuicao_justificada(&bloco, largura, &formato_editor, 1.0).is_empty());
 }
 
-/// Foto do Elton: fim de linha "o e das" encostado na guia
+/// Foto registrada: fim de linha "o e das" encostado na guia
 /// da margem. Texto no limite da largura, ao editar,
 /// bagunçava o parágrafo: uma letra no meio desligava as
 /// quebras originais e a requebra inteira, com margem de
@@ -448,7 +448,7 @@ fn texto_no_limite_nao_bagunca_ao_editar_uma_letra() {
 
 #[test]
 fn apagar_letra_no_meio_nao_reseta_buffer_nem_cursor() {
-    // Relato do Elton: apagar uma letra no meio do
+    // Relato registrado: apagar uma letra no meio do
     // parágrafo jogava o cursor pra última letra. Causa:
     // depois da primeira sincronização o bloco vira
     // editado e o buffer com quebras de exibição deixava

@@ -1,4 +1,4 @@
-//! Regressão (2026-12-26, foto do Elton): acrescentar
+//! Regressão (2026-12-26, foto registrada): acrescentar
 //! "vamos fazer dar certo até o fim" no fim da declaração
 //! da ficha não esticava o bloco — a última linha vazava
 //! pra fora da moldura/alças e a caixa ficava com a altura
@@ -174,7 +174,7 @@ fn declaracao_acrescentada_estica_e_rele_igual() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// Foto do Elton: título maiúsculo de 20pt em área
+/// Foto registrada: título maiúsculo de 20pt em área
 /// reconhecida de 18 de altura — a moldura cortava o
 /// acento/topo e, ao crescer, a caixa não abraçava a
 /// primeira linha. A área do bloco abraça a altura da
@@ -219,7 +219,7 @@ fn titulo_maiusculo_moldura_abraca_a_linha_inteira() {
     assert!(area.altura >= 25.0, "editado encolheu a caixa: {area:?}");
 }
 
-/// Fotos do Elton (editar × sair): segmento curto "29"
+/// Fotos registradas (editar × sair): segmento curto "29"
 /// crescendo muito separava do digitado ao sair — a
 /// primeira linha ficava só o original e o resto descia.
 /// Segmento curto expande e refluí junto; só título que

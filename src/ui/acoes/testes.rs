@@ -11,8 +11,8 @@ fn data_adiciona_sem_apagar_o_texto() {
     );
     // Texto antes: data entra depois, com um espaço.
     assert_eq!(
-        adicionar_data("Elton", None, "25/12/2026"),
-        ("Elton 25/12/2026".into(), 16)
+        adicionar_data("Maria", None, "25/12/2026"),
+        ("Maria 25/12/2026".into(), 16)
     );
     // Já tem espaço no fim: não dobra.
     assert_eq!(
@@ -31,8 +31,8 @@ fn data_adiciona_sem_apagar_o_texto() {
     // Seleção preservada: inserção depois do trecho
     // selecionado (posição = fim da seleção), nada some.
     assert_eq!(
-        adicionar_data("Elton Ferreira", Some(5), "25/12/2026").0,
-        "Elton 25/12/2026 Ferreira"
+        adicionar_data("Maria Ferreira", Some(5), "25/12/2026").0,
+        "Maria 25/12/2026 Ferreira"
     );
     // Antes de pontuação não entra espaço depois da data.
     assert_eq!(

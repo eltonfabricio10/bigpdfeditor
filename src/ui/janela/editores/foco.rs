@@ -206,7 +206,7 @@ pub(super) fn focar_selecao_interno(app: &Compartilhado, widgets: &Tela, rolar: 
         match selecao {
             // Reabrir campo preenchido: grab_focus do Entry
             // seleciona tudo e a primeira tecla apagava o
-            // texto (relato do Elton). Cursor no fim, sem
+            // texto (relato registrado). Cursor no fim, sem
             // seleção, pra continuar de onde parou. Clicar
             // dentro do editor já focado reposiciona normal.
             Selecao::Campo(_) if editando_campo && !widgets.entrada.has_focus() => {
@@ -451,8 +451,8 @@ pub(in super::super::super) fn status_documento(app: &Compartilhado, widgets: &T
 
 /// Aviso de sobreposição no rodapé: bloco selecionado
 /// cresceu, o empurrão foi recusado por segurança e o
-/// texto ficou sobre o conteúdo abaixo (Gabarito do
-/// Elton). Aparece quando a situação surge — digitar,
+/// texto ficou sobre o conteúdo abaixo (Gabarito
+/// real). Aparece quando a situação surge — digitar,
 /// desfazer, trocar de bloco e atualizar chamam isto — e
 /// some, voltando o status do documento, quando encolhe,
 /// desfaz ou troca de bloco. Mesma decisão da prévia e

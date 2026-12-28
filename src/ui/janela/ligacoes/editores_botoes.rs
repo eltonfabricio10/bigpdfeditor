@@ -102,7 +102,7 @@ pub(super) fn ligar_editores_botoes(app: &Compartilhado, widgets: &Tela, botoes:
                 return;
             }
             // Visual imediato, sem esperar o debounce: a
-            // moldura estica na mesma tecla (Elton: atraso
+            // moldura estica na mesma tecla (relato: atraso
             // entre digitar e a borda esticar). Texto vai pro
             // modelo já, com retrato só na primeira tecla da
             // rajada; o caminho pesado (aviso, painel) fica
@@ -259,7 +259,7 @@ pub(super) fn ligar_editores_botoes(app: &Compartilhado, widgets: &Tela, botoes:
     // Reconstrói a cada abertura, pra marca ser a de agora.
     {
         let popover = gtk4::Popover::new();
-        // Bico triangular apontando pro botão (gosto do Elton).
+        // Bico triangular apontando pro botão (preferência de produto).
         super::super::super::icones::com_bico(&popover);
         let app2 = app.clone();
         let widgets2 = widgets.clone();

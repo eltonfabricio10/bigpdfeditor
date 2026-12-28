@@ -70,7 +70,7 @@ fn trecho_no_branco(linha: &LinhaTexto, campo: &Campo) -> String {
                 // depois). Rótulo impresso ("Eu, ____,")
                 // termina antes do branco começar — capturar
                 // ele fazia a edição abrir já com o rótulo
-                // copiado dentro da caixa (foto do Elton).
+                // copiado dentro da caixa (foto registrada).
                 // Sem a escala da linha: na cópia preenchida
                 // o texto fundido é mais largo que a linha
                 // impressa e a escala comprimia as posições,
@@ -164,7 +164,7 @@ pub(super) fn reconhecer(
             // trecho sobre este branco. A linha inteira como
             // valor redesenhava rótulo/parêntese/traço por
             // cima do impresso e esticava o campo pela linha
-            // toda (foto do Elton).
+            // toda (foto registrada).
             if linha.texto.contains("___") {
                 let trecho = trecho_no_branco(linha, campo);
                 if !trecho.is_empty()
@@ -179,7 +179,7 @@ pub(super) fn reconhecer(
             }
             let mut texto = linha.texto.trim().to_string();
             let mut do_rotulo = false;
-            // Linha fundida "Nome: Elton": tira o rótulo.
+            // Linha fundida "Nome: Maria": tira o rótulo.
             if let Some(pos) = texto.find(':') {
                 let (antes, depois) = texto.split_at(pos + 1);
                 if antes

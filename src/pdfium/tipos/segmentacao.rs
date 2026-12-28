@@ -1,5 +1,5 @@
 //! Segmentação por estilo: normal, negrito, tamanho,
-//! peso e tipo de fonte separam bloco (Elton,
+//! peso e tipo de fonte separam bloco (decisão de produto,
 //! 2026-12-26, “tava melhor bloco a bloco”), como
 //! partição sem sobreposição — cada trecho pertence a
 //! exatamente um bloco, sem bloco-mãe duplicando
@@ -21,7 +21,7 @@ use crate::modelo::{Bloco, Formatacao, Retangulo};
 /// substituta larga (Gabarito: `DejaVu Sans` pra
 /// `DejaVuSansCondensed`).
 /// Fonte real do PDFium por cima dos blocos detectados e
-/// segmentação por estilo (Elton, 2026-12-26, depois de
+/// segmentação por estilo (decisão de produto, 2026-12-26, depois de
 /// testar o bloco inteiro com trechos dentro na v1.0.39:
 /// “tava melhor bloco a bloco, normal, negrito, tamanho,
 /// peso, tipo”). O parágrafo justificado com recuo abria
@@ -43,7 +43,7 @@ pub fn aplicar_fonte_real(blocos: &mut Vec<Bloco>, trechos: &[Trecho]) {
 }
 
 /// Letra solta isolada, longe de qualquer bloco, é
-/// sujeira do documento (foto do Elton: um "e" afastado no
+/// sujeira do documento (foto registrada: um "e" afastado no
 /// fim das linhas) — não vira bloco editável nem polui a
 /// seleção. Nada é apagado do documento: só sai da lista
 /// de blocos; cópia sem edição mantém o glifo. Palavra
@@ -79,7 +79,7 @@ fn filtrar_sujeira(originais: Vec<Bloco>) -> Vec<Bloco> {
         .collect()
 }
 
-/// Caixa do glifo na chave de estilo (Elton, 2026-12-27:
+/// Caixa do glifo na chave de estilo (decisão de produto, 2026-12-27:
 /// “vc tem que analisar tipo, tamanho, cor, peso, case”).
 /// Alta é palavra toda maiúscula (sigla, título, small
 /// caps); número é corrida de dígitos, objeto próprio
@@ -525,7 +525,7 @@ fn aplicar_e_segmentar(bloco: &mut Bloco, trechos: &[Trecho], saida: &mut Vec<Bl
             }
         }
     }
-    // Bloco a bloco por estilo (Elton, 2026-12-26): normal,
+    // Bloco a bloco por estilo (decisão de produto, 2026-12-26): normal,
     // negrito, tamanho, peso e tipo separam bloco, como
     // partição sem sobreposição. Só particiona com
     // cobertura total: glifo que não casou (sombra sem
@@ -539,7 +539,7 @@ fn aplicar_e_segmentar(bloco: &mut Bloco, trechos: &[Trecho], saida: &mut Vec<Bl
     // dentro da mesma palavra. Picar por tamanho criava
     // caixinha de uma letra ("A") editável separada e o
     // título desmontava digitando; fundir além da palavra
-    // engolia vizinho, número e palavra separada (Elton,
+    // engolia vizinho, número e palavra separada (decisão de produto,
     // 2026-12-27). Só dentro da palavra: sem espaço entre
     // os glifos, vão de letra (não de palavra), caixa alta
     // dos dois lados — o tamanho real de cada trecho
@@ -567,7 +567,7 @@ fn aplicar_e_segmentar(bloco: &mut Bloco, trechos: &[Trecho], saida: &mut Vec<Bl
             && a.chave.italico == b.chave.italico
             && (a.area.baixo() - b.area.baixo()).abs() <= (maior * 0.3).max(1.5);
         // Dois tamanhos na mesma palavra separam o bloco
-        // (Elton, foto da "APARECIDA" com A inicial maior:
+        // (decisão de produto, foto da "APARECIDA" com A inicial maior:
         // "ele precisa reconhecer dois tamanhos de letra e
         // separar o bloco"). Nada de igualar tamanho na
         // chave: A maior é um bloco, o resto é outro. Só o

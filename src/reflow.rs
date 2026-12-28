@@ -1,6 +1,6 @@
 //! Quebra de texto na margem.
 //!
-//! Regras do Elton: Enter só quebra a linha (sem respiro extra),
+//! Regras de produto: Enter só quebra a linha (sem respiro extra),
 //! Enter duplo deixa linha em branco, palavra gigante quebra na
 //! margem sem vazar, e o bloco cresce empurrando o resto.
 
@@ -373,12 +373,12 @@ pub fn disponivel_linha_unica(bloco: &Bloco) -> f64 {
 
 /// Título de uma linha que já ocupa a largura disponível
 /// e cresce digitando no fim: a primeira linha fica a
-/// original e o acréscimo desce (foto do Elton). Segmento
+/// original e o acréscimo desce (foto registrada). Segmento
 /// curto ("29", "CURRÍCULO") não ancora: expande e refluí
 /// igual no editor, na prévia e na cópia — ancorar o
 /// curto separava o original do digitado ao sair da
 /// edição ("comparacao entre editar e sair, saiu do
-/// lugar", fotos do Elton). Uma fonte só da verdade:
+/// lugar", fotos registradas). Uma fonte só da verdade:
 /// editor, prévia e cópia leem esta mesma decisão.
 pub fn ancora_linha_unica(bloco: &Bloco, largura_original: f64) -> bool {
     bloco.quebras_originais.is_empty()
@@ -440,7 +440,7 @@ pub fn largura_bloco_com(bloco: &Bloco, medir: &dyn Fn(&str, &Formatacao) -> f64
         // estreita original fazia o editor crescer vazio pra
         // baixo, o texto vazar pra direita e, ao sair, a
         // prévia quebrar palavra/letra espaçada empurrando
-        // a página (vídeo do Elton, Aula 29). Só quebra —
+        // a página (vídeo registrado, Aula 29). Só quebra —
         // e aí empurra sem sobrepor — quando nem na folha
         // cabe em uma linha.
         let disponivel = disponivel_linha_unica(bloco);
@@ -472,7 +472,7 @@ pub fn largura_bloco_com(bloco: &Bloco, medir: &dyn Fn(&str, &Formatacao) -> f64
         // quebra acompanha a linha mais longa, senão cada
         // linha nova quebrava na largura estreita do
         // segmento e o texto virava em pé na prévia/cópia
-        // (Elton). Teto na folha quando conhecida.
+        // (caso registrado). Teto na folha quando conhecida.
         let mais_longa = bloco
             .texto
             .lines()
@@ -696,7 +696,7 @@ pub fn linhas_do_bloco(
             .iter()
             .all(|c| matches!(c, ' ' | '\t' | '\u{00a0}' | '\n'));
     // Título de uma linha só que cresce digitando no fim
-    // (foto do Elton): a primeira linha fica exatamente a
+    // (foto registrada): a primeira linha fica exatamente a
     // original e o acréscimo desce pra linha de baixo —
     // refluir derrubava a última palavra inteira pra
     // segunda linha e a primeira mexia/cortava. Só

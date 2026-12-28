@@ -102,7 +102,7 @@ impl FontePronta {
             // fazia a quebra da cópia achar que tudo cabia
             // numa linha e o segmento crescido vazava da
             // folha na cópia, embora editor e prévia
-            // quebrassem em três linhas (fotos do Elton).
+            // quebrassem em três linhas (fotos registradas).
             // Sem largura real, mede na genérica igual à
             // prévia.
             if natural <= 0.0 && texto.chars().any(|c| !c.is_whitespace()) {

@@ -63,8 +63,8 @@ pub(super) fn desenhar_coberturas(
             // a área original inteira (união com a caixa do
             // editor): apagar tudo puxa o vizinho de baixo pra
             // dentro da caixa transparente do editor e ele
-            // vazava por baixo do texto apagado (foto do
-            // Elton). Fechou o editor, a cobertura volta ao
+            // vazava por baixo do texto apagado (foto
+            // registrada). Fechou o editor, a cobertura volta ao
             // encolhido e o vizinho aparece subido, igual à
             // cópia.
             let delta = delta_proprio.get(&i).copied().unwrap_or(0.0);
@@ -119,7 +119,7 @@ pub(super) fn desenhar_coberturas(
             // não posição+largura separados: encaixar a largura
             // sozinha encolhia a cobertura até 1px e sobravam
             // pontinhos/tirinhas do original embaixo (relato
-            // do Elton embaixo das caixinhas).
+            // registrado embaixo das caixinhas).
             let retangulo_encaixado = |x: f64, y: f64, largura: f64, altura: f64| {
                 retangulo_encaixado(x, y, largura, altura, zoom)
             };
@@ -370,7 +370,7 @@ pub(super) fn desenhar_coberturas(
             } else {
                 contexto.set_source_rgba(0.85, 0.45, 0.1, 0.95);
             }
-            // Borda sólida sempre (pedido do Elton): hover,
+            // Borda sólida sempre (pedido registrado): hover,
             // seleção, edição e sobreposição mudam a cor,
             // nunca o traço.
             contexto.set_line_width(1.4);
@@ -392,7 +392,7 @@ pub(super) fn desenhar_coberturas(
                 // arrastar estica/diminui e o texto requebra.
                 // Fora da moldura e proporcionais à altura:
                 // centradas na borda, cobriam a primeira/última
-                // letra do bloco baixo (EXPERIENCIA do Elton).
+                // letra do bloco baixo (EXPERIENCIA registrada).
                 let meio_y = area.y + desloc + altura_bloco / 2.0;
                 let (raio, centros) = alcas_largura_bloco(area.x, area.largura, altura_bloco, zoom);
                 for cx in centros {
@@ -483,7 +483,7 @@ mod tests {
 
     #[test]
     fn canto_da_moldura_e_so_um_arredondado_leve() {
-        // Pedido do Elton: era muito redondo, é só um pouco
+        // Pedido registrado: era muito redondo, é só um pouco
         // no canto — 2px de tela em qualquer zoom, sem
         // virar pílula em bloco baixo.
         for zoom in [0.5, 1.0, 1.5, 3.0] {

@@ -257,7 +257,7 @@ pub fn criar_confianca_desenho(destino: &Path) -> Result<(), String> {
 }
 
 /// Lista numerada com palavra em negrito por item (caso real
-/// do Elton, dados fictícios): cada item na sua linha.
+/// registrado, dados fictícios): cada item na sua linha.
 pub fn criar_lista_negrito(destino: &Path) -> Result<(), String> {
     let mut doc = Document::with_version("1.5");
     let itens: [(&str, &str, &str); 5] = [
@@ -305,7 +305,7 @@ pub fn criar_lista_negrito(destino: &Path) -> Result<(), String> {
 }
 
 /// Linha de formulário com vários brancos e rótulos no meio
-/// (foto do Elton, dados fictícios): traço longo, parêntese
+/// (foto registrada, dados fictícios): traço longo, parêntese
 /// com traço dentro, rótulo "telefone" e traço final. Cada
 /// branco é um campo; rótulo impresso não é valor de campo.
 pub fn criar_linha_telefone(destino: &Path) -> Result<(), String> {
@@ -334,7 +334,7 @@ pub fn criar_linha_telefone(destino: &Path) -> Result<(), String> {
 }
 
 /// Declaração com rótulo curto antes do branco, sem
-/// dois-pontos (foto do Elton, dados fictícios):
+/// dois-pontos (foto registrada, dados fictícios):
 /// "Eu, ____________________, declaro..." — o "Eu,"
 /// impresso é rótulo, não valor do campo; entrar na
 /// edição abre vazio.

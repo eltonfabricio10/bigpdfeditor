@@ -433,7 +433,7 @@ fn clicar_mover_nao_requebra_frase_nem_paragrafo() {
 
 #[test]
 fn x_caixinha_grande_e_proporcional() {
-    // Vão estreito e alto ([ ] da foto do Elton): X grande,
+    // Vão estreito e alto ([ ] da foto registrada): X grande,
     // altura quase a do colchete, proporção de X de caneta
     // — não o borrãozinho espremido dentro do vão.
     let vao = Retangulo::new(60.0, 100.0, 7.0, 12.0);
@@ -462,7 +462,7 @@ fn x_caixinha_grande_e_proporcional() {
     assert!((x.x + x.largura / 2.0 - (vao.x + vao.largura / 2.0)).abs() < 0.01);
     // "[ ] Hidráulica" da ficha: interior entre as hastes
     // de 3,34pt — X dentro do vão sem encostar, contando
-    // a espessura do traço (foto do Elton encostando).
+    // a espessura do traço (foto registrada encostando).
     let vao = Retangulo::new(182.8, 331.0, 4.4, 9.2);
     let (x, espessura) = area_x_caixinha(vao, 3.34);
     let centro = vao.x + vao.largura / 2.0;
@@ -480,7 +480,7 @@ fn x_caixinha_grande_e_proporcional() {
 fn base_campo_assentada_na_linha_impressa() {
     // Base sempre 2pt acima do pé do campo, independente do
     // tamanho: aumentar a letra cresce pra cima, a base não
-    // sobe nem desce (foto do Elton: texto subindo no campo).
+    // sobe nem desce (foto registrada: texto subindo no campo).
     let area = Retangulo::new(100.0, 200.0, 300.0, 18.0);
     for tamanho in [9.0, 11.0, 14.0, 20.0] {
         assert_eq!(base_campo(area, tamanho), 216.0);
@@ -533,7 +533,7 @@ fn deteccao_campo_baixo_ja_entra_com_tamanho_que_cabe() {
 
 #[test]
 fn aplicar_em_todos_nao_reseta_tamanho_escolhido() {
-    // Relato do Elton: subiu pra 16 e o “Aplicar em todos”
+    // Relato registrado: subiu pra 16 e o “Aplicar em todos”
     // resetava (o teto automático da detecção reaplicado).
     // Formato escolhido vai exato, mesmo em campo baixo.
     let campo_baixo = |rotulo: &str| Campo {

@@ -1,4 +1,4 @@
-//! Regressões do empurrão condicional (decisão do Elton,
+//! Regressões do empurrão condicional (decisão de produto,
 //! 2026-12-26: “Empurra só quando for seguro”). Pilha de
 //! coluna única empurra/puxa; imagem, tabela, outra coluna,
 //! campo, rodapé/nota e qualquer dúvida mantêm o vizinho

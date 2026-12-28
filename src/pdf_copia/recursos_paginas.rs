@@ -29,7 +29,7 @@ use std::path::Path;
 /// ou a maior parte do grupo sobreposta. Só centro falhava
 /// em linha larga editada em parte — o original ficava sob
 /// a cobertura branca e, ao reabrir a cópia, a detecção via
-/// original + editado sobrepostos (foto do Elton).
+/// original + editado sobrepostos (foto registrada).
 pub(super) fn grupo_da_area(grupo: &Grupo, area: &Retangulo) -> bool {
     if dentro(grupo, area) {
         return true;

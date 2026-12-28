@@ -50,7 +50,7 @@ const MARGEM_BAIXO: f64 = 36.0;
 /// Mesma conta da cópia salva (`reflow::delta_empurra`):
 /// empurra só quando o terreno é seguro — coluna única
 /// empilhada, sem imagem, tabela, campo ou rodapé no
-/// caminho (decisão do Elton, 2026-12-26). Obstáculo
+/// caminho (decisão de produto, 2026-12-26). Obstáculo
 /// original vem da detecção: imagem e desenho vetorial.
 pub(super) fn delta_bloco(a: &App, indice: usize) -> f64 {
     decisao_bloco(a, indice).delta

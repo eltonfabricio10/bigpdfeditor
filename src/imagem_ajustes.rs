@@ -2,8 +2,8 @@
 //! branco, transparência e corte. Mesma conta na prévia e na
 //! cópia salva — a prévia roda em resolução de tela
 //! ([`aplicar_previa`]) e a cópia reduz a foto pra ~300 dpi
-//! do tamanho posto na página ([`aplicar_copia`], decisão do
-//! Elton em 2026-12-23: sem perda pesava 7,2 MB).
+//! do tamanho posto na página ([`aplicar_copia`], decisão de
+//! produto em 2026-12-23: sem perda pesava 7,2 MB).
 //!
 //! Desempenho medido (avaliação libvips, 2026-12-23): sem
 //! ajuste/corte o loop é pulado (identidade custava 108 ms no

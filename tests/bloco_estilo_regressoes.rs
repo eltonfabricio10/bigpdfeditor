@@ -1,4 +1,4 @@
-//! Regressões da decisão do Elton (2026-12-26, foto da
+//! Regressões da decisão de produto (2026-12-26, foto da
 //! Aula 29 na v1.0.39): “tava melhor bloco a bloco,
 //! normal, negrito, tamanho, peso, tipo”. Partição por
 //! estilo sem sobreposição, sem bloco-mãe duplicando

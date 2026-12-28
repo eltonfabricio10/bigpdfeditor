@@ -1,4 +1,4 @@
-//! Abertura da edição sem bagunçar (prioridade do Elton,
+//! Abertura da edição sem bagunçar (prioridade de produto,
 //! 2026-12-26): só abrir, antes de digitar, não pode mudar
 //! quebra, posição nem tamanho. O bloco é a unidade: o
 //! editor abre com as linhas reconhecidas pelo motor como

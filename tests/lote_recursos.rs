@@ -73,7 +73,7 @@ fn campo_italico_sublinhado_e_centralizado_na_copia() {
             pagina_original: 0,
             rotulo: "Nome".into(),
             area: Retangulo::new(56.0, 200.0, 300.0, 18.0),
-            texto: "Elton".into(),
+            texto: "Maria".into(),
             texto_original: String::new(),
             formato,
             deslocamento: (0.0, 0.0),
@@ -323,7 +323,7 @@ fn paginas_girar_apagar_inserir_na_copia() {
             pagina_original: 0,
             rotulo: "Nome".into(),
             area: Retangulo::new(150.0, 110.0, 200.0, 18.0),
-            texto: "Elton".into(),
+            texto: "Maria".into(),
             texto_original: String::new(),
             formato: Formatacao::default(),
             deslocamento: (0.0, 0.0),
@@ -851,8 +851,8 @@ fn lista_numerada_mantem_linhas_e_negritos() {
     assert!(!ys.is_empty(), "linhas na cópia: {ys:?}");
 }
 
-/// Duas listas com hífen e recuo na mesma página (fotos do
-/// Elton): uma era reconhecida linha a linha e a outra como
+/// Duas listas com hífen e recuo na mesma página (fotos
+/// registradas): uma era reconhecida linha a linha e a outra como
 /// bloco todo, achatando o recuo dos itens pra margem do
 /// cabeçalho ao clicar. As duas têm que reconhecer igual:
 /// cada item no bloco dele, no x dele, alinhado à esquerda.
@@ -998,7 +998,7 @@ fn lateral_lado_e_oculto_na_config() {
 fn caixinhas_todas_na_mesma_linha() {
     use bigpdfeditor::deteccao::campos_e_caixinhas;
     // "( ) Sim ( ) Não" numa linha só: as duas marcam, não só
-    // a primeira (defeito relatado pelo Elton).
+    // a primeira (defeito relatado em uso).
     let texto = "( ) Sim    ( ) Não";
     let linha = LinhaTexto {
         texto: texto.to_string(),
@@ -1045,7 +1045,7 @@ fn caixinha_parenteses_x_no_vao() {
         // (fecha termina por volta de x=56+11).
         assert!(area.x > 57.0, "{texto}: x={}", area.x);
         assert!(area.direita() < 72.0, "{texto}: direita={}", area.direita());
-        // X bem visível (Elton: estava minúsculo) mas dentro
+        // X bem visível (relato: estava minúsculo) mas dentro
         // do vão (depois estourou nos colchetes): altura quase
         // a da letra (12pt), largura presa ao vão.
         assert!(
@@ -1074,7 +1074,7 @@ fn caixinha_parenteses_x_no_vao() {
     pdf_copia::salvar_copia(&original, &copia, &estado).unwrap();
     let doc = Document::load(&copia).unwrap();
     let conteudo = conteudo_pagina(&doc, 1);
-    // X grande e proporcional (Elton: pequeno/espremido):
+    // X grande e proporcional (relato: pequeno/espremido):
     // área 60..66, traço 60.5..65.5, centrado.
     assert!(conteudo.contains("60.5"), "X fora do centro: {conteudo}");
     assert!(conteudo.contains("65.49"), "X fora do centro: {conteudo}");
@@ -1202,7 +1202,7 @@ fn fonte_do_sistema_escolhida_pelo_nome_embute_na_copia() {
             pagina_original: 0,
             rotulo: "Nome".into(),
             area: Retangulo::new(56.0, 200.0, 300.0, 18.0),
-            texto: "Elton".into(),
+            texto: "Maria".into(),
             texto_original: String::new(),
             formato,
             deslocamento: (0.0, 0.0),
@@ -1297,7 +1297,7 @@ fn fonte_escolhida_em_negrito_reabre_reconhecida() {
                 pagina_original: 0,
                 rotulo: "Nome".into(),
                 area: Retangulo::new(56.0, 200.0, 300.0, 18.0),
-                texto: "Elton".into(),
+                texto: "Maria".into(),
                 texto_original: String::new(),
                 formato: Formatacao {
                     familia: Familia::ComSerifa,

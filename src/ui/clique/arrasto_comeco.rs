@@ -184,7 +184,7 @@ pub(in super::super) fn itens_no_retangulo(
             .collect()
     };
     // Linha/desenho do documento: só vira elemento quando o
-    // retângulo de seleção a pega (decisão do Elton — clique
+    // retângulo de seleção a pega (decisão de produto — clique
     // simples nela atrapalhava). Converter sem mexer não
     // muda tela nem cópia; mover/apagar pela seleção é que
     // conta. Campo/caixinha/texto continuam os deles: a

@@ -195,7 +195,7 @@ pub(in super::super) fn apagar_bloco(app: &Compartilhado, widgets: &Tela) {
 /// preenchimento): some da tela com a área, a cópia cobre
 /// valor/linha original e tira o widget AcroForm, sem
 /// fantasma; desfazer traz de volta. Faltava no Preencher
-/// (o Editar já tinha excluir bloco) — pedido do Elton.
+/// (o Editar já tinha excluir bloco) — pedido registrado.
 pub(in super::super) fn apagar_campo(app: &Compartilhado, widgets: &Tela) {
     flush_editor(app, widgets);
     let mut a = app.borrow_mut();

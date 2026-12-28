@@ -10,7 +10,7 @@ roda de novo inteira, não só o cenário que falhou.
 Uso:
     python3 scripts/teste-gui.py [--reais] [--saida DIR]
 
---reais inclui os PDFs reais do Elton em ~/workspace/user/files/
+--reais inclui os PDFs reais locais em ~/workspace/user/files/
 (uso só local; capturas ficam fora do repo, na pasta de saída).
 Sem --reais, roda só os cenários sintéticos e a ficha fictícia.
 
@@ -137,7 +137,7 @@ def gerar_sinteticos(pasta):
         (60, 380, "F1", 10, "Nota de rodape pequena.", 0),
     ])
     # Bloco de uma palavra entre linhas vizinhas próximas
-    # (foto do Elton: caixa de edição cobrindo cima e baixo).
+    # (foto registrada: caixa de edição cobrindo cima e baixo).
     pdf_sintetico(pasta / "vizinhos.pdf", [
         (60, 120, "F1", 12, "Comunidade ficticia de acolhimento e cuidado", 0),
         (60, 137, "F1", 12, "Palavra", 0),
@@ -153,7 +153,7 @@ def gerar_sinteticos(pasta):
         (520, 120, "F1", 12, "e", 0),
     ])
     # Título small caps de mentira: "A" grande, "ULA" menor,
-    # número curto — vídeo do Elton na Aula 29.
+    # número curto — vídeo registrado na Aula 29.
     pdf_sintetico(pasta / "titulo.pdf", [
         (240, 120, "F2", 20, "A", 0),
         (255, 120, "F2", 14, "ULA", 0),
@@ -179,20 +179,20 @@ def gerar_sinteticos(pasta):
         (60, 120, "F2", 16, "MAIUSCULO", 0),
         (60, 170, "F1", 16, "minusculo", 0),
     ])
-    # Título de UMA linha centrado (foto do Elton): ao
+    # Título de UMA linha centrado (foto registrada): ao
     # digitar e quebrar pra segunda, a primeira fica
     # imóvel e o bloco cresce só pra baixo.
     pdf_sintetico(pasta / "titulo-uma-linha.pdf", [
         (82, 120, "F2", 16, "Termo de Admissao e Consentimento de Acolhimento", 0),
         (60, 200, "F1", 12, "Texto vizinho abaixo do titulo, parado.", 0),
     ])
-    # Título maiúsculo grande centrado (foto do Elton:
+    # Título maiúsculo grande centrado (foto registrada:
     # "CURRICULO SIM" cortado pela moldura, "A" abaixo).
     pdf_sintetico(pasta / "titulo-maiusculo.pdf", [
         (238, 63, "F2", 20, "CURRÍCULO", 0),
         (86, 150, "F1", 12, "Texto vizinho abaixo do titulo.", 0),
     ])
-    # Borda na primeira letra (foto do Elton): linha cheia
+    # Borda na primeira letra (foto registrada): linha cheia
     # perto da margem, espaço + uma letra.
     pdf_sintetico(pasta / "borda.pdf", [
         (60, 120, "F1", 12, "Quem procura com calma, abra os olhos com atencao.", 0),
@@ -524,7 +524,7 @@ def cenario_telefone(t):
 
 
 def cenario_declaracao(t):
-    """Foto do Elton: "Eu, ____," abria já com "Eu," copiado
+    """Foto registrada: "Eu, ____," abria já com "Eu," copiado
     dentro da caixa. Campo vazio abre vazio."""
     t.abrir(t.saida / "declaracao.pdf")
     base = t.captura("declaracao-01-aberta")
@@ -570,7 +570,7 @@ def caixa_laranja(caminho):
 
 
 def cenario_vizinhos(t):
-    """Foto do Elton ("surreal"): bloco em edição com a caixa
+    """Foto registrada ("surreal"): bloco em edição com a caixa
     maior/deslocada, cobrindo a linha de cima e a de baixo."""
     t.abrir(t.saida / "vizinhos.pdf")
     t.clicar(326, 75)  # mesa Editar
@@ -604,7 +604,7 @@ def cenario_vizinhos(t):
 
 
 def cenario_estica_suave(t):
-    """Referencia do Elton (Word-sys): conforme digita, o
+    """Referencia registrada (Word-sys): conforme digita, o
     bloco estica suave, sem salto nem tremida por tecla."""
     t.abrir(t.saida / "empurra.pdf")
     t.clicar(326, 75)  # mesa Editar
@@ -638,7 +638,7 @@ def cenario_estica_suave(t):
 
 
 def cenario_margem(t):
-    """Elton: texto na margem bagunca ao editar. Variacoes:
+    """Relato: texto na margem bagunca ao editar. Variacoes:
     justificado nas duas margens, edicao no meio e no fim,
     zoom acima e abaixo de 100%."""
     t.abrir(t.saida / "margem.pdf")
@@ -963,7 +963,7 @@ def cenario_design_barra(t):
 
 
 def cenario_guias(t):
-    """Elton: linhas de deslocamento transparentes, só as
+    """Relato: linhas de deslocamento transparentes, só as
     das margens e as centrais visíveis. Encaixe igual."""
     t.abrir(t.saida / "misturado.pdf")
     t.clicar(326, 75)  # Editar
@@ -1002,7 +1002,7 @@ def cenario_guias(t):
 
 
 def cenario_caixa_enter_encolhida(t):
-    """Elton: opções de caixa na barra, Enter sem virar em
+    """Relato: opções de caixa na barra, Enter sem virar em
     pé e abrir edição sem encolher visível."""
     # Encolhida: tinta do parágrafo justificado antes e
     # depois de abrir a edição, largura quase igual.
@@ -1058,7 +1058,7 @@ def cenario_caixa_enter_encolhida(t):
 
 
 def cenario_titulo(t):
-    """Vídeo do Elton: título small caps, segmento curto
+    """Vídeo registrado: título small caps, segmento curto
     digitando sem espremer nem sobrepor vizinho."""
     t.abrir(t.saida / "titulo.pdf")
     t.clicar(326, 75)
@@ -1092,7 +1092,7 @@ def cenario_titulo(t):
 
 
 def cenario_borda_primeira_letra(t):
-    """Elton: abrir edição, deixar espaço e digitar uma
+    """Relato: abrir edição, deixar espaço e digitar uma
     letra — a borda só esticava na segunda letra. Tem de
     acompanhar a primeira, na mesma tecla."""
     t.abrir(t.saida / "borda.pdf")
@@ -1146,7 +1146,7 @@ def cenario_caixa_selecionada(t):
 
 
 def cenario_titulo_uma_linha(t):
-    """Foto do Elton: título era uma linha só; digitando
+    """Foto registrada: título era uma linha só; digitando
     até quebrar, a primeira linha fica imóvel e o bloco
     cresce só pra baixo, sem cortar a primeira."""
     t.abrir(t.saida / "titulo-uma-linha.pdf")
@@ -1190,7 +1190,7 @@ def cenario_titulo_uma_linha(t):
 
 
 def cenario_titulo_maiusculo(t):
-    """Foto do Elton: título maiúsculo cortado pela moldura,
+    """Foto registrada: título maiúsculo cortado pela moldura,
     letra digitada nascendo abaixo da linha do título."""
     t.abrir(t.saida / "titulo-maiusculo.pdf")
     t.clicar(326, 75)  # mesa Editar
@@ -1228,7 +1228,7 @@ def cenario_titulo_maiusculo(t):
 
 
 def cenario_editar_sair(t):
-    """Fotos do Elton: editando "2999..." em duas linhas,
+    """Fotos registradas: editando "2999..." em duas linhas,
     ao sair o "29" separava e o conjunto descia. Editar,
     sair e cópia salva têm de mostrar o mesmo."""
     t.abrir(t.saida / "titulo.pdf")

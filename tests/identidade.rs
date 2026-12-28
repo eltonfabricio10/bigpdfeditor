@@ -10,7 +10,7 @@ use lopdf::{Dictionary, Document, Object, Stream};
 
 #[test]
 fn nome_da_fonte_humano_e_candidatas() {
-    // Os nomes reais do Gabarito do Elton (subset PDFium).
+    // Os nomes reais do Gabarito (subset PDFium).
     assert_eq!(
         fonte_tela::nome_exibicao("MPDFAA+DejaVuSansCondensed"),
         "DejaVu Sans Condensed"
@@ -56,7 +56,7 @@ fn nome_da_fonte_humano_e_candidatas() {
 
 #[test]
 fn mesma_fonte_escrita_por_geradores_diferentes_reconhece_igual() {
-    // Defeito do Elton: dois arquivos escritos com a mesma
+    // Defeito relatado: dois arquivos escritos com a mesma
     // fonte, o editor reconhecia duas. Cada par abaixo é a
     // mesma família com o nome escrito por outro gerador.
     let pares: &[(&[&str], &str)] = &[
@@ -462,7 +462,7 @@ q 0 0 0 rg q 0.8 0.8 0.8 rg 1 0 0 1 0.75 -0.75 cm BT 226 711 Td (GABARITO) Tj ET
 
 #[test]
 fn painel_mostra_fonte_do_documento_nunca_substituta() {
-    // Defeito do Elton (2026-12-26): painel mostrava o nome
+    // Defeito relatado (2026-12-26): painel mostrava o nome
     // da fonte substituta do sistema em vez do nome do
     // documento — "isso não pode". Lista do sistema começa
     // com uma substituta qualquer; ela nunca nasce

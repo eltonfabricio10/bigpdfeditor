@@ -58,7 +58,7 @@ pub(super) const LIMITE_CACHE_BYTES: usize = 192 * 1024 * 1024;
 /// grande em zoom alto segurava tudo na memória.
 pub(super) const LIMITE_SUPERFICIES_IMAGEM_BYTES: usize = 128 * 1024 * 1024;
 
-/// Duas mesas separadas (decisão do Elton, 2026-12-25,
+/// Duas mesas separadas (decisão de produto, 2026-12-25,
 /// revertendo a mesa única): Preencher só acerta campo e
 /// caixinha; Editar só acerta bloco homogêneo, imagem do
 /// documento e forma. Imagem colocada (assinatura/inserida)
@@ -129,7 +129,7 @@ pub(super) struct App {
     /// a família apontando pro arquivo, e apagar no meio (trocar
     /// de documento) fazia o próximo registro disparar
     /// `failed to create cairo scaled font ... file not found`
-    /// e a letra cair na fonte feia (log do Elton, Poemas).
+    /// e a letra cair na fonte feia (log registrado, Poemas).
     pub(super) fontes_temp: Vec<PathBuf>,
     /// Fonte embutida já registrada, pelo hash dos bytes:
     /// (família como o Pango a conhece, negrito da face,
@@ -293,7 +293,7 @@ pub(super) struct Arrasto {
 }
 
 /// Menu só abre no clique, hambúrguer e clássica (decisão
-/// do Elton); hover só dentro do menu aberto — item abre
+/// de produto); hover só dentro do menu aberto — item abre
 /// submenu e, na clássica, vizinho troca com menu aberto.
 /// `subs` guarda os submenus abertos pra fechar os vizinhos
 /// ao trocar.

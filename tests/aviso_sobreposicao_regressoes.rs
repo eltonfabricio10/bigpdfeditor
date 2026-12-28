@@ -1,10 +1,10 @@
-//! Aviso de sobreposição (Elton, 2026-12-26): bloco que
+//! Aviso de sobreposição (decisão de produto, 2026-12-26): bloco que
 //! cresceu, empurrão recusado por segurança e crescimento
 //! alcançando o vizinho abaixo avisa na tela — nunca
 //! silencioso, como no Gabarito real ao crescer o
 //! subtítulo sobre a data. Empurrão aplicado, crescimento
 //! que cabe no respiro, sem vizinho e sem crescimento não
-//! avisam. Cenários sintéticos, sem dado do Elton.
+//! avisam. Cenários sintéticos, sem dado pessoal.
 
 use bigpdfeditor::modelo::*;
 use bigpdfeditor::reflow;

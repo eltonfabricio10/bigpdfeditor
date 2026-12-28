@@ -106,7 +106,7 @@ fn ponto_no_editor(x: f64, y: f64, origem: (f64, f64), tamanho: (f64, f64)) -> b
 /// sob o ponto e `trailing` diz quantos caracteres somar —
 /// clicar na metade direita da letra põe o cursor depois
 /// dela. Ignorar o `trailing` fazia o cursor andar uma
-/// letra pra trás sozinho (relato do Elton editando campo).
+/// letra pra trás sozinho (relato registrado editando campo).
 pub(super) fn posicao_do_clique(texto: &str, indice: i32, trailing: i32) -> i32 {
     let base = texto[..(indice.max(0) as usize).min(texto.len())]
         .chars()
@@ -124,7 +124,7 @@ pub(super) fn posicao_do_clique(texto: &str, indice: i32, trailing: i32) -> i32 
 /// origem visual aqui deslocava a caixa pelo centro:
 /// com a folha centrada, o ponto dentro da edição caía
 /// "fora" dela e arrastar movia o bloco em vez de
-/// selecionar o texto (relato do Elton).
+/// selecionar o texto (relato registrado).
 fn origem_editor_area(widgets: &Tela, editor: &gtk4::Widget) -> Option<(f64, f64)> {
     editor.translate_coordinates(&widgets.area, 0.0, 0.0)
 }
@@ -372,13 +372,13 @@ mod tests {
     #[test]
     fn cursor_onde_clicar_sem_andar_pra_tras() {
         // Metade esquerda da letra: cursor antes dela.
-        assert_eq!(posicao_do_clique("Elton", 0, 0), 0);
-        // Metade direita do "E": cursor depois, não antes.
-        assert_eq!(posicao_do_clique("Elton", 0, 1), 1);
-        assert_eq!(posicao_do_clique("Elton", 2, 1), 3);
+        assert_eq!(posicao_do_clique("Maria", 0, 0), 0);
+        // Metade direita do "M": cursor depois, não antes.
+        assert_eq!(posicao_do_clique("Maria", 0, 1), 1);
+        assert_eq!(posicao_do_clique("Maria", 2, 1), 3);
         // Fim do texto e além: para no fim.
-        assert_eq!(posicao_do_clique("Elton", 5, 0), 5);
-        assert_eq!(posicao_do_clique("Elton", 99, 1), 5);
+        assert_eq!(posicao_do_clique("Maria", 5, 0), 5);
+        assert_eq!(posicao_do_clique("Maria", 99, 1), 5);
         // Acento: índice em bytes, posição em caracteres.
         assert_eq!(posicao_do_clique("São", 1, 1), 2);
         assert_eq!(posicao_do_clique("São", 3, 1), 3);

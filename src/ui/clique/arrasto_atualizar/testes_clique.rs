@@ -62,7 +62,7 @@ pub(in super::super) fn preencher_e_reescrever_nao_misturam() {
         AlvoClique::Caixinha(1)
     );
     // Imagem em cima de tudo: só imagem, texto/campo embaixo
-    // não rouba (regra do Elton).
+    // não rouba (regra de produto).
     assert_eq!(
         alvo_clique(Some(0), Some(5), Some(1), Some(2), Some(4), Some(3)),
         AlvoClique::ImagemColocada(0)
@@ -77,7 +77,7 @@ pub(in super::super) fn preencher_e_reescrever_nao_misturam() {
         AlvoClique::Forma(5)
     );
     // Linha do documento não é alvo de clique (decisão
-    // do Elton: atrapalhava virando elemento a cada
+    // de produto: atrapalhava virando elemento a cada
     // clique); só o retângulo de seleção a pega. Campo
     // e texto sobre ela continuam os alvos deles.
     assert_eq!(
@@ -95,7 +95,7 @@ pub(in super::super) fn clique_na_alca_fora_da_imagem_mantem_selecao() {
     use bigpdfeditor::modelo::Retangulo;
     let area = Retangulo::new(100.0, 100.0, 200.0, 100.0);
     // Canto superior direito, metade da alça fora da área
-    // (foto do Elton): é alça, não branco.
+    // (foto registrada): é alça, não branco.
     assert!(super::super::sobre_alca(area, 12.0, 305.0, 95.0));
     // Lado esquerdo, fora da área.
     assert!(super::super::sobre_alca(area, 12.0, 95.0, 150.0));
@@ -131,7 +131,7 @@ pub(in super::super) fn alcas_obedecem_a_direcao() {
     let n = super::super::redimensionar_area(ini, (0, -1), 99.0, -20.0, false);
     assert_eq!((n.x, n.y, n.largura, n.altura), (100.0, 80.0, 200.0, 120.0));
     // Com proporção ligada, qualquer alça mantém a
-    // proporção (vídeo do Elton: lateral distorcia com a
+    // proporção (vídeo registrado: lateral distorcia com a
     // caixa marcada): o outro eixo acompanha centrado,
     // lado oposto parado.
     let n = super::super::redimensionar_area(ini, (0, -1), 99.0, -20.0, true);

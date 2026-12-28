@@ -76,7 +76,7 @@ pub(in super::super::super) fn aplicar_tamanho_absoluto(
     tag.set_font_desc(Some(&desc));
     // Sem hífen inventado na quebra por caractere do
     // título de uma linha: o excesso desce limpo, igual
-    // à prévia/cópia (foto do Elton).
+    // à prévia/cópia (foto registrada).
     tag.set_insert_hyphens(false);
     let (inicio, fim) = buffer.bounds();
     buffer.apply_tag(&tag, &inicio, &fim);
@@ -204,7 +204,7 @@ pub(in super::super::super) fn aplicar_trechos_editor(
 /// abertura com quebra dura faz cada linha original virar
 /// um parágrafo — todas ganhavam o recuo, a largura útil
 /// encolhia e a última palavra caía órfã na margem
-/// esquerda (foto do Elton, Aula 29). Tag de indent só no
+/// esquerda (foto registrada, Aula 29). Tag de indent só no
 /// primeiro parágrafo; Enter novo não herda recuo.
 pub(in super::super::super) fn aplicar_recuo_editor(buffer: &gtk4::TextBuffer, recuo_px: i32) {
     let tag = match buffer.tag_table().lookup("bpe-recuo") {
@@ -439,7 +439,7 @@ pub(in super::super::super) fn flush_editor(app: &Compartilhado, widgets: &Tela)
     // Só quem está editando de verdade escreve no modelo.
     // Editor escondido guarda o texto do bloco/campo anterior;
     // despejar isso no selecionado (1 clique move, sem editar)
-    // colava texto que ninguém copiou — relato do Elton no
+    // colava texto que ninguém copiou — relato registrado no
     // botão direito, que chama flush antes de abrir o menu.
     let (selecao, editando_bloco, editando_campo) = {
         let a = app.borrow();

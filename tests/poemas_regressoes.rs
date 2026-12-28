@@ -229,7 +229,7 @@ fn cobertura_faixa_densa_nao_pinta_cor_da_letra() {
 
 #[test]
 fn aula29_mesma_area_hover_edicao_selecao() {
-    // Fotos do Elton: hover certo, editor maior, seleção ao
+    // Fotos registradas: hover certo, editor maior, seleção ao
     // sair diferente (caía pra baixo). A área é uma só.
     let formato = Formatacao {
         tamanho: 22.0,
@@ -262,7 +262,7 @@ fn aula29_mesma_area_hover_edicao_selecao() {
     assert_eq!(area.altura, titulo.formato.altura_linha());
     // Editou sem mudar o nº de linhas: mesma caixa exata —
     // a folga de quebra não alarga nem desloca a seleção
-    // pós-edição (foto do Elton: Aula 29 editada maior que
+    // pós-edição (foto registrada: Aula 29 editada maior que
     // a prévia; a linha de baixo, sem editar, estava certa).
     titulo.texto = "Aula 29!".into();
     let editada = reflow::area_bloco(&titulo);
@@ -346,7 +346,7 @@ fn rotulo_caixinha_caixa_igual_ao_texto() {
 
 #[test]
 fn subsets_mesma_familia_nao_se_sobrescrevem() {
-    // Log do Elton: Pango `file not found` na MamaeQueNosFaz.
+    // Log registrado: Pango `file not found` na MamaeQueNosFaz.
     // Subset sem tabela de nomes tem família = nome do arquivo
     // temporário; subsets diferentes da mesma família precisam
     // de arquivos diferentes, e o mesmo conteúdo, do mesmo.

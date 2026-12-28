@@ -1,10 +1,10 @@
 # Abordagem do BigPDFEditor
 
-Decidida por Elton em 2026-12-26. PDF é folha impressa que se
+Decidida em 2026-12-26. PDF é folha impressa que se
 remenda com precisão, não documento de Word: ele guarda letra
 desenhada em posição fixa, não parágrafo corrido.
 
-Prioridade máxima, nas palavras do Elton: **reconhecimento
+Prioridade máxima, na definição do produto: **reconhecimento
 aguçado pelo motor e preenchimento/edição profissional** — o
 problema que mais acontece é abrir a edição e o texto se
 bagunçar. Só abrir, antes de digitar qualquer coisa, não pode
@@ -14,13 +14,13 @@ motor são a verdade inicial, e reflow só depois que o usuário
 altera o texto, partindo das métricas originais.
 
 - **Tudo dividido por bloco, bloco a bloco por estilo**
-  (Elton, 2026-12-26). A página é dividida em blocos e o
+  (decisão de produto, 2026-12-26). A página é dividida em blocos e o
   bloco é a unidade de reconhecimento, seleção e edição:
   título é um bloco, item de lista outro; rótulo e campo
   não se fundem com o parágrafo vizinho; célula, legenda,
   cabeçalho, rodapé e número de página são blocos próprios.
   Dentro do parágrafo, a divisão usa a **chave completa de
-  estilo** (Elton, 2026-12-27: “vc tem que analisar tipo,
+  estilo** (decisão de produto, 2026-12-27: “vc tem que analisar tipo,
   tamanho, cor, peso, case”): **tipo de fonte, tamanho,
   cor, peso e caixa (case — maiúscula/minúscula/small
   caps) analisados juntos**; mudou qualquer um de verdade,
@@ -30,7 +30,7 @@ altera o texto, partindo das métricas originais.
   título é caixa normal e não pica a palavra; marcador de
   lista e ano no parágrafo não picam o bloco. **Dois
   tamanhos na mesma palavra separam o bloco** (foto da
-  “APARECIDA” com o A inicial maior, decisão do Elton):
+  “APARECIDA” com o A inicial maior, decisão de produto):
   a inicial maior é um bloco, o resto é outro — nada de
   fundir small caps nem igualar tamanho na chave. No painel, a opção
   de caixa (AA aa Aa Aa) vem **já selecionada** conforme o
@@ -40,7 +40,7 @@ altera o texto, partindo das métricas originais.
   que cresce digitando mantém a primeira linha exatamente
   onde estava e cresce só pra baixo, sem cortar nem
   requebrar a primeira. Normal, negrito, tamanho, peso e
-  tipo de fonte separam bloco — decisão do Elton depois
+  tipo de fonte separam bloco — decisão de produto depois
   de testar o bloco inteiro com trechos dentro na v1.0.39
   (“tava melhor bloco a bloco”): o parágrafo justificado
   com recuo abria quebrado no editor. A divisão é
@@ -71,7 +71,7 @@ altera o texto, partindo das métricas originais.
   embutida, sai em equivalente parecida e a tela avisa.
 - **Reescrever parágrafo reconstrói só aquele bloco.** O bloco
   antigo sai de verdade e o novo quebra na margem dele.
-  **Empurra só quando for seguro** (decisão do Elton,
+  **Empurra só quando for seguro** (decisão de produto,
   2026-12-26, substituindo o empurrão zero de 2026-12-25):
   coluna única de blocos de texto empilhados com respiro
   claro, sem imagem, tabela, campo, coluna lateral, nota ou
@@ -92,12 +92,12 @@ altera o texto, partindo das métricas originais.
   a conta faz o texto pular ao salvar.
 - **Escopo congelado.** Nada de recurso novo até Preencher e
   Editar firmarem nos documentos reais. Recurso existente não
-  se remove por escopo sem decisão do Elton.
+  se remove por escopo sem decisão de produto.
 - **Bug vira teste antes da correção**, lote pequeno com causa
   provada, e nada é declarado pronto sem prova. Push na main
-  lança release: só com o sim do Elton.
+  lança release: só com aprovação.
 
-Sobreposição nunca é silenciosa (Elton, 2026-12-26, diante
+Sobreposição nunca é silenciosa (decisão de produto, 2026-12-26, diante
 do Gabarito sem aviso): se o bloco cresceu, o empurrão foi
 recusado por segurança e o crescimento alcança conteúdo
 abaixo, o rodapé avisa curto — “O texto cresceu e ficou
@@ -109,9 +109,9 @@ crescimento que cabe no respiro e edição sem crescer não
 avisam. A decisão é a mesma de `src/reflow/empurra.rs`
 (`sobrepoe_vizinho`), sem critério duplicado na interface.
 
-## Consolidação antes de subir (Elton, 2026-12-26)
+## Consolidação antes de subir (decisão de produto, 2026-12-26)
 
-Barra dele: “me entregue a proxima versao no minimo usavel
+Barra de qualidade: “me entregue a proxima versao no minimo usavel
 preencher e editar e melhore o reconhecimento dos objetos”.
 Correção provada só no núcleo revelava defeito vizinho na
 tela, um por rodada — andar em círculo. O método mudou:
@@ -123,6 +123,6 @@ a medição de reconhecimento de objetos
 campos, caixinhas, imagens, caminhos, sobreposições e
 caracteres fora de bloco, página a página). Defeito achado
 se corrige na raiz, com regressão, e a lista roda de novo
-inteira — não só o cenário que falhou. Nada sobe sem o sim
-do Elton depois do relatório, com o que está bom e o que
+inteira — não só o cenário que falhou. Nada sobe sem aprovação
+depois do relatório, com o que está bom e o que
 ainda não está dito com todas as letras.

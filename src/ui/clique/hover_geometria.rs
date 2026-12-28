@@ -8,7 +8,7 @@ use super::*;
 /// largura, canto os dois eixos. Com "Manter proporção"
 /// marcado, qualquer alça mantém a proporção (o outro eixo
 /// acompanha, centrado): marcado e distorcendo na alça de
-/// lado foi o defeito do vídeo do Elton. Desmarcado, vale
+/// lado foi o defeito do vídeo registrado. Desmarcado, vale
 /// só o eixo da alça. Lado oposto fica parado. Pura e
 /// testável.
 pub(in super::super) fn redimensionar_area(
@@ -90,7 +90,7 @@ pub(in super::super) fn redimensionar_area(
 /// (o clamp antigo prendia a borda na página enquanto o
 /// cursor andava sozinho, e desfazer o caminho não mexia
 /// nada até o cursor reentrar: "parece um ímã, o cursor
-/// não respeita", Elton). Lado oposto nunca anda. Devolve
+/// não respeita", relato registrado). Lado oposto nunca anda. Devolve
 /// a área e as guias (x, y) do encaixe. Pura e testável.
 pub(in super::super) fn encaixar_borda_pagina(
     nova: Retangulo,
