@@ -3,6 +3,25 @@
 #![allow(unused_imports)]
 use super::*;
 
+// Apenas o bloco dono do buffer pode conservar sua digitação e cursor.
+// Igualdade textual entre blocos não estabelece propriedade do buffer.
+fn texto_para_editor(bloco: &Bloco, atual: &str, mesmo_bloco: bool) -> String {
+    if mesmo_bloco {
+        atual.to_owned()
+    } else {
+        reflow::texto_abertura_editor(bloco)
+    }
+}
+
+pub(in super::super::super) fn invalidar_buffer_editor(widgets: &Tela) {
+    widgets.buffer_bloco.set(None);
+    widgets.sincronizando.set(true);
+    marcar_quebras_editor(widgets, &[]);
+    widgets.texto.buffer().set_text("");
+    widgets.entrada.set_text("");
+    widgets.sincronizando.set(false);
+}
+
 pub(in super::super::super) fn posicionar_editores(app: &Compartilhado, widgets: &Tela) {
     // Fotografia e solta o borrow antes de mexer em widget
     // (sinal reentrante com borrow segurado derrubava o app).
@@ -307,22 +326,7 @@ pub(in super::super::super) fn posicionar_editores(app: &Compartilhado, widgets:
                             let buffer = widgets.texto.buffer();
                             let (inicio, fim) = buffer.bounds();
                             let atual = buffer.text(&inicio, &fim, false).to_string();
-                            // Buffer do bloco em edição é do
-                            // usuário: digitação ainda não
-                            // sincronizada e seleção em curso
-                            // moram nele. Trocar o texto aqui
-                            // resetava cursor e seleção — apagar
-                            // letra no meio jogava o cursor pra
-                            // última letra. Só troca ao abrir
-                            // outro bloco ou quando o buffer
-                            // mostra outro texto.
-                            if widgets.buffer_bloco.get() == Some(i)
-                                || reflow::buffer_mostra_bloco(bloco, &atual)
-                            {
-                                atual
-                            } else {
-                                reflow::texto_abertura_editor(bloco)
-                            }
+                            texto_para_editor(bloco, &atual, widgets.buffer_bloco.get() == Some(i))
                         },
                         // Trecho misto: estilo é por trecho
                         // (tags), não o do primeiro achatando tudo.
@@ -638,8 +642,10 @@ pub(in super::super::super) fn posicionar_editores(app: &Compartilhado, widgets:
                 gtk4::WrapMode::WordChar
             });
             let buffer = widgets.texto.buffer();
+            let mesmo_bloco = widgets.buffer_bloco.get() == Some(indice);
             let (inicio, fim) = buffer.bounds();
-            if buffer.text(&inicio, &fim, false) != texto {
+            let texto_mudou = buffer.text(&inicio, &fim, false) != texto;
+            if texto_mudou {
                 // Trocar o texto reseta cursor e seleção:
                 // guarda os offsets e devolve clampados, pra
                 // nenhum reset futuro jogar o cursor pro fim
@@ -649,12 +655,14 @@ pub(in super::super::super) fn posicionar_editores(app: &Compartilhado, widgets:
                 widgets.sincronizando.set(true);
                 buffer.set_text(&texto);
                 widgets.sincronizando.set(false);
-                marcar_quebras_editor(widgets, &quebras);
                 let total = buffer.char_count();
                 buffer.select_range(
                     &buffer.iter_at_offset(cursor.clamp(0, total)),
                     &buffer.iter_at_offset(ancora.clamp(0, total)),
                 );
+            }
+            if !mesmo_bloco || texto_mudou {
+                marcar_quebras_editor(widgets, &quebras);
             }
             widgets.buffer_bloco.set(Some(indice));
             // Sempre: reabrir o mesmo texto não pode herdar
@@ -818,5 +826,25 @@ fn fator_pango_editor(
         1.0
     } else {
         (alvo / mais_larga).clamp(0.80, 1.0)
+    }
+}
+
+#[cfg(test)]
+mod testes_dono_buffer {
+    use super::*;
+
+    #[test]
+    fn outro_documento_usa_texto_do_modelo_mesmo_no_mesmo_indice() {
+        let mut bloco = Bloco::caixa_texto(0, (100.0, 100.0), Formatacao::default());
+        bloco.texto_original = "Texto do novo PDF".into();
+        bloco.texto = bloco.texto_original.clone();
+        assert_eq!(
+            texto_para_editor(&bloco, "Texto do PDF anterior", false),
+            "Texto do novo PDF"
+        );
+        assert_eq!(
+            texto_para_editor(&bloco, "Digitando agora", true),
+            "Digitando agora"
+        );
     }
 }

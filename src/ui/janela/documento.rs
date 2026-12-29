@@ -121,6 +121,7 @@ fn abrir_documento_vista(
                 (documento.pode_modificar, documento.pode_preencher);
             let tamanhos: Vec<(f64, f64)> =
                 (0..paginas).map(|i| documento.tamanho_pagina(i)).collect();
+            invalidar_buffer_editor(widgets);
             let mut a = app.borrow_mut();
             a.limpar_fontes_tela();
             a.tamanhos_originais = tamanhos.clone();

@@ -521,3 +521,28 @@ fn marcas_separam_quebra_de_exibicao_de_enter_digitado() {
     // Marca fora do lugar (texto mudou) não inventa troca.
     assert_eq!(reflow::texto_do_editor_marcas(buffer, &[0, 99]), buffer);
 }
+
+#[test]
+fn questoes_ordinais_sao_blocos_apesar_de_dois_pontos() {
+    let linhas = [
+        "2º Depois, pinte com zelo.",
+        "3º Mostre no desenho: pescadores.",
+        "Nome:",
+    ]
+    .into_iter()
+    .enumerate()
+    .map(|(i, texto)| LinhaTexto {
+        texto: texto.into(),
+        area: Retangulo::new(56.0, 100.0 + i as f64 * 40.0, 220.0, 12.0),
+        tamanho: 12.0,
+    })
+    .collect::<Vec<_>>();
+    let (campos, _) =
+        bigpdfeditor::deteccao::campos_e_caixinhas(0, &linhas, 595.0, Formatacao::default());
+    assert!(campos.iter().all(|c| c.rotulo == "Nome"), "{campos:?}");
+    let blocos = bigpdfeditor::deteccao::blocos(0, &linhas);
+    assert!(
+        blocos.iter().any(|b| b.texto.contains("3º Mostre")),
+        "{blocos:?}"
+    );
+}

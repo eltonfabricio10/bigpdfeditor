@@ -208,6 +208,28 @@ fn titulo_maiusculo_moldura_abraca_a_linha_inteira() {
         ancoras_linhas: Vec::new(),
         marcado: false,
     };
+    // Uma área reconhecida muito estreita não pode limitar a moldura
+    // a apenas um corpo além da caixa quando a linha é comprida.
+    let mut linha_longa = bloco.clone();
+    linha_longa.area.largura = 100.0;
+    linha_longa.texto_original =
+        "Construção civil: Elétrica, Hidráulica e básico em alvenaria".into();
+    linha_longa.texto = linha_longa.texto_original.clone();
+    let medida = reflow::largura_texto(&linha_longa.texto_original, &linha_longa.formato);
+    assert!(medida > linha_longa.area.largura + linha_longa.formato.tamanho);
+    assert!(reflow::area_bloco(&linha_longa).largura >= medida);
+    let mut frase = bloco.clone();
+    frase.formato.alinhamento = Alinhamento::Esquerda;
+    frase.formato_original = frase.formato.clone();
+    frase.area.x = 56.0;
+    frase.texto_original = "2º Depois, pinte com zelo.".into();
+    frase.texto = frase.texto_original.clone();
+    frase.area.largura = reflow::largura_texto(&frase.texto, &frase.formato);
+    frase.texto.push_str(" testeste");
+    assert!(
+        reflow::area_bloco(&frase).largura >= reflow::largura_texto(&frase.texto, &frase.formato),
+        "moldura precisa acompanhar a palavra digitada"
+    );
     let area = reflow::area_bloco(&bloco);
     assert_eq!(area.altura, 25.0, "moldura não abraçou a linha: {area:?}");
     assert_eq!(area.y, 39.5, "topo não subiu pra abraçar a tinta: {area:?}");

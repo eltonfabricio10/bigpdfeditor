@@ -261,16 +261,46 @@ pub fn area_bloco(bloco: &Bloco) -> Retangulo {
         }
         let medido =
             largura_texto(&bloco.texto_original, &formato) * escala_trechos(bloco, &formato);
-        bloco
-            .largura_atual()
-            .max(medido.min(bloco.largura_atual() + bloco.formato.tamanho))
+        bloco.largura_atual().max(medido)
     } else {
         bloco.largura_atual()
     };
     // Linha única editada que expandiu pra caber: a caixa
     // é a geometria efetiva (mesma da prévia/editor), não a
     // área estreita original com o texto vazando dela.
-    let (geo_x, geo_largura) = geometria_bloco(bloco);
+    let (mut geo_x, mut geo_largura) = geometria_bloco(bloco);
+    let mut moldura_expandida = false;
+    // Durante a edição, a folga de quebra pode manter a geometria antiga
+    // mesmo com uma palavra nova visível além da borda. A moldura deve
+    // abraçar a linha digitada enquanto ela couber na página.
+    if bloco.foi_editado()
+        && !bloco.texto.contains('\n')
+        && linhas_originais_bloco(bloco) <= 1.0
+        && bloco.largura_extra == 0.0
+        && !bloco.eh_inserido()
+    {
+        let mut formato = bloco.formato.clone();
+        if formato.nome_fonte.is_none() {
+            formato.nome_fonte = bloco.fonte_original.clone();
+        }
+        let original =
+            largura_texto(&bloco.texto_original, &formato) * escala_trechos(bloco, &formato);
+        if !ancora_linha_unica(bloco, original / 0.98 + 2.0) {
+            let digitado = largura_texto(&bloco.texto, &formato) * escala_trechos(bloco, &formato);
+            let ampliada = (digitado + 2.0).min(disponivel_linha_unica(bloco));
+            if ampliada > geo_largura {
+                let x = bloco.area.x + bloco.deslocamento.0;
+                let atual = bloco.largura_atual();
+                geo_x = match bloco.formato.alinhamento {
+                    crate::modelo::Alinhamento::Centro => x + (atual - ampliada) / 2.0,
+                    crate::modelo::Alinhamento::Direita => x + atual - ampliada,
+                    _ => x,
+                };
+                geo_largura = ampliada;
+                moldura_expandida = true;
+            }
+        }
+    }
     // Só quando cresceu de verdade: um fio a mais (x no
     // rótulo) não estica a caixa, como antes. Mas palavra
     // nova depois de espaço estica já na primeira letra:
@@ -282,7 +312,8 @@ pub fn area_bloco(bloco: &Bloco) -> Retangulo {
         .strip_prefix(&bloco.texto_original)
         .is_some_and(|resto| resto.starts_with(char::is_whitespace) && !resto.trim().is_empty());
     let (x, largura) = if bloco.foi_editado()
-        && (geo_largura > largura + bloco.formato.tamanho * 1.2
+        && (moldura_expandida
+            || geo_largura > largura + bloco.formato.tamanho * 1.2
             || (palavra_nova && geo_largura > largura))
     {
         (geo_x, geo_largura)

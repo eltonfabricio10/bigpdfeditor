@@ -236,6 +236,7 @@ pub(in super::super::super) fn fechar_documento(app: &Compartilhado, widgets: &T
 }
 
 pub(in super::super::super) fn limpar_documento(app: &Compartilhado, widgets: &Tela) {
+    invalidar_buffer_editor(widgets);
     {
         let mut a = app.borrow_mut();
         a.documento = None;

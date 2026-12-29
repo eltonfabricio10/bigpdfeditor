@@ -53,6 +53,11 @@ pub fn campos_e_caixinhas_com_padroes(
             }
             continue;
         }
+        // Questões numeradas pertencem ao texto editável. Dois-pontos
+        // dentro do enunciado não criam um campo de preenchimento.
+        if eh_item_numerado(texto) {
+            continue;
+        }
         // "Nome:" / "Endereço:" / "Telefone:" -> campo à direita do rótulo.
         // Cópia preenchida reaberta funde "Nome: Valor" numa
         // linha só: sem isto o campo sumia e o valor virava
@@ -220,11 +225,15 @@ pub fn campos_e_caixinhas_com_padroes(
 /// não é item: número curto, ponto/parêntese e espaço.
 pub(super) fn eh_item_numerado(texto: &str) -> bool {
     let t = texto.trim_start();
-    let digitos: String = t.chars().take_while(|c| c.is_ascii_digit()).collect();
-    !digitos.is_empty()
-        && digitos.len() <= 2
-        && t[digitos.len()..].starts_with(['.', ')'])
-        && t[digitos.len() + 1..].starts_with([' ', '\t'])
+    let digitos = t.bytes().take_while(u8::is_ascii_digit).count();
+    if digitos == 0 || digitos > 2 {
+        return false;
+    }
+    let resto = &t[digitos..];
+    let depois = resto
+        .strip_prefix(['.', ')', 'º', 'ª', '°'])
+        .unwrap_or(resto);
+    depois.len() != resto.len() && depois.starts_with(char::is_whitespace)
 }
 
 pub(super) fn eh_item_marcador(texto: &str) -> bool {
@@ -574,17 +583,16 @@ pub fn blocos_com_padroes_largura(
                     .unwrap_or(false);
                 let novo_item = {
                     let t = linha.texto.trim_start();
-                    let digitos: String = t.chars().take_while(|c| c.is_ascii_digit()).collect();
-                    let numerado =
-                        !digitos.is_empty() && t[digitos.len()..].starts_with(['.', ')']) && {
-                            // "1. item" sempre; "1.item" só com o
-                            // padrão de lista já aprendido, pra
-                            // "1.5 kg" não virar item.
-                            let depois = &t[digitos.len() + 1..];
-                            depois.starts_with([' ', '\t'])
-                                || (padroes.conhece(Padrao::ListaNumerada)
-                                    && depois.chars().next().is_some_and(|c| c.is_alphabetic()))
-                        };
+                    let numerado = eh_item_numerado(t) || {
+                        let digitos = t.bytes().take_while(u8::is_ascii_digit).count();
+                        digitos > 0
+                            && t[digitos..].starts_with('.')
+                            && padroes.conhece(Padrao::ListaNumerada)
+                            && t[digitos + 1..]
+                                .chars()
+                                .next()
+                                .is_some_and(char::is_alphabetic)
+                    };
                     numerado || t.starts_with(['•', '-', '–'])
                 };
                 let b = &mut resultado[indice];
