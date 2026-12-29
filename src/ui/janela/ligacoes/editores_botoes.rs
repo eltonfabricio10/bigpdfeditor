@@ -22,7 +22,7 @@ pub(super) fn ligar_editores_botoes(app: &Compartilhado, widgets: &Tela, botoes:
             {
                 let texto = entrada.text().to_string();
                 if a.estado.campos.get(i).map(|c| &c.texto) != Some(&texto) {
-                    a.retrato();
+                    a.retrato_digitacao();
                     if let Some(campo) = a.estado.campos.get_mut(i) {
                         campo.texto = texto;
                     }
@@ -43,7 +43,8 @@ pub(super) fn ligar_editores_botoes(app: &Compartilhado, widgets: &Tela, botoes:
                 return gtk4::glib::Propagation::Stop;
             }
             if tecla == gtk4::gdk::Key::Tab || tecla == gtk4::gdk::Key::ISO_Left_Tab {
-                let voltar = estado.contains(gtk4::gdk::ModifierType::SHIFT_MASK);
+                let voltar = tecla == gtk4::gdk::Key::ISO_Left_Tab
+                    || estado.contains(gtk4::gdk::ModifierType::SHIFT_MASK);
                 proximo_campo(app, widgets2, voltar);
                 return gtk4::glib::Propagation::Stop;
             }
@@ -107,7 +108,6 @@ pub(super) fn ligar_editores_botoes(app: &Compartilhado, widgets: &Tela, botoes:
             // modelo já, com retrato só na primeira tecla da
             // rajada; o caminho pesado (aviso, painel) fica
             // no throttle abaixo.
-            let primeira = pendente.borrow().is_none();
             {
                 let (inicio, fim) = buffer.bounds();
                 let texto = buffer.text(&inicio, &fim, false).to_string();
@@ -118,9 +118,7 @@ pub(super) fn ligar_editores_botoes(app: &Compartilhado, widgets: &Tela, botoes:
                 {
                     let texto = modelo_do_buffer(&widgets2, i, bloco, &texto);
                     if bloco.texto != texto {
-                        if primeira {
-                            a.retrato();
-                        }
+                        a.retrato_digitacao();
                         if let Some(bloco) = a.estado.blocos.get_mut(i) {
                             bloco.texto = bigpdfeditor::modelo::aplicar_case_original(
                                 &bloco.texto_original,
@@ -135,41 +133,18 @@ pub(super) fn ligar_editores_botoes(app: &Compartilhado, widgets: &Tela, botoes:
             // Throttle, não debounce que reinicia: segurando
             // a tecla (muitos 9), reiniciar a cada tecla
             // adiava pra sempre. Com um disparo pendente,
-            // ele lê o texto mais novo quando cair.
+            // a interface usa o estado mais recente quando cair.
             if pendente.borrow().is_some() {
                 return;
             }
             let app = app.clone();
             let widgets2 = widgets2.clone();
-            let buffer = buffer.clone();
             let pendente2 = pendente.clone();
             let id =
                 gtk4::glib::timeout_add_local(std::time::Duration::from_millis(120), move || {
                     *pendente2.borrow_mut() = None;
-                    let (inicio, fim) = buffer.bounds();
-                    let texto = buffer.text(&inicio, &fim, false).to_string();
-                    let mut a = app.borrow_mut();
-                    // Debounce pode disparar depois de trocar de
-                    // bloco: só escreve se ainda está editando.
-                    if a.editando_bloco
-                        && let Selecao::Bloco(i) = a.selecao
-                        && let Some(bloco) = a.estado.blocos.get(i)
-                    {
-                        // Quebra dura da abertura é exibição:
-                        // volta a espaço no modelo, senão a
-                        // primeira tecla picava o parágrafo.
-                        let texto = modelo_do_buffer(&widgets2, i, bloco, &texto);
-                        if bloco.texto != texto {
-                            a.retrato();
-                            if let Some(bloco) = a.estado.blocos.get_mut(i) {
-                                bloco.texto = bigpdfeditor::modelo::aplicar_case_original(
-                                    &bloco.texto_original,
-                                    &texto,
-                                );
-                            }
-                        }
-                    }
-                    drop(a);
+                    // O modelo já recebeu a alteração no sinal changed.
+                    // O callback só atualiza a interface, mesmo após trocar de bloco.
                     posicionar_editores(&app, &widgets2);
                     atualizar_aviso_sobreposicao(&app, &widgets2);
                     widgets2.area.queue_draw();
@@ -214,6 +189,7 @@ pub(super) fn ligar_editores_botoes(app: &Compartilhado, widgets: &Tela, botoes:
         widgets.janela.add_controller(soltar);
     }
     {
+        let app_foco = app.clone();
         let app = app.clone();
         let widgets2 = widgets.clone();
         widgets.entrada_pagina.connect_activate(move |entrada| {
@@ -223,13 +199,25 @@ pub(super) fn ligar_editores_botoes(app: &Compartilhado, widgets: &Tela, botoes:
                     ir_para_pagina(&app, &widgets2, numero - 1);
                 }
                 _ => {
-                    atualizar(&app, &widgets2);
-                    status(&widgets2, app.borrow().textos().pagina_invalida);
+                    // atualizar preserva o texto do entry focado. Restaura
+                    // explicitamente a página atual e permite redigitar.
+                    let a = app.borrow();
+                    entrada.set_text(&(a.pagina + 1).to_string());
+                    entrada.select_region(0, -1);
+                    status(&widgets2, a.textos().pagina_invalida);
                     return;
                 }
             }
             atualizar(&app, &widgets2);
         });
+        widgets
+            .entrada_pagina
+            .connect_has_focus_notify(move |entrada| {
+                if !entrada.has_focus() {
+                    let a = app_foco.borrow();
+                    entrada.set_text(&(a.pagina + 1).to_string());
+                }
+            });
     }
     {
         let app2 = app.clone();

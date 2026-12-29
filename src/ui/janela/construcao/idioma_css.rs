@@ -219,7 +219,7 @@ pub(in super::super::super) fn instalar_css() {
            border-radius: 10px; padding: 3px; } \
          .painel-lateral .faixa-abas button.aba-grupo { background: transparent; \
            box-shadow: none; border: none; border-radius: 8px; padding: 6px 4px; \
-           min-height: 24px; font-size: 0.92em; color: alpha(@window_fg_color, 0.62); } \
+           min-height: 24px; font-size: 0.92em; color: @window_fg_color; } \
          .painel-lateral .faixa-abas button.aba-grupo:hover { \
            background-color: alpha(@window_fg_color, 0.07); } \
          .painel-lateral .faixa-abas button.aba-grupo.aba-ativa { \
@@ -236,6 +236,8 @@ pub(in super::super::super) fn instalar_css() {
          .bloco-folha { background: transparent; border: none; \
          border-radius: 2px; padding: 0; outline: none; box-shadow: none; } \
          .bloco-folha text { background: transparent; } \
+         .campo-folha:focus-visible, .bloco-folha:focus-visible { \
+           outline: 2px solid @accent_bg_color; outline-offset: 1px; } \
          .fundo-folha, .fundo-folha viewport { background: #8c8f93; } \
          .tela-vazia { background-color: @window_bg_color; color: @window_fg_color; } \
          .menu-itens button { border-radius: 8px; padding: 6px 10px; } \

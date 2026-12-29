@@ -129,6 +129,14 @@ pub(in super::super) fn escolher_destino(
     );
 }
 
+fn percentual_salvamento(pagina: usize, total: usize) -> usize {
+    if total == 0 {
+        100
+    } else {
+        ((pagina as u128 * 100 / total as u128).min(100)) as usize
+    }
+}
+
 pub(in super::super) fn salvar_copia(
     app: &Compartilhado,
     widgets: &Tela,
@@ -140,7 +148,7 @@ pub(in super::super) fn salvar_copia(
     app.borrow_mut().salvando = true;
     atualizar(app, widgets);
     // Garante que todas as páginas visitadas entraram no estado.
-    detectar_pagina(app, None, true);
+    super::super::janela::concluir_deteccoes_para_salvar(app);
     let (estado, idioma, mut senha, cifrado) = {
         let a = app.borrow();
         (
@@ -162,7 +170,7 @@ pub(in super::super) fn salvar_copia(
     std::thread::spawn(move || {
         let ultimo = std::sync::atomic::AtomicUsize::new(usize::MAX);
         let progresso = std::sync::Arc::new(move |pagina: usize, total: usize| {
-            let percentual = (pagina * 100).checked_div(total).unwrap_or(100);
+            let percentual = percentual_salvamento(pagina, total);
             if ultimo.swap(percentual, std::sync::atomic::Ordering::Relaxed) != percentual {
                 let _ = envia_progresso.send(percentual);
             }
@@ -200,7 +208,8 @@ pub(in super::super) fn salvar_copia(
     let app = app.clone();
     gtk4::glib::timeout_add_local(std::time::Duration::from_millis(60), move || {
         // Andamento em arquivo grande: percentual no status.
-        while let Ok(percentual) = recebe_progresso.try_recv() {
+        // Mostra apenas a atualização mais recente deste turno.
+        if let Some(percentual) = recebe_progresso.try_iter().last() {
             status(
                 &widgets,
                 &format!("{} {percentual}%", textos.salvando_copia),
@@ -418,7 +427,7 @@ fn executar_salvar_original(
     }
     app.borrow_mut().salvando = true;
     atualizar(app, widgets);
-    detectar_pagina(app, None, true);
+    super::super::janela::concluir_deteccoes_para_salvar(app);
     let (estado, idioma, mut senha, cifrado, impressao_esperada) = {
         let a = app.borrow();
         (
@@ -439,7 +448,7 @@ fn executar_salvar_original(
     std::thread::spawn(move || {
         let ultimo = std::sync::atomic::AtomicUsize::new(usize::MAX);
         let progresso = std::sync::Arc::new(move |pagina: usize, total: usize| {
-            let percentual = (pagina * 100).checked_div(total).unwrap_or(100);
+            let percentual = percentual_salvamento(pagina, total);
             if ultimo.swap(percentual, std::sync::atomic::Ordering::Relaxed) != percentual {
                 let _ = envia_progresso.send(percentual);
             }
@@ -473,7 +482,8 @@ fn executar_salvar_original(
     let widgets = widgets.clone();
     let app = app.clone();
     gtk4::glib::timeout_add_local(std::time::Duration::from_millis(60), move || {
-        while let Ok(percentual) = recebe_progresso.try_recv() {
+        // Mostra apenas a atualização mais recente deste turno.
+        if let Some(percentual) = recebe_progresso.try_iter().last() {
             status(
                 &widgets,
                 &format!("{} {percentual}%", textos.salvando_original),
@@ -654,3 +664,16 @@ pub(in super::super) fn traduzir_erro_salvar(
 }
 
 // ---------------------------------------------------------------------
+
+#[cfg(test)]
+mod testes_percentual {
+    use super::percentual_salvamento;
+
+    #[test]
+    fn progresso_limitado_sem_overflow() {
+        assert_eq!(percentual_salvamento(0, 0), 100);
+        assert_eq!(percentual_salvamento(1, 4), 25);
+        assert_eq!(percentual_salvamento(usize::MAX, usize::MAX), 100);
+        assert_eq!(percentual_salvamento(10, 2), 100);
+    }
+}

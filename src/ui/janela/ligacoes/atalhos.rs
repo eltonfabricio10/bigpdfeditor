@@ -151,7 +151,11 @@ pub(super) fn ligar_atalhos(app: &Compartilhado, widgets: &Tela) {
                 && !digitando
                 && matches!(app.borrow().selecao, Selecao::Campo(_))
             {
-                proximo_campo(&app, &widgets2, shift);
+                proximo_campo(
+                    &app,
+                    &widgets2,
+                    shift || tecla == gtk4::gdk::Key::ISO_Left_Tab,
+                );
                 return gtk4::glib::Propagation::Stop;
             }
             match tecla {

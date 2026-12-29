@@ -409,7 +409,14 @@ fn secoes_ajuda(texto: &str) -> gtk4::Widget {
 }
 
 pub(in super::super::super) fn status(widgets: &Tela, mensagem: &str) {
+    if widgets.status.text().as_str() == mensagem {
+        return;
+    }
     widgets.status.set_text(mensagem);
+    // O texto completo continua disponível quando o rodapé é truncado.
+    widgets
+        .status
+        .set_tooltip_text((!mensagem.is_empty()).then_some(mensagem));
     // Rodapé é região de status: leitor de tela anuncia a
     // mensagem nova sem precisar caçar o texto.
     widgets

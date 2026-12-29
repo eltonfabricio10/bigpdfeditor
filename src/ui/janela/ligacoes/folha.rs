@@ -228,14 +228,6 @@ pub(super) fn ligar_folha(app: &Compartilhado, widgets: &Tela) {
             }
         });
     }
-    {
-        let app = app.clone();
-        let widgets2 = widgets.clone();
-        widgets
-            .rolagem
-            .vadjustment()
-            .connect_value_changed(move |_| acompanhar_rolagem(&app, &widgets2));
-    }
     // Redimensionar a janela pode fazer a barra horizontal
     // aparecer/sumir sem passar por atualizar().
     {
@@ -256,7 +248,7 @@ pub(super) fn ligar_folha(app: &Compartilhado, widgets: &Tela) {
         let widgets2 = widgets.clone();
         ajuste.connect_value_changed(move |_| {
             widgets2.area.queue_draw();
-            posicionar_editores(&app2, &widgets2);
+            reagendar_rolagem(&app2, &widgets2);
         });
     }
     // Ctrl+roda sobre a folha: zoom ancorado no cursor. Sem

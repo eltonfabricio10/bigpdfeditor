@@ -486,10 +486,8 @@ pub(in super::super) fn acompanhar_rolagem(app: &Compartilhado, widgets: &Tela) 
     }
 }
 
-/// Reagenda acompanhar_rolagem no idle, uma vez só: quando o
-/// callback de rolagem chega com o estado emprestado por outro
-/// caminho, o indicador/detecção alcançam no próximo respiro
-/// em vez de derrubar o app.
+/// Agrupa sinais de rolagem no idle. O posicionamento e o indicador
+/// usam a última posição dos ajustes, mesmo com vários sinais no turno.
 pub(in super::super) fn reagendar_rolagem(app: &Compartilhado, widgets: &Tela) {
     if widgets.rolagem_agendada.replace(true) {
         return;
@@ -498,7 +496,12 @@ pub(in super::super) fn reagendar_rolagem(app: &Compartilhado, widgets: &Tela) {
     let widgets = widgets.clone();
     gtk4::glib::idle_add_local_once(move || {
         widgets.rolagem_agendada.set(false);
+        if app.try_borrow_mut().is_err() {
+            reagendar_rolagem(&app, &widgets);
+            return;
+        }
         acompanhar_rolagem(&app, &widgets);
+        posicionar_editores(&app, &widgets);
     });
 }
 
@@ -537,6 +540,11 @@ pub(in super::super) fn definir_zoom(app: &Compartilhado, widgets: &Tela, zoom: 
     definir_zoom_no_ponto(app, widgets, zoom, centro)
 }
 
+/// Limite lógico do zoom para a página atual.
+pub(in super::super) fn limite_zoom((largura, altura): (f64, f64)) -> f64 {
+    (6000.0 / largura.max(altura).max(1.0)).min(4.0).max(0.3)
+}
+
 /// Zoom ancorado num ponto da tela (centro nos botões,
 /// cursor no Ctrl+roda): o ponto do documento sob a âncora
 /// volta pra debaixo dela depois da alocação nova.
@@ -569,12 +577,10 @@ pub(in super::super) fn definir_zoom_no_ponto(
         }
     };
     let mut a = app.borrow_mut();
-    let (largura, altura) = a.tamanho_pagina();
-    // Teto pelo tamanho da página: renderizar não pode explodir.
-    let teto = (6000.0 / largura.max(altura).max(1.0)).min(4.0);
+    let teto = limite_zoom(a.tamanho_pagina());
     // Grade de 5%: qualquer caminho cai em múltiplo de 5.
     let zoom = (zoom * 20.0).round() / 20.0;
-    a.zoom = zoom.clamp(0.3, teto.max(0.3));
+    a.zoom = zoom.clamp(0.3, teto);
     let aplicado = a.zoom;
     drop(a);
     atualizar(app, widgets);
@@ -715,5 +721,18 @@ mod testes_pagina_destino {
         assert_eq!(pagina_destino(4, -1, 5), Some(3));
         assert_eq!(pagina_destino(0, 1, 0), None);
         assert_eq!(pagina_destino(0, 1, 1), None);
+    }
+}
+
+#[cfg(test)]
+mod testes_limite_zoom {
+    use super::limite_zoom;
+
+    #[test]
+    fn limite_considera_maior_dimensao_e_piso() {
+        assert_eq!(limite_zoom((600.0, 800.0)), 4.0);
+        assert_eq!(limite_zoom((3000.0, 1000.0)), 2.0);
+        assert_eq!(limite_zoom((1000.0, 3000.0)), 2.0);
+        assert_eq!(limite_zoom((50000.0, 1000.0)), 0.3);
     }
 }

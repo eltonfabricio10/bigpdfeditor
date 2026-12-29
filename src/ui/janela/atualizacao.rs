@@ -27,6 +27,11 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
 use std::rc::Rc;
 
+// Mantém a navegação compacta em documentos extensos.
+fn largura_entrada_pagina(total: usize) -> i32 {
+    (total.max(1).ilog10() as i32 + 1).clamp(3, 6)
+}
+
 pub(in super::super) fn atualizar(app: &Compartilhado, widgets: &Tela) {
     // Bloco apagado não fica selecionado nem na lateral:
     // sumiu de vez, área junto. Editando ele (texto apagado
@@ -593,8 +598,18 @@ pub(in super::super) fn atualizar(app: &Compartilhado, widgets: &Tela) {
     ajustar_margem_horizontal(widgets);
     widgets.area.queue_draw();
     widgets.entrada_pagina.set_visible(tem_doc);
-    if tem_doc && !widgets.entrada_pagina.has_focus() {
-        widgets.entrada_pagina.set_text(&(pagina + 1).to_string());
+    if tem_doc {
+        let largura = largura_entrada_pagina(total);
+        if widgets.entrada_pagina.width_chars() != largura {
+            widgets.entrada_pagina.set_width_chars(largura);
+            widgets.entrada_pagina.set_max_width_chars(largura.max(5));
+        }
+        if !widgets.entrada_pagina.has_focus() {
+            let numero = (pagina + 1).to_string();
+            if widgets.entrada_pagina.text().as_str() != numero {
+                widgets.entrada_pagina.set_text(&numero);
+            }
+        }
     }
     widgets.rotulo_pagina.set_text(&rotulo);
     // Folha nomeada pro leitor de tela: página atual e
@@ -639,9 +654,16 @@ pub(in super::super) fn atualizar(app: &Compartilhado, widgets: &Tela) {
         .set_sensitive(tem_doc && pode_preencher);
     widgets.anterior.set_sensitive(tem_doc && pagina > 0);
     widgets.proxima.set_sensitive(tem_doc && pagina + 1 < total);
-    widgets.zoom_menos.set_sensitive(tem_doc);
+    let (zoom, teto_zoom) = {
+        let a = app.borrow();
+        (
+            a.zoom,
+            super::lateral_rolagem::limite_zoom(a.tamanho_pagina()),
+        )
+    };
+    widgets.zoom_menos.set_sensitive(tem_doc && zoom > 0.3);
     widgets.rotulo_zoom.set_sensitive(tem_doc);
-    widgets.zoom_mais.set_sensitive(tem_doc);
+    widgets.zoom_mais.set_sensitive(tem_doc && zoom < teto_zoom);
     widgets.acao_salvar.set_enabled(pode_salvar && !salvando);
     widgets.acao_fechar.set_enabled(tem_doc);
     // Menu agrupado: item sem uso no contexto fica apagado,
@@ -865,4 +887,18 @@ pub(in super::super) fn origem_visual(app: &Compartilhado, widgets: &Tela) -> (f
     let vadj = widgets.rolagem.vadjustment();
     let centro_x = ((hadj.page_size() - largura_conteudo) / 2.0).max(0.0);
     (centro_x - hadj.value(), -vadj.value())
+}
+
+#[cfg(test)]
+mod testes_largura_pagina {
+    use super::largura_entrada_pagina;
+
+    #[test]
+    fn largura_acompanha_total_com_teto() {
+        assert_eq!(largura_entrada_pagina(0), 3);
+        assert_eq!(largura_entrada_pagina(999), 3);
+        assert_eq!(largura_entrada_pagina(1000), 4);
+        assert_eq!(largura_entrada_pagina(100_000), 6);
+        assert_eq!(largura_entrada_pagina(usize::MAX), 6);
+    }
 }

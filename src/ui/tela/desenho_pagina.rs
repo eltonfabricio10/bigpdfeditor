@@ -1,7 +1,9 @@
 //! Parte de `tela.rs` quebrada por responsabilidade (módulo pequeno).
 
 #![allow(unused_imports)]
-use super::super::janela::{App, Compartilhado, LIMITE_CACHE_BYTES, MARGEM_FOLHA, Selecao};
+use super::super::janela::{
+    App, Compartilhado, LIMITE_CACHE_BYTES, MARGEM_FOLHA, RESPIRO_FOLHA, Selecao,
+};
 use super::super::motor;
 use super::*;
 use bigpdfeditor::modelo::*;
@@ -40,26 +42,61 @@ pub(in super::super) fn desenhar(
     contexto.set_source_rgb(0.55, 0.56, 0.58);
     let _ = contexto.paint();
     contexto.translate(origem.0, origem.1);
-    let paginas: Vec<usize> = {
+    let paginas = {
         let a = app.borrow();
         if a.documento.is_none() {
             return;
         }
-        let (_, y0, _, y1) = contexto.clip_extents().unwrap_or((0.0, 0.0, 0.0, 0.0));
-        (0..a.tamanhos.len())
-            .filter(|&p| {
-                let (_, oy) = a.origem_pagina(p);
-                let baixo = oy + a.tamanhos[p].1 * a.zoom;
-                baixo >= y0 && oy <= y1
-            })
-            .collect()
+        let (_, y0, _, y1) =
+            contexto
+                .clip_extents()
+                .unwrap_or((0.0, f64::NEG_INFINITY, 0.0, f64::INFINITY));
+        paginas_visiveis(&a.tamanhos, a.zoom, y0, y1)
     };
-    for pagina in paginas {
-        let (ox, oy) = app.borrow().origem_pagina(pagina);
+    for (pagina, ox, oy) in paginas {
         contexto.save().ok();
         contexto.translate(ox - MARGEM_FOLHA, oy - MARGEM_FOLHA);
         desenhar_pagina(app, contexto, pagina);
         contexto.restore().ok();
+    }
+}
+
+/// Percorre as origens uma única vez por quadro, mesmo em documentos longos.
+fn paginas_visiveis(
+    tamanhos: &[(f64, f64)],
+    zoom: f64,
+    y0: f64,
+    y1: f64,
+) -> Vec<(usize, f64, f64)> {
+    let largura_maxima = tamanhos.iter().map(|t| t.0).fold(595.0, f64::max);
+    let mut y = MARGEM_FOLHA;
+    let mut visiveis = Vec::new();
+    for (pagina, &(largura, altura)) in tamanhos.iter().enumerate() {
+        if y > y1 {
+            break;
+        }
+        let baixo = y + altura * zoom;
+        if baixo >= y0 {
+            let x = MARGEM_FOLHA + (largura_maxima - largura) * zoom / 2.0;
+            visiveis.push((pagina, x, y));
+        }
+        y = baixo + RESPIRO_FOLHA;
+    }
+    visiveis
+}
+
+#[cfg(test)]
+mod testes_visibilidade {
+    use super::*;
+
+    #[test]
+    fn recorte_respeita_alturas_margens_e_larguras() {
+        let tamanhos = [(600.0, 100.0), (400.0, 200.0), (500.0, 80.0)];
+        let y = MARGEM_FOLHA + 200.0 + super::RESPIRO_FOLHA;
+        let visiveis = paginas_visiveis(&tamanhos, 2.0, y, y + 10.0);
+        assert_eq!(visiveis, vec![(1, MARGEM_FOLHA + 200.0, y)]);
+        assert!(paginas_visiveis(&tamanhos, 2.0, -100.0, 0.0).is_empty());
+        assert!(paginas_visiveis(&[], 1.0, 0.0, 100.0).is_empty());
     }
 }
 

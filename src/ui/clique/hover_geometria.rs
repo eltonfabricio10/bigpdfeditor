@@ -489,6 +489,34 @@ pub(in super::super) fn atualizar_hover(
     }
 }
 
+/// Escolhe na ordem já ordenada por página. Sem campo selecionado,
+/// começa pela página atual e faz a volta apenas se necessário.
+fn indice_campo_seguinte(
+    paginas: &[usize],
+    atual: Option<usize>,
+    pagina: usize,
+    voltar: bool,
+) -> Option<usize> {
+    if paginas.is_empty() {
+        return None;
+    }
+    if let Some(atual) = atual.filter(|&i| i < paginas.len()) {
+        return Some(if voltar {
+            atual.checked_sub(1).unwrap_or(paginas.len() - 1)
+        } else {
+            (atual + 1) % paginas.len()
+        });
+    }
+    if voltar {
+        paginas
+            .iter()
+            .rposition(|&p| p <= pagina)
+            .or(Some(paginas.len() - 1))
+    } else {
+        paginas.iter().position(|&p| p >= pagina).or(Some(0))
+    }
+}
+
 pub(in super::super) fn proximo_campo(app: &Compartilhado, widgets: &Tela, voltar: bool) {
     // Tab atravessa páginas: se a próxima ainda não foi
     // detectada, detecta agora pra os campos dela entrarem.
@@ -519,13 +547,12 @@ pub(in super::super) fn proximo_campo(app: &Compartilhado, widgets: &Tela, volta
         return;
     }
     let atual = match a.selecao {
-        Selecao::Campo(i) => indices.iter().position(|&x| x == i).unwrap_or(0),
-        _ => 0,
+        Selecao::Campo(i) => indices.iter().position(|&x| x == i),
+        _ => None,
     };
-    let proximo = if voltar {
-        (atual + indices.len() - 1) % indices.len()
-    } else {
-        (atual + 1) % indices.len()
+    let paginas: Vec<_> = indices.iter().map(|&i| a.estado.campos[i].pagina).collect();
+    let Some(proximo) = indice_campo_seguinte(&paginas, atual, a.pagina, voltar) else {
+        return;
     };
     let destino = indices[proximo];
     a.cortando = None;
@@ -536,4 +563,19 @@ pub(in super::super) fn proximo_campo(app: &Compartilhado, widgets: &Tela, volta
     drop(a);
     atualizar(app, widgets);
     focar_selecao_rolando(app, widgets);
+}
+
+#[cfg(test)]
+mod testes_navegacao_campos {
+    use super::indice_campo_seguinte;
+
+    #[test]
+    fn entrada_sem_selecao_e_volta_respeitam_pagina() {
+        let paginas = [0, 0, 2, 2, 4];
+        assert_eq!(indice_campo_seguinte(&paginas, None, 1, false), Some(2));
+        assert_eq!(indice_campo_seguinte(&paginas, None, 2, true), Some(3));
+        assert_eq!(indice_campo_seguinte(&paginas, Some(4), 4, false), Some(0));
+        assert_eq!(indice_campo_seguinte(&paginas, Some(0), 0, true), Some(4));
+        assert_eq!(indice_campo_seguinte(&[], None, 0, false), None);
+    }
 }

@@ -55,29 +55,43 @@ pub(in super::super) fn girar_superficie(
     let Ok(nova) = cairo::ImageSurface::create(cairo::Format::ARgb32, nw, nh) else {
         return superficie;
     };
+    // Cairo posiciona em unidades lógicas quando a superfície tem escala
+    // de dispositivo. A origem da rotação deve usar essas mesmas unidades.
+    let nova_escala = if graus == 180 {
+        escala
+    } else {
+        (escala.1, escala.0)
+    };
+    nova.set_device_scale(nova_escala.0, nova_escala.1);
+    let (largura_logica, altura_logica) = (nw as f64 / nova_escala.0, nh as f64 / nova_escala.1);
     if let Ok(contexto) = cairo::Context::new(&nova) {
         contexto.set_source_rgb(1.0, 1.0, 1.0);
         let _ = contexto.paint();
         match graus {
             90 => {
-                contexto.translate(nw as f64, 0.0);
+                contexto.translate(largura_logica, 0.0);
                 contexto.rotate(std::f64::consts::FRAC_PI_2);
             }
             180 => {
-                contexto.translate(nw as f64, nh as f64);
+                contexto.translate(largura_logica, altura_logica);
                 contexto.rotate(std::f64::consts::PI);
             }
             _ => {
-                contexto.translate(0.0, nh as f64);
+                contexto.translate(0.0, altura_logica);
                 contexto.rotate(-std::f64::consts::FRAC_PI_2);
             }
         }
         let _ = contexto.set_source_surface(&superficie, 0.0, 0.0);
         let _ = contexto.paint();
     }
-    nova.set_device_scale(escala.0, escala.1);
     nova.flush();
     nova
+}
+
+// O stride inclui o preenchimento de cada linha. Multiplicar em i32
+// antes da conversão podia estourar em superfícies grandes.
+fn bytes_superficie(superficie: &cairo::ImageSurface) -> usize {
+    (superficie.stride().max(0) as usize).saturating_mul(superficie.height().max(0) as usize)
 }
 
 pub(in super::super) fn guardar_cache(
@@ -93,11 +107,7 @@ pub(in super::super) fn guardar_cache(
     a.cache.insert(chave, superficie);
     // Limite de memória: descarta as mais antigas. Total
     // somado uma vez e descontado a cada despejo.
-    let mut total: usize = a
-        .cache
-        .values()
-        .map(|s| (s.width() * s.height() * 4) as usize)
-        .sum();
+    let mut total: usize = a.cache.values().map(|s| bytes_superficie(s)).sum();
     while total > LIMITE_CACHE_BYTES && a.cache_ordem.len() > 1 {
         // Descarta a mais antiga que não é a página/zoom na tela;
         // zooms velhos da mesma página também saem.
@@ -109,7 +119,7 @@ pub(in super::super) fn guardar_cache(
             break;
         };
         if let Some(superficie) = a.cache.remove(&velha) {
-            total -= (superficie.width() * superficie.height() * 4) as usize;
+            total -= bytes_superficie(&superficie);
         }
     }
 }
@@ -131,7 +141,7 @@ pub(in super::super) fn guardar_superficie_imagem(
     let mut total: usize = a
         .superficies_imagem
         .values()
-        .map(|(s, _)| (s.width() * s.height() * 4) as usize)
+        .map(|(s, _)| bytes_superficie(s))
         .sum();
     while total > LIMITE_SUPERFICIES_IMAGEM_BYTES && a.superficies_imagem_ordem.len() > 1 {
         let Some(posicao) = a.superficies_imagem_ordem.iter().position(|&i| i != indice) else {
@@ -141,7 +151,7 @@ pub(in super::super) fn guardar_superficie_imagem(
             break;
         };
         if let Some((superficie, _)) = a.superficies_imagem.remove(&velha) {
-            total -= (superficie.width() * superficie.height() * 4) as usize;
+            total -= bytes_superficie(&superficie);
         }
     }
 }
@@ -696,4 +706,38 @@ pub(super) fn pintar_fundo(
         }
     }
     contexto.restore().ok();
+}
+
+#[cfg(test)]
+mod testes_superficies {
+    use super::*;
+
+    #[test]
+    fn rotacao_preserva_pixels_em_escala_alta() {
+        let superficie = cairo::ImageSurface::create(cairo::Format::ARgb32, 8, 4).unwrap();
+        superficie.set_device_scale(2.0, 2.0);
+        {
+            let contexto = cairo::Context::new(&superficie).unwrap();
+            contexto.set_source_rgb(1.0, 0.0, 0.0);
+            contexto.paint().unwrap();
+            contexto.set_source_rgb(0.0, 0.0, 1.0);
+            contexto.rectangle(0.0, 0.0, 2.0, 2.0);
+            contexto.fill().unwrap();
+        }
+        let mut girada = girar_superficie(superficie, 90);
+        assert_eq!((girada.width(), girada.height()), (4, 8));
+        assert_eq!(girada.device_scale(), (2.0, 2.0));
+        girada.flush();
+        let dados = girada.data().unwrap();
+        let passo = 16;
+        // A metade esquerda azul vira a metade superior.
+        assert_eq!(
+            u32::from_ne_bytes(dados[0..4].try_into().unwrap()),
+            0xff0000ff
+        );
+        assert_eq!(
+            u32::from_ne_bytes(dados[4 * passo..4 * passo + 4].try_into().unwrap()),
+            0xffff0000
+        );
+    }
 }

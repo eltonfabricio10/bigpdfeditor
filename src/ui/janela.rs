@@ -109,6 +109,19 @@ pub(super) struct Corte {
     pub(super) area: Retangulo,
 }
 
+fn mesma_rajada_digitacao(
+    anterior: Option<(Selecao, std::time::Instant)>,
+    alvo: Selecao,
+    agora: std::time::Instant,
+) -> bool {
+    anterior.is_some_and(|(ultimo_alvo, instante)| {
+        ultimo_alvo == alvo
+            && agora
+                .checked_duration_since(instante)
+                .is_some_and(|intervalo| intervalo < std::time::Duration::from_millis(700))
+    })
+}
+
 pub(super) struct App {
     pub(super) config: Config,
     pub(super) idioma: Idioma,
@@ -204,6 +217,8 @@ pub(super) struct App {
     /// quando passa do teto de bytes.
     pub(super) superficies_imagem_ordem: VecDeque<usize>,
     pub(super) retrato_pendente: bool,
+    /// Última alteração digitada, para agrupar apenas uma rajada no histórico.
+    ultima_digitacao: Option<(Selecao, std::time::Instant)>,
     pub(super) arrasto: Option<Arrasto>,
     /// Mudou desde abrir/salvar: fechar ou abrir outro avisa antes.
     pub(super) alterado: bool,
@@ -444,6 +459,7 @@ impl App {
             superficies_imagem: HashMap::new(),
             superficies_imagem_ordem: VecDeque::new(),
             retrato_pendente: false,
+            ultima_digitacao: None,
             arrasto: None,
             alterado: false,
             original_desatualizado: false,
@@ -513,6 +529,16 @@ impl App {
     pub(super) fn retrato_publico(&mut self) {
         self.retrato();
     }
+    /// Abre um passo de histórico ao trocar de alvo ou retomar a digitação.
+    fn retrato_digitacao(&mut self) {
+        let agora = std::time::Instant::now();
+        let mesma_rajada = mesma_rajada_digitacao(self.ultima_digitacao, self.selecao, agora);
+        if !mesma_rajada {
+            self.retrato_pendente = false;
+        }
+        self.retrato();
+        self.ultima_digitacao = Some((self.selecao, agora));
+    }
     fn retrato(&mut self) {
         if !self.retrato_pendente {
             self.historico.registrar(&self.estado);
@@ -527,6 +553,8 @@ impl App {
     /// aqui, pra modo armado de um documento não vazar
     /// pro próximo nem sobreviver a página mexida.
     pub(super) fn limpar_interacao(&mut self) {
+        self.ultima_digitacao = None;
+        self.retrato_pendente = false;
         self.selecao = Selecao::Nenhuma;
         self.selecao_area = None;
         self.cortando = None;
@@ -1113,3 +1141,27 @@ mod testes_bico {
 
 #[cfg(test)]
 mod testes_zoom;
+
+#[cfg(test)]
+mod testes_rajada {
+    use super::{Selecao, mesma_rajada_digitacao};
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn pausa_e_troca_de_alvo_separam_passos() {
+        let inicio = Instant::now();
+        let anterior = Some((Selecao::Bloco(1), inicio));
+        assert!(mesma_rajada_digitacao(
+            anterior,
+            Selecao::Bloco(1),
+            inicio + Duration::from_millis(699)
+        ));
+        assert!(!mesma_rajada_digitacao(
+            anterior,
+            Selecao::Bloco(1),
+            inicio + Duration::from_millis(700)
+        ));
+        assert!(!mesma_rajada_digitacao(anterior, Selecao::Campo(1), inicio));
+        assert!(!mesma_rajada_digitacao(None, Selecao::Bloco(1), inicio));
+    }
+}

@@ -319,6 +319,10 @@ pub fn construir(
     status.update_property(&[gtk4::accessible::Property::Label(textos.abra_pdf_comecar)]);
     status.set_halign(gtk4::Align::Start);
     status.set_wrap(true);
+    // Mensagens longas não devem tomar a altura inteira da janela.
+    status.set_wrap_mode(gtk4::pango::WrapMode::WordChar);
+    status.set_lines(2);
+    status.set_ellipsize(gtk4::pango::EllipsizeMode::End);
     status.set_xalign(0.0);
     status.set_margin_start(8);
     status.set_margin_top(3);

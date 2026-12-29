@@ -276,6 +276,23 @@ pub(in super::super) fn detectar_pagina(
     detectar_pagina_em(app, widgets, pagina, forcar_sync)
 }
 
+/// Completa a página atual e as detecções em andamento antes de
+/// capturar o estado para salvar. Resultados assíncronos posteriores
+/// são ignorados por aplicar_deteccao se a página já foi detectada.
+pub(in super::super) fn concluir_deteccoes_para_salvar(app: &Compartilhado) {
+    let paginas = {
+        let a = app.borrow();
+        let mut paginas: Vec<_> = a.detectando.iter().copied().collect();
+        paginas.push(a.pagina);
+        paginas.sort_unstable();
+        paginas.dedup();
+        paginas
+    };
+    for pagina in paginas {
+        detectar_pagina_em(app, None, pagina, true);
+    }
+}
+
 pub(in super::super) fn detectar_pagina_em(
     app: &Compartilhado,
     widgets: Option<&Tela>,
@@ -721,4 +738,72 @@ pub(in super::super) fn pre_renderizar_vizinhas(app: &Compartilhado, widgets: &T
             gtk4::glib::ControlFlow::Break
         }
     });
+}
+
+#[cfg(test)]
+mod testes_navegacao_reconhecimento {
+    use super::*;
+    use bigpdfeditor::config::Config;
+
+    fn resultado(pagina: usize) -> deteccao_pdf::Detectados {
+        deteccao_pdf::Detectados {
+            campos: vec![Campo {
+                pagina,
+                pagina_original: 0,
+                rotulo: format!("Campo {pagina}"),
+                area: Retangulo::new(56.0, 200.0, 200.0, 24.0),
+                texto: String::new(),
+                texto_original: String::new(),
+                formato: Formatacao::default(),
+                deslocamento: (0.0, 0.0),
+                apagado: false,
+                valor_no_fluxo: false,
+            }],
+            caixinhas: Vec::new(),
+            imagens: Vec::new(),
+            caminhos: Vec::new(),
+            cifrado: false,
+        }
+    }
+
+    #[test]
+    fn resultados_fora_de_ordem_preservam_edicao_e_salvam() {
+        let mut app = App::novo(Config::default(), Idioma::PtBr);
+        // Simula navegação antes de as três detecções terminarem.
+        for pagina in [0, 1, 2, 1, 2] {
+            app.pagina = pagina;
+            app.detectando.insert(pagina);
+        }
+        app.estado.paginas = (0..3)
+            .map(|_| PaginaDoc::original(0, 595.0, 842.0))
+            .collect();
+        aplicar_deteccao(&mut app, 2, resultado(2), Vec::new(), &[]);
+        app.estado.campos[0].texto = "Edicao preservada".into();
+        // Uma segunda resposta da mesma página não pode apagar a edição.
+        aplicar_deteccao(&mut app, 2, resultado(2), Vec::new(), &[]);
+        aplicar_deteccao(&mut app, 0, resultado(0), Vec::new(), &[]);
+        aplicar_deteccao(&mut app, 1, resultado(1), Vec::new(), &[]);
+        assert_eq!(app.estado.campos.len(), 3);
+        assert_eq!(app.estado.campos[0].texto, "Edicao preservada");
+        assert_eq!(app.paginas_detectadas.len(), 3);
+
+        let pasta = std::env::temp_dir().join(format!(
+            "bigpdfeditor-navegacao-teste-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir(&pasta).unwrap();
+        let original = pasta.join("original.pdf");
+        let copia = pasta.join("copia.pdf");
+        bigpdfeditor::pdf_teste::criar_ficha(&original).unwrap();
+        bigpdfeditor::pdf_copia::salvar_copia(&original, &copia, &app.estado).unwrap();
+        let pdf = lopdf::Document::load(&copia).unwrap();
+        assert_eq!(pdf.get_pages().len(), 3);
+        let texto = pdf.extract_text(&[3]).unwrap();
+        assert!(texto.contains("Edicao preservada"), "{texto}");
+        let _ = std::fs::remove_dir_all(pasta);
+    }
 }
