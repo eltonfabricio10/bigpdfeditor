@@ -542,7 +542,7 @@ pub(in super::super) fn definir_zoom(app: &Compartilhado, widgets: &Tela, zoom: 
 
 /// Limite lógico do zoom para a página atual.
 pub(in super::super) fn limite_zoom((largura, altura): (f64, f64)) -> f64 {
-    (6000.0 / largura.max(altura).max(1.0)).min(4.0).max(0.3)
+    (6000.0 / largura.max(altura).max(1.0)).clamp(0.3, 4.0)
 }
 
 /// Zoom ancorado num ponto da tela (centro nos botões,

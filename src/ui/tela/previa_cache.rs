@@ -107,7 +107,7 @@ pub(in super::super) fn guardar_cache(
     a.cache.insert(chave, superficie);
     // Limite de memória: descarta as mais antigas. Total
     // somado uma vez e descontado a cada despejo.
-    let mut total: usize = a.cache.values().map(|s| bytes_superficie(s)).sum();
+    let mut total: usize = a.cache.values().map(bytes_superficie).sum();
     while total > LIMITE_CACHE_BYTES && a.cache_ordem.len() > 1 {
         // Descarta a mais antiga que não é a página/zoom na tela;
         // zooms velhos da mesma página também saem.
