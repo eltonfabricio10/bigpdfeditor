@@ -1,12 +1,3 @@
-# Lançamento: sobe a versão sozinho, tagueia, compila o
-# binário aqui no GitHub, grava o sha256 do tarball binário no
-# PKGBUILD, cria o GitHub Release com o tarball binário + .sha256
-# e publica o pacote único bigpdfeditor no AUR (instala sem compilar
-# na máquina do usuário). Disparo automático: push na main que
-# passar na CI lança patch sozinho. Manual continua em
-# Actions -> Lançamento (patch/minor/major). Os commits que este
-# workflow empurra usam o token do Actions, que não dispara
-# workflow novo, então não há laço de lançamento.
 name: Lançamento
 
 on:
@@ -32,8 +23,6 @@ permissions:
 
 jobs:
   release:
-    # Automático só depois de CI verde vinda de push na main
-    # (PR verde não lança). Manual sempre roda.
     if: >-
       github.event_name == 'workflow_dispatch' ||
       (github.event.workflow_run.conclusion == 'success' &&
@@ -43,9 +32,6 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          # Sempre a ponta atual da main: se outro push entrou
-          # enquanto a CI rodava, o bump parte dele e o push do
-          # lançamento continua fast-forward.
           ref: main
           fetch-depth: 0
 
@@ -55,30 +41,25 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             libgtk-4-dev libadwaita-1-dev \
             libcairo2-dev pkg-config gettext librsvg2-bin
-          # Fontes Noto só pros testes, quando for conferir
-          # (manual, ou ponta da main à frente do commit que a
-          # CI testou). Lançamento automático comum não testa.
           if [ "${{ github.event_name }}" = "workflow_dispatch" ] || \
              [ "$(git rev-parse HEAD)" != "${{ github.event.workflow_run.head_sha }}" ]; then
             sudo apt-get install -y --no-install-recommends \
               fonts-noto-cjk fonts-noto-color-emoji fonts-noto-core
           fi
 
-      - uses: dtolnay/rust-toolchain@stable
+      - name: Rust estável com fmt e clippy
+        uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
+
+      - name: Cache do Cargo
+        uses: Swatinem/rust-cache@v2
 
       - name: Subir a versão, commitar e taguear
         id: bump
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          # Automático roda depois de CI verde: se a ponta da
-          # main é o commit que a CI testou, repetir
-          # fmt/clippy/testes compilava tudo de novo à toa num
-          # runner zerado. Confere (--check) só no manual, que
-          # não tem CI antes, ou se outro push entrou enquanto
-          # a CI rodava e a ponta ainda não foi testada.
           if [ "${{ github.event_name }}" = "workflow_dispatch" ] || \
              [ "$(git rev-parse HEAD)" != "${{ github.event.workflow_run.head_sha }}" ]; then
             bash scripts/bump-version.sh "${{ inputs.bump || 'patch' }}" --check
@@ -91,12 +72,6 @@ jobs:
           git tag "v$version"
           git push origin HEAD "v$version"
 
-      # Motor PDFium pinado (versão + sha256 conferidos no
-      # script), pra embarcar no tarball em lib/bigpdfeditor/
-      # (~8,0 MB; instalado ~11 MB). O package_release.sh
-      # também baixa sozinho se faltar; aqui fica explícito e
-      # o log mostra a versão. Nada de poppler-glib: a
-      # migração pro PDFium aposentou o Poppler.
       - name: Baixar o PDFium pinado
         run: bash scripts/baixar-pdfium.sh
 

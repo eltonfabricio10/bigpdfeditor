@@ -24,6 +24,30 @@ permissions:
   contents: read
 
 jobs:
+  # Job rápido: falha em segundos sem instalar GTK4, fontes Noto nem cache
+  lint-rapido:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Instalar gettext (msgfmt)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gettext
+
+      - name: Traduções (msgfmt nos 12 idiomas)
+        run: |
+          for po in po/*.po; do msgfmt --check -o /dev/null "$po"; done
+
+      - name: Rust estável (apenas rustfmt)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+
+      - name: Formatação
+        run: cargo fmt --check
+
   check:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -35,20 +59,16 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             libgtk-4-dev libadwaita-1-dev \
-            libcairo2-dev pkg-config gettext librsvg2-bin \
+            libcairo2-dev pkg-config librsvg2-bin \
             fonts-noto-cjk fonts-noto-color-emoji fonts-noto-core
 
-      - name: Rust estável com fmt e clippy
+      - name: Rust estável com clippy
         uses: dtolnay/rust-toolchain@stable
         with:
-          components: rustfmt, clippy
+          components: clippy
 
-      - name: Traduções (msgfmt nos 12 idiomas)
-        run: |
-          for po in po/*.po; do msgfmt --check -o /dev/null "$po"; done
-
-      - name: Formatação
-        run: cargo fmt --check
+      - name: Cache do Cargo
+        uses: Swatinem/rust-cache@v2
 
       - name: Clippy (sem warnings)
         run: cargo clippy --locked --all-targets -- -D warnings
