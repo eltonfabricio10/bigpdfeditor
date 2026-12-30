@@ -1,3 +1,7 @@
+# Lançamento: sobe a versão sozinho, tagueia, compila o
+# binário aqui no GitHub, grava o sha256 do tarball binário no
+# PKGBUILD, cria o GitHub Release com o tarball binário + .sha256
+# e publica o pacote único bigpdfeditor no AUR.
 name: Lançamento
 
 on:
@@ -21,47 +25,68 @@ concurrency:
 permissions:
   contents: write
 
+env:
+  CARGO_TERM_COLOR: always
+
 jobs:
   release:
+    # Automático só depois de CI verde vinda de push na main
+    # (PR verde não lança). Manual sempre roda.
     if: >-
       github.event_name == 'workflow_dispatch' ||
       (github.event.workflow_run.conclusion == 'success' &&
        github.event.workflow_run.event == 'push')
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    env:
+      RUSTFLAGS: "-C link-arg=-fuse-ld=lld"
     steps:
       - uses: actions/checkout@v7
         with:
+          # Sempre a ponta atual da main: se outro push entrou
+          # enquanto a CI rodava, o bump parte dele e o push do
+          # lançamento continua fast-forward.
           ref: main
           fetch-depth: 0
 
-      - name: Dependências de sistema
+      - name: Verificar se precisa rodar testes (--check)
+        id: check_needed
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            libgtk-4-dev libadwaita-1-dev \
-            libcairo2-dev pkg-config gettext librsvg2-bin
           if [ "${{ github.event_name }}" = "workflow_dispatch" ] || \
              [ "$(git rev-parse HEAD)" != "${{ github.event.workflow_run.head_sha }}" ]; then
-            sudo apt-get install -y --no-install-recommends \
+            echo "needed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "needed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Dependências de sistema (+ lld)
+        run: |
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            libgtk-4-dev libadwaita-1-dev \
+            libcairo2-dev pkg-config gettext librsvg2-bin \
+            lld clang
+          if [ "${{ steps.check_needed.outputs.needed }}" = "true" ]; then
+            sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
               fonts-noto-cjk fonts-noto-color-emoji fonts-noto-core
           fi
 
-      - name: Rust estável com fmt e clippy
+      - name: Rust estável
         uses: dtolnay/rust-toolchain@stable
         with:
-          components: rustfmt, clippy
+          components: ${{ steps.check_needed.outputs.needed == 'true' && 'rustfmt, clippy' || '' }}
 
       - name: Cache do Cargo
         uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
 
       - name: Subir a versão, commitar e taguear
         id: bump
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ] || \
-             [ "$(git rev-parse HEAD)" != "${{ github.event.workflow_run.head_sha }}" ]; then
+          if [ "${{ steps.check_needed.outputs.needed }}" = "true" ]; then
             bash scripts/bump-version.sh "${{ inputs.bump || 'patch' }}" --check
           else
             bash scripts/bump-version.sh "${{ inputs.bump || 'patch' }}"
@@ -72,6 +97,8 @@ jobs:
           git tag "v$version"
           git push origin HEAD "v$version"
 
+      # Motor PDFium pinado (versão + sha256 conferidos no script),
+      # pra embarcar no tarball em lib/bigpdfeditor/.
       - name: Baixar o PDFium pinado
         run: bash scripts/baixar-pdfium.sh
 

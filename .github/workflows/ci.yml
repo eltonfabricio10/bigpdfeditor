@@ -1,5 +1,5 @@
-# CI enxuta: formatação, clippy e testes. Sem matriz nem release
-# aqui (lançamento é o workflow "Lançamento", manual).
+# CI enxuta e otimizada: lint rápido em paralelo com clippy/testes.
+# Sem matriz nem release aqui (lançamento é o workflow "Lançamento").
 name: CI
 
 on:
@@ -23,8 +23,11 @@ concurrency:
 permissions:
   contents: read
 
+env:
+  CARGO_TERM_COLOR: always
+
 jobs:
-  # Job rápido: falha em segundos sem instalar GTK4, fontes Noto nem cache
+  # Job rápido: falha em segundos sem instalar GTK4, fontes Noto nem cache.
   lint-rapido:
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -33,8 +36,8 @@ jobs:
 
       - name: Instalar gettext (msgfmt)
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends gettext
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends gettext
 
       - name: Traduções (msgfmt nos 12 idiomas)
         run: |
@@ -51,16 +54,19 @@ jobs:
   check:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    env:
+      RUSTFLAGS: "-C link-arg=-fuse-ld=lld"
     steps:
       - uses: actions/checkout@v7
 
-      - name: Dependências de sistema (GTK4/libadwaita/Cairo)
+      - name: Dependências de sistema (GTK4/libadwaita/Cairo + fontes + lld)
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
+          sudo apt-get update -qq
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
             libgtk-4-dev libadwaita-1-dev \
             libcairo2-dev pkg-config librsvg2-bin \
-            fonts-noto-cjk fonts-noto-color-emoji fonts-noto-core
+            fonts-noto-cjk fonts-noto-color-emoji fonts-noto-core \
+            lld clang
 
       - name: Rust estável com clippy
         uses: dtolnay/rust-toolchain@stable
@@ -69,14 +75,13 @@ jobs:
 
       - name: Cache do Cargo
         uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
 
       - name: Clippy (sem warnings)
         run: cargo clippy --locked --all-targets -- -D warnings
 
-      # Motor PDFium pinado (versão + sha256 conferidos no
-      # script): os testes carregam a lib em runtime pela
-      # variável, igual ao uso local. Nada de poppler-glib:
-      # a migração pro PDFium aposentou o Poppler.
+      # Motor PDFium pinado (versão + sha256 conferidos no script).
       - name: Baixar o PDFium pinado
         run: bash scripts/baixar-pdfium.sh
 
