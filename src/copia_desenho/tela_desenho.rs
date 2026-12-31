@@ -351,7 +351,12 @@ impl Tela {
         } else {
             0.0
         };
-        let tw = espacamento + formato.espacamento_palavras / escala + espaco_sem_avanco / escala;
+        // `espacamento`, `espacamento_palavras` e `espaco_sem_avanco`
+        // estão em unidades de página (já escalados por Tz/100); no
+        // operador TJ (ISO 32000-1 §9.4.4) o ajuste também é
+        // multiplicado por Tz/100, então dividimos tudo por `escala`
+        // para não aplicar escala horizontal duas vezes.
+        let tw = (espacamento + formato.espacamento_palavras + espaco_sem_avanco) / escala;
         // Sem op Tw/Tc: ajuste TJ depois de cada espaço e
         // kern TJ entre letras da palavra (abaixo) entregam
         // o espaçamento em qualquer fonte. Tw somava de novo
@@ -676,5 +681,52 @@ mod testes_espaco_glifo_zero {
             engrossar: 0.0,
         };
         assert!(espaco_sem_glifo(&fonte));
+    }
+
+    #[test]
+    fn justificado_com_escala_horizontal_nao_duplica_escala_no_tj() {
+        let fonte = FontePronta {
+            apelido: "Fteste".into(),
+            codificador: Codificador::WinAnsi,
+            larguras: None,
+            descricao: "teste".into(),
+            engrossar: 0.0,
+        };
+        let formato = Formatacao {
+            tamanho: 10.0,
+            escala_horizontal: 0.5,
+            alinhamento: crate::modelo::Alinhamento::Justificado,
+            ..Formatacao::default()
+        };
+        let linha = "a b";
+        let largura_linha = fonte.largura(linha, &formato);
+        // Folga de 10pt em 1 espaço => espacamento = 10pt na página.
+        let largura_caixa = largura_linha + 10.0;
+        let mut tela = Tela::new(200.0);
+        tela.texto(&LinhaDesenho {
+            x: 10.0,
+            y_topo: 20.0,
+            largura: largura_caixa,
+            linha,
+            formato: &formato,
+            fonte: &fonte,
+            ultima: false,
+            elevacao: 0.0,
+            tamanho_base: 0.0,
+        });
+        let ajuste = tela
+            .ops
+            .iter()
+            .filter(|op| op.operator == "TJ")
+            .find_map(|op| match op.operands.first() {
+                Some(Object::Array(itens)) => itens.iter().find_map(|item| match item {
+                    Object::Real(v) => Some(*v),
+                    _ => None,
+                }),
+                _ => None,
+            })
+            .expect("texto justificado com folga precisa de ajuste TJ");
+        // Em espaço de texto, tw = 10 / 0.5 = 20 => ajuste = -20 * 1000 / 10 = -2000.
+        assert!((ajuste - (-2000.0)).abs() < 0.01, "ajuste={ajuste}");
     }
 }

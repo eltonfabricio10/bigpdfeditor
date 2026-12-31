@@ -321,11 +321,43 @@ pub(in super::super) fn desenhar_texto_bloco(
         } else {
             None
         };
-        let (x_linha, y_linha) =
+        let (x_linha, y_linha) = if bloco.foi_editado()
+            && !bloco.texto.contains('\n')
+            && linhas_originais.len() == 1
+            && i == 0
+            && !bloco.eh_inserido()
+            && bloco.largura_extra == 0.0
+        {
+            // Mantém o texto alinhado com a mesma moldura
+            // exibida ao sair da edição (`area_bloco_com_margens`),
+            // usando a largura real medida no Cairo para que
+            // glifos fora do subset não desloquem o texto
+            // para fora da caixa.
+            let area_moldura = reflow::area_bloco_com_margens(bloco, margens);
+            let largura_real: f64 = segmentos
+                .iter()
+                .map(|(texto, formato, _, _)| {
+                    largura_segmento_cairo(contexto, texto, formato, fonte_tela, estilo_face)
+                })
+                .sum();
+            let x = x_alinhado_na_moldura(
+                area_moldura.x,
+                area_moldura.largura,
+                bloco.formato.alinhamento,
+                largura_real,
+            );
+            let y_base =
+                match reflow::ancora_linha_tinta(bloco, i, largura_real, largura_original, tinta) {
+                    Some((_, base_y)) => base_y + desloc - bloco.formato.tamanho * 0.75,
+                    None => y,
+                };
+            (x, y_base)
+        } else {
             match reflow::ancora_linha_tinta(bloco, i, largura_total, largura_original, tinta) {
                 Some((x, base_y)) => (x, base_y + desloc - bloco.formato.tamanho * 0.75),
                 None => (geo_x + recuo + dx, y),
-            };
+            }
+        };
         let mut desloc_x = 0.0;
         for (texto, formato, _, elevacao) in &segmentos {
             let mut formato_desenho = formato.clone();
@@ -345,6 +377,140 @@ pub(in super::super) fn desenhar_texto_bloco(
             );
         }
     }
+}
+
+fn x_alinhado_na_moldura(
+    area_x: f64,
+    area_largura: f64,
+    alinhamento: Alinhamento,
+    largura_texto: f64,
+) -> f64 {
+    match alinhamento {
+        Alinhamento::Centro => area_x + (area_largura - largura_texto) / 2.0,
+        Alinhamento::Direita => area_x + area_largura - largura_texto,
+        _ => area_x,
+    }
+}
+
+/// Largura exata (em pontos da folha) que `mostrar_espacado_fonte`
+/// vai avançar no Cairo, incluindo troca de face para glifos fora
+/// do subset e espaçamento entre letras/palavras.
+fn largura_segmento_cairo(
+    contexto: &cairo::Context,
+    linha: &str,
+    formato: &Formatacao,
+    fonte_tela: Option<&str>,
+    estilo_face: (bool, bool),
+) -> f64 {
+    if linha.is_empty() {
+        return 0.0;
+    }
+    let sem_glifo = |c: char| {
+        fonte_tela.is_some_and(|nome| {
+            reflow::fonte_registrada_publica(nome).is_some_and(|fonte| fonte.glifo(c).is_none())
+        })
+    };
+    let escala_h = formato.escala_horizontal.clamp(0.1, 4.0);
+    let _ = contexto.save();
+    contexto.select_font_face(
+        fonte_tela.unwrap_or_else(|| formato.nome_tela_fonte()),
+        if formato.italico && !estilo_face.1 {
+            cairo::FontSlant::Italic
+        } else {
+            cairo::FontSlant::Normal
+        },
+        if formato.negrito && !estilo_face.0 {
+            cairo::FontWeight::Bold
+        } else {
+            cairo::FontWeight::Normal
+        },
+    );
+    contexto.set_font_matrix(cairo::Matrix::new(
+        formato.tamanho * escala_h,
+        0.0,
+        0.0,
+        formato.tamanho,
+        0.0,
+        0.0,
+    ));
+    let largura = if formato.espacamento_letras.abs() < 0.01
+        && formato.espacamento_palavras.abs() < 0.01
+        && !linha.chars().any(sem_glifo)
+    {
+        contexto
+            .text_extents(linha)
+            .map(|e| e.x_advance())
+            .unwrap_or(0.0)
+    } else {
+        let mut cx = 0.0;
+        let caracteres: Vec<char> = linha.chars().collect();
+        for (i, &c) in caracteres.iter().enumerate() {
+            let texto = c.to_string();
+            let falta = sem_glifo(c);
+            if falta {
+                contexto.select_font_face(
+                    formato.familia.nome_tela(),
+                    cairo::FontSlant::Normal,
+                    if formato.negrito {
+                        cairo::FontWeight::Bold
+                    } else {
+                        cairo::FontWeight::Normal
+                    },
+                );
+                contexto.set_font_matrix(cairo::Matrix::new(
+                    formato.tamanho * escala_h,
+                    0.0,
+                    0.0,
+                    formato.tamanho,
+                    0.0,
+                    0.0,
+                ));
+            }
+            let avanco = contexto
+                .text_extents(&texto)
+                .map(|e| e.x_advance())
+                .unwrap_or(formato.tamanho * 0.5);
+            if falta && let Some(nome) = fonte_tela {
+                contexto.select_font_face(
+                    nome,
+                    if formato.italico && !estilo_face.1 {
+                        cairo::FontSlant::Italic
+                    } else {
+                        cairo::FontSlant::Normal
+                    },
+                    if formato.negrito && !estilo_face.0 {
+                        cairo::FontWeight::Bold
+                    } else {
+                        cairo::FontWeight::Normal
+                    },
+                );
+                contexto.set_font_matrix(cairo::Matrix::new(
+                    formato.tamanho * escala_h,
+                    0.0,
+                    0.0,
+                    formato.tamanho,
+                    0.0,
+                    0.0,
+                ));
+            }
+            let entre_letras =
+                c != ' ' && caracteres.get(i + 1).is_some_and(|proximo| *proximo != ' ');
+            cx += avanco
+                + if entre_letras {
+                    formato.espacamento_letras
+                } else {
+                    0.0
+                }
+                + if c == ' ' {
+                    formato.espacamento_palavras
+                } else {
+                    0.0
+                };
+        }
+        cx
+    };
+    let _ = contexto.restore();
+    largura
 }
 
 /// Mostra a linha com Tc/Tw herdados: caractere a caractere

@@ -14,6 +14,7 @@ use crate::modelo::Bloco;
 pub(super) fn envolver_marcador(
     bloco: &Bloco,
     area_desenho: Option<Retangulo>,
+    ancoras_desenhadas: &[(f64, f64)],
     base_ops: Vec<Operation>,
 ) -> Vec<Operation> {
     if base_ops.is_empty() || bloco.texto.trim().is_empty() {
@@ -32,21 +33,24 @@ pub(super) fn envolver_marcador(
         "BPETexto",
         Object::String(texto_marcador, lopdf::StringFormat::Hexadecimal),
     );
-    propriedades.set(
-        "BPEAncoras",
-        Object::Array(
-            bloco
-                .ancoras_linhas
-                .iter()
-                .flat_map(|(x, base_y)| {
-                    [
-                        Object::Real(x + bloco.deslocamento.0),
-                        Object::Real(base_y + bloco.deslocamento.1),
-                    ]
-                })
-                .collect(),
-        ),
-    );
+    let ancoras: Vec<Object> = if !ancoras_desenhadas.is_empty() {
+        ancoras_desenhadas
+            .iter()
+            .flat_map(|(x, base_y)| [Object::Real(*x), Object::Real(*base_y)])
+            .collect()
+    } else {
+        bloco
+            .ancoras_linhas
+            .iter()
+            .flat_map(|(x, base_y)| {
+                [
+                    Object::Real(x + bloco.deslocamento.0),
+                    Object::Real(base_y + bloco.deslocamento.1),
+                ]
+            })
+            .collect()
+    };
+    propriedades.set("BPEAncoras", Object::Array(ancoras));
     if let Some(area) = area_desenho {
         propriedades.set(
             "BPEArea",

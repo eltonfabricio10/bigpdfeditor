@@ -230,6 +230,7 @@ pub(super) fn reconstruir_pagina(
         let altura_linha = bloco.formato.altura_linha();
         let mut base = Tela::new(altura_pag);
         let mut area_desenho: Option<Retangulo> = None;
+        let mut ancoras_desenhadas: Vec<(f64, f64)> = Vec::new();
         let linhas_originais = reflow::linhas_texto_original(bloco);
         for (n, linha) in info.linhas.iter().enumerate() {
             // Segmento justificado de uma linha que continua
@@ -384,6 +385,7 @@ pub(super) fn reconstruir_pagina(
             let (pagina_extra, y_destino) =
                 destino_item(y, altura_linha, topo_visivel, fundo_visivel, MARGEM_BAIXO);
             if pagina_extra == 0 && !linha.texto.trim().is_empty() {
+                ancoras_desenhadas.push((x_linha, reflow::base_linha(y, bloco.formato.tamanho)));
                 let caixa = caixa_tinta(bloco, x_linha, y, largura_total);
                 area_desenho = Some(match area_desenho {
                     None => caixa,
@@ -430,7 +432,7 @@ pub(super) fn reconstruir_pagina(
                     + extra_espaco * texto.matches(' ').count() as f64;
             }
         }
-        envolver_marcador(bloco, area_desenho, base.ops)
+        envolver_marcador(bloco, area_desenho, &ancoras_desenhadas, base.ops)
     };
 
     if reconstruir {

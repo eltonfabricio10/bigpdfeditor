@@ -50,12 +50,23 @@ pub(super) fn aplicar_marcadores_lista(
             if !marcador.ancoras.is_empty() {
                 bloco.ancoras_linhas = marcador.ancoras.clone();
             }
+            if marcador.tamanho > 0.0 {
+                bloco.formato.tamanho = marcador.tamanho;
+                bloco.formato_original.tamanho = marcador.tamanho;
+            }
             bloco.formato.alinhamento = alinhamento(marcador.alinhamento);
             bloco.formato_original.alinhamento = bloco.formato.alinhamento;
             if marcador.espacamento_linhas > 0.0 {
                 bloco.formato.espacamento_linhas = marcador.espacamento_linhas;
                 bloco.formato_original.espacamento_linhas = marcador.espacamento_linhas;
             }
+            bloco.quebras_originais = marcador
+                .texto
+                .chars()
+                .enumerate()
+                .filter(|(_, c)| *c == '\n')
+                .map(|(i, _)| i)
+                .collect();
             bloco.marcado = true;
             continue;
         }

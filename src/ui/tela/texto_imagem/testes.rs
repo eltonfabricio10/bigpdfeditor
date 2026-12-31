@@ -415,3 +415,25 @@ pub(in super::super) fn medir_previa() {
         println!("zoom {zoom}: fundo original {sem_previa:.3} ms, com previa {com_previa:.3} ms");
     }
 }
+
+#[test]
+pub(in super::super) fn texto_linha_unica_editado_fica_alinhado_a_moldura() {
+    assert_eq!(
+        x_alinhado_na_moldura(50.0, 400.0, Alinhamento::Esquerda, 380.0),
+        50.0
+    );
+    assert_eq!(
+        x_alinhado_na_moldura(50.0, 400.0, Alinhamento::Centro, 380.0),
+        60.0
+    );
+    assert_eq!(
+        x_alinhado_na_moldura(50.0, 400.0, Alinhamento::Direita, 380.0),
+        70.0
+    );
+    // Mesmo quando a largura real é um pouco maior que a moldura,
+    // o centro permanece alinhado ao centro da moldura.
+    assert_eq!(
+        x_alinhado_na_moldura(50.0, 400.0, Alinhamento::Centro, 420.0),
+        40.0
+    );
+}

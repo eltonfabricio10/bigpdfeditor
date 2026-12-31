@@ -327,3 +327,66 @@ fn linha_unica_que_nao_cabe_na_folha_quebra_sem_empurrar() {
         0.0
     );
 }
+
+#[test]
+fn round_trip_edicao_preserva_nao_editado_e_tipografia() {
+    if !bigpdfeditor::pdfium::disponivel() {
+        eprintln!("sem PDFium: pulando");
+        return;
+    }
+    let dir = pasta("round-trip-tipografia");
+    let original = dir.join("original.pdf");
+    let copia = dir.join("copia.pdf");
+    pdf_teste::criar_ficha(&original).unwrap();
+
+    let ler_blocos = |caminho: &std::path::Path| {
+        let doc = bigpdfeditor::pdfium::Documento::abrir(caminho, None).unwrap();
+        let trechos = doc.trechos(0).unwrap();
+        let linhas = bigpdfeditor::pdfium::linhas_de_trechos(&trechos);
+        let mut blocos = deteccao::blocos(0, &linhas);
+        deteccao_pdf::herdar_fontes(caminho, 0, &mut blocos);
+        blocos
+    };
+
+    let mut blocos = ler_blocos(&original);
+    assert!(blocos.len() >= 2, "fixture precisa de ao menos 2 blocos");
+
+    let intacto_idx = blocos.len() - 1;
+    let intacto_antes = blocos[intacto_idx].clone();
+    let formato_editado = blocos[0].formato.clone();
+    let texto_novo = format!("{} OK", blocos[0].texto_original);
+    blocos[0].texto = texto_novo;
+    assert_eq!(blocos[0].formato, formato_editado);
+
+    let estado = Estado {
+        blocos,
+        ..Estado::default()
+    };
+    pdf_copia::salvar_copia(&original, &copia, &estado).expect("salvar cópia falhou");
+
+    let reaberto = ler_blocos(&copia);
+    let achou_editado = reaberto
+        .iter()
+        .find(|b| b.texto.contains("OK"))
+        .expect("bloco editado não voltou após round-trip");
+    assert_eq!(achou_editado.formato.cor, formato_editado.cor);
+    assert!(
+        (achou_editado.formato.tamanho - formato_editado.tamanho).abs() < 0.5,
+        "tamanho mudou: antes={} depois={}",
+        formato_editado.tamanho,
+        achou_editado.formato.tamanho
+    );
+
+    let achou_intacto = reaberto
+        .iter()
+        .find(|b| b.texto.trim() == intacto_antes.texto.trim())
+        .expect("bloco não editado desapareceu após round-trip");
+    assert_eq!(achou_intacto.formato.cor, intacto_antes.formato.cor);
+    assert!(
+        (achou_intacto.area.x - intacto_antes.area.x).abs() < 1.0
+            && (achou_intacto.area.y - intacto_antes.area.y).abs() < 1.0,
+        "posição do bloco não editado mudou: antes={:?} depois={:?}",
+        intacto_antes.area,
+        achou_intacto.area
+    );
+}

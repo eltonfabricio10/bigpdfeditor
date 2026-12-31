@@ -15,11 +15,11 @@ use lopdf::{Dictionary, Document, Object};
 use super::Trecho;
 
 /// Caracteres que denunciam CID sem ToUnicode: controle que não
-/// é espaço em branco de verdade.
+/// é espaço em branco de verdade, ou caractere de substituição U+FFFD.
 fn precisa_reparo(texto: &str) -> bool {
     texto
         .chars()
-        .any(|c| (c as u32) < 0x20 && !matches!(c, '\t' | '\n' | '\r'))
+        .any(|c| ((c as u32) < 0x20 && !matches!(c, '\t' | '\n' | '\r')) || c == '\u{FFFD}')
 }
 
 pub(super) fn reparar_textos(trechos: &mut [Trecho], caminho: &Path, senha: Option<&str>) {
@@ -165,14 +165,21 @@ fn mapa_do_dict(doc: &Document, dict: &Dictionary) -> Option<HashMap<u32, char>>
             mapa.insert(cid as u32, c);
         }
     }
-    if mapa.is_empty() {
-        // `post` sem nomes (formato 3, subset nosso): o cmap
-        // Unicode da fonte embutida diz o caractere de cada GID.
-        if let Some(fonte) = crate::fonte_sistema::ler_fonte(bytes_fonte, String::new(), 0) {
-            for (cid, gid) in cid_para_gid.iter().enumerate() {
-                if let Some(c) = fonte.caractere_do_gid(*gid) {
-                    mapa.insert(cid as u32, c);
-                }
+    // Complementa CIDs ausentes usando o cmap Unicode da fonte
+    // embutida: cobre tanto `post` formato 3 (sem nomes) quanto
+    // tabelas `post` formato 2 parciais onde só parte dos glifos
+    // foi reconhecida pelo nome.
+    if cid_para_gid
+        .iter()
+        .enumerate()
+        .any(|(cid, _)| !mapa.contains_key(&(cid as u32)))
+        && let Some(fonte) = crate::fonte_sistema::ler_fonte(bytes_fonte, String::new(), 0)
+    {
+        for (cid, gid) in cid_para_gid.iter().enumerate() {
+            if !mapa.contains_key(&(cid as u32))
+                && let Some(c) = fonte.caractere_do_gid(*gid)
+            {
+                mapa.insert(cid as u32, c);
             }
         }
     }

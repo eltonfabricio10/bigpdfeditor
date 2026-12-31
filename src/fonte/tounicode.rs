@@ -26,6 +26,38 @@ pub fn ler_tounicode(texto: &str) -> HashMap<char, Vec<u8>> {
         String::from_utf16(&unidades).ok()?.chars().next()
     };
     for linha in texto.lines() {
+        let linha = linha.trim();
+        // <XXXX> <YYYY> [<ZZZZ> <WWWW> ...]  (bfrange com array, ISO 32000-1 §9.10.3)
+        if let (Some(abre), Some(fecha)) = (linha.find('['), linha.rfind(']'))
+            && abre < fecha
+        {
+            let prefixo: Vec<&str> = linha[..abre].split_whitespace().collect();
+            if prefixo.len() == 2
+                && prefixo[0].starts_with('<')
+                && prefixo[1].starts_with('<')
+                && let (Some(inicio), Some(fim)) = (hex(prefixo[0]), hex(prefixo[1]))
+            {
+                let valor = |b: &[u8]| b.iter().fold(0u32, |a, x| (a << 8) | *x as u32);
+                let (a, b) = (valor(&inicio), valor(&fim));
+                let destinos: Vec<&str> = linha[abre + 1..fecha].split_whitespace().collect();
+                for (desloc, item) in destinos.iter().enumerate() {
+                    let codigo = a + desloc as u32;
+                    if codigo > b || desloc > 4096 {
+                        break;
+                    }
+                    if let Some(destino) = hex(item)
+                        && let Some(c) = unicode_de(&destino)
+                    {
+                        let bytes: Vec<u8> = (0..inicio.len())
+                            .rev()
+                            .map(|i| (codigo >> (i * 8)) as u8)
+                            .collect();
+                        mapa.insert(c, bytes);
+                    }
+                }
+            }
+            continue;
+        }
         let partes: Vec<&str> = linha.split_whitespace().collect();
         // <XXXX> <YYYY>  (bfchar)
         if partes.len() == 2
@@ -206,4 +238,25 @@ fn compor(letra: char, combinante: u32) -> Option<char> {
         _ => return None,
     };
     char::from_u32(base)
+}
+
+#[cfg(test)]
+mod testes {
+    use super::*;
+
+    #[test]
+    fn ler_tounicode_suporta_bfrange_em_array() {
+        let cmap = "\
+            1 beginbfrange\n\
+            <0001> <0003> [<0041> <0049> <00C7>]\n\
+            endbfrange\n\
+            1 beginbfchar\n\
+            <0004> <0020>\n\
+            endbfchar\n";
+        let mapa = ler_tounicode(cmap);
+        assert_eq!(mapa.get(&'A'), Some(&vec![0x00, 0x01]));
+        assert_eq!(mapa.get(&'I'), Some(&vec![0x00, 0x02]));
+        assert_eq!(mapa.get(&'Ç'), Some(&vec![0x00, 0x03]));
+        assert_eq!(mapa.get(&' '), Some(&vec![0x00, 0x04]));
+    }
 }
