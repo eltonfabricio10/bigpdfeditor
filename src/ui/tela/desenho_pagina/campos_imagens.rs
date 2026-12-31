@@ -38,9 +38,9 @@ pub(super) fn desenhar_campos_imagens(
         }
     }
 
-    // Campos e caixinhas: fundo azul marca onde dá pra
-    // preencher (parágrafo é contorno laranja, sem fundo);
-    // texto/X preenchido sempre aparece.
+    // Campos e caixinhas: o campo disponível só ganha contorno
+    // azul ao passar o mouse ou selecioná-lo; sem máscara de
+    // fundo, o texto e as linhas do PDF permanecem visíveis.
     {
         for (i, campo) in a.estado.campos.iter().enumerate() {
             if campo.pagina != pagina || campo.apagado {
@@ -61,22 +61,17 @@ pub(super) fn desenhar_campos_imagens(
             if desloc > 0.5 && campo_area.baixo() > limite + 0.5 {
                 continue;
             }
-            if selecionado || a.hover == Some((0, i)) {
-                contexto.set_source_rgba(0.35, 0.55, 1.0, if selecionado { 0.22 } else { 0.14 });
-                contexto.rectangle(
+            let hover_campo = a.hover == Some((0, i)) && !a.editando_bloco && !a.editando_campo;
+            if selecionado || hover_campo {
+                contexto.set_source_rgba(0.1, 0.45, 0.95, if selecionado { 0.95 } else { 0.55 });
+                contexto.set_line_width(if selecionado { 1.5 } else { 1.1 });
+                retangulo_arredondado(
+                    contexto,
                     texto_area.x,
                     texto_area.y,
                     texto_area.largura,
                     texto_area.altura,
-                );
-                let _ = contexto.fill();
-                contexto.set_source_rgba(0.25, 0.45, 0.9, 0.45);
-                contexto.set_line_width(0.7);
-                contexto.rectangle(
-                    texto_area.x,
-                    texto_area.y,
-                    texto_area.largura,
-                    texto_area.altura,
+                    a.zoom,
                 );
                 let _ = contexto.stroke();
             }

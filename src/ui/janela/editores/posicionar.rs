@@ -5,8 +5,11 @@ use super::*;
 
 // Apenas o bloco dono do buffer pode conservar sua digitação e cursor.
 // Igualdade textual entre blocos não estabelece propriedade do buffer.
-fn texto_para_editor(bloco: &Bloco, atual: &str, mesmo_bloco: bool) -> String {
-    if mesmo_bloco {
+fn texto_para_editor(bloco: &Bloco, atual: &str, modelo_buffer: &str, mesmo_bloco: bool) -> String {
+    let buffer_sincronizado = mesmo_bloco
+        && bigpdfeditor::modelo::aplicar_case_original(&bloco.texto_original, modelo_buffer)
+            == bloco.texto;
+    if buffer_sincronizado {
         bigpdfeditor::modelo::aplicar_case_original(&bloco.texto_original, atual)
     } else {
         reflow::texto_abertura_editor(bloco)
@@ -185,12 +188,12 @@ pub(in super::super::super) fn posicionar_editores(app: &Compartilhado, widgets:
                                 2.0 * (centro - margem).min(largura_pagina - margem - centro);
                             (base * 1.18).min(disponivel.max(base))
                         } else {
-                            // Respiro de 8pt pra fonte de tela
-                            // mais larga caber sem encolher a
-                            // letra ao abrir; quebra dura da
-                            // abertura segura as linhas, não
-                            // desenrola o parágrafo.
-                            base + 8.0
+                            // Mesma largura da prévia depois de
+                            // sair da edição. Os 8pt extras
+                            // deixavam mais texto caber no editor
+                            // e a prévia quebrava uma linha a mais,
+                            // diferença que crescia com o zoom.
+                            base
                         }
                     } else {
                         // Só passa da área se o texto natural
@@ -341,7 +344,13 @@ pub(in super::super::super) fn posicionar_editores(app: &Compartilhado, widgets:
                             let buffer = widgets.texto.buffer();
                             let (inicio, fim) = buffer.bounds();
                             let atual = buffer.text(&inicio, &fim, false).to_string();
-                            texto_para_editor(bloco, &atual, widgets.buffer_bloco.get() == Some(i))
+                            let modelo_buffer = modelo_do_buffer(widgets, i, bloco, &atual);
+                            texto_para_editor(
+                                bloco,
+                                &atual,
+                                &modelo_buffer,
+                                widgets.buffer_bloco.get() == Some(i),
+                            )
                         },
                         // Trecho misto: estilo é por trecho
                         // (tags), não o do primeiro achatando tudo.
@@ -740,13 +749,15 @@ mod testes_case_editor {
     fn texto_digitado_em_bloco_caixa_alta_aparece_maiusculo() {
         let mut bloco = Bloco::caixa_texto(0, (0.0, 0.0), Formatacao::default());
         bloco.texto_original = "EXPERIENCIA PROFISSIONAL".into();
+        bloco.texto = "EXPERIENCIA NOVA".into();
         assert_eq!(
-            texto_para_editor(&bloco, "experiencia nova", true),
+            texto_para_editor(&bloco, "experiencia nova", "experiencia nova", true),
             "EXPERIENCIA NOVA"
         );
         bloco.texto_original = "Experiencia profissional".into();
+        bloco.texto = "experiencia nova".into();
         assert_eq!(
-            texto_para_editor(&bloco, "experiencia nova", true),
+            texto_para_editor(&bloco, "experiencia nova", "experiencia nova", true),
             "experiencia nova"
         );
     }
@@ -899,12 +910,35 @@ mod testes_dono_buffer {
         bloco.texto_original = "Texto do novo PDF".into();
         bloco.texto = bloco.texto_original.clone();
         assert_eq!(
-            texto_para_editor(&bloco, "Texto do PDF anterior", false),
+            texto_para_editor(
+                &bloco,
+                "Texto do PDF anterior",
+                "Texto do PDF anterior",
+                false
+            ),
             "Texto do novo PDF"
         );
+        bloco.texto = "Digitando agora".into();
         assert_eq!(
-            texto_para_editor(&bloco, "Digitando agora", true),
+            texto_para_editor(&bloco, "Digitando agora", "Digitando agora", true),
             "Digitando agora"
+        );
+    }
+
+    #[test]
+    fn buffer_antigo_nao_recoloca_texto_removido_do_bloco() {
+        let mut bloco = Bloco::caixa_texto(0, (100.0, 100.0), Formatacao::default());
+        bloco.texto_original = "CURRÍCULO TESTE DE EDIÇÃO".into();
+        bloco.texto = "CURRÍCULO TESTE EDIÇÃO".into();
+
+        assert_eq!(
+            texto_para_editor(
+                &bloco,
+                "CURRÍCULO TESTE DE EDIÇÃO",
+                "CURRÍCULO TESTE DE EDIÇÃO",
+                true,
+            ),
+            "CURRÍCULO TESTE EDIÇÃO"
         );
     }
 }

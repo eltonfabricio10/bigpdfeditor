@@ -508,6 +508,30 @@ fn tamanho_automatico_cabe_no_campo_baixo() {
 }
 
 #[test]
+fn campo_herda_tamanho_do_rotulo_sem_descer_a_8_5() {
+    let area = Retangulo::new(100.0, 200.0, 300.0, 10.0);
+    let linha_base = base_campo(area, 10.5);
+    let mut campo = Campo {
+        pagina: 0,
+        pagina_original: 0,
+        rotulo: "Nome".into(),
+        area,
+        texto: String::new(),
+        texto_original: String::new(),
+        formato: Formatacao::default(),
+        deslocamento: (0.0, 0.0),
+        apagado: false,
+        valor_no_fluxo: false,
+    };
+
+    campo.herdar_tamanho_documento(10.5);
+
+    assert_eq!(campo.formato.tamanho, 10.5);
+    assert!(campo.area.altura >= 10.5 * 1.02 + 1.0);
+    assert!((base_campo(campo.area, 10.5) - linha_base).abs() < 0.01);
+}
+
+#[test]
 fn deteccao_campo_baixo_ja_entra_com_tamanho_que_cabe() {
     // Rótulo 14pt: campo detectado entra no tamanho que
     // cabe, sem encolher além do necessário.

@@ -105,6 +105,12 @@ pub(super) fn desenhar_formas_selecao(
         // não na área original: senão restava contorno laranja
         // fantasma abaixo do vizinho que subiu.
         for &i in &sel.blocos {
+            // O editor já desenha a moldura azul com a caixa
+            // atualizada. Não repetir aqui a moldura antiga da
+            // seleção de área quando o texto cresce.
+            if a.editando_bloco && a.selecao == Selecao::Bloco(i) {
+                continue;
+            }
             if let Some(b) = a.estado.blocos.get(i)
                 && !b.apagado()
                 && b.pagina == pagina

@@ -231,7 +231,7 @@ pub(in super::super::super) fn instalar_css() {
          scrollbar.vertical slider { min-width: 10px; } \
          scrollbar.horizontal { min-height: 14px; } \
          scrollbar.horizontal slider { min-height: 10px; } \
-         .campo-folha { background: rgba(120,170,255,0.15); border: 1px solid rgba(60,110,220,0.7); \
+         .campo-folha { background: transparent; border: none; \
          border-radius: 2px; padding: 0 2px; min-height: 0; outline: none; box-shadow: none; } \
          .bloco-folha { background: transparent; border: none; \
          border-radius: 2px; padding: 0; outline: none; box-shadow: none; } \

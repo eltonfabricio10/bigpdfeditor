@@ -18,7 +18,7 @@
 use crate::conteudo::{self, Tipo};
 use crate::deteccao::{self, Colunas};
 use crate::memoria_padroes::MemoriaPadroes;
-use crate::modelo::{Caixinha, Campo, Formatacao, LinhaTexto, Retangulo};
+use crate::modelo::{Bloco, Caixinha, Campo, Formatacao, LinhaTexto, Retangulo};
 use lopdf::{Dictionary, Document, Object, ObjectId};
 use std::path::Path;
 
@@ -87,6 +87,62 @@ fn carregar(caminho: &Path, senha: Option<&str>) -> Option<(Document, bool)> {
     } else {
         Some((doc, false))
     }
+}
+
+fn chave_rotulo(texto: &str) -> String {
+    texto
+        .chars()
+        .filter(|c| c.is_alphanumeric())
+        .flat_map(char::to_lowercase)
+        .collect()
+}
+
+/// Fonte do valor vazio: primeiro o bloco que contém o rótulo
+/// do próprio campo; sem esse vínculo, só considera texto na
+/// mesma faixa vertical e prefere o mais próximo na horizontal.
+/// Distância vertical sozinha puxava negrito de títulos/colunas.
+fn bloco_fonte_campo<'a>(campo: &Campo, blocos: &'a [Bloco], pagina: usize) -> Option<&'a Bloco> {
+    let rotulo = chave_rotulo(&campo.rotulo);
+    let candidatos: Vec<&Bloco> = blocos
+        .iter()
+        .filter(|bloco| bloco.pagina == pagina && bloco.fonte_original.is_some())
+        .collect();
+    if rotulo.chars().count() >= 2
+        && let Some(bloco) = candidatos
+            .iter()
+            .copied()
+            .filter(|bloco| chave_rotulo(&bloco.texto).contains(&rotulo))
+            .min_by(|a, b| {
+                distancia_campo(&campo.area, &a.area)
+                    .total_cmp(&distancia_campo(&campo.area, &b.area))
+            })
+    {
+        return Some(bloco);
+    }
+
+    candidatos
+        .into_iter()
+        .filter(|bloco| {
+            let vertical =
+                (bloco.area.y + bloco.area.altura / 2.0 - campo.area.y - campo.area.altura / 2.0)
+                    .abs();
+            vertical <= campo.area.altura.max(bloco.area.altura).max(12.0) * 1.5
+        })
+        .min_by(|a, b| {
+            distancia_campo(&campo.area, &a.area).total_cmp(&distancia_campo(&campo.area, &b.area))
+        })
+}
+
+fn distancia_campo(campo: &Retangulo, bloco: &Retangulo) -> f64 {
+    let distancia_horizontal = if bloco.direita() < campo.x {
+        campo.x - bloco.direita()
+    } else if campo.direita() < bloco.x {
+        bloco.x - campo.direita()
+    } else {
+        0.0
+    };
+    let distancia_vertical = (bloco.y + bloco.altura / 2.0 - campo.y - campo.altura / 2.0).abs();
+    distancia_horizontal + distancia_vertical * 2.0
 }
 
 /// Detecta na página: junta estrutura do PDF com a detecção por
@@ -307,16 +363,7 @@ pub fn detectar_completo_com_padroes(
         } else {
             None
         };
-        let vizinho = do_valor.or_else(|| {
-            blocos
-                .iter()
-                .filter(|b| b.pagina == pagina && b.fonte_original.is_some())
-                .min_by(|a, b| {
-                    let da = (a.area.y + a.area.altura / 2.0 - centro).abs();
-                    let db = (b.area.y + b.area.altura / 2.0 - centro).abs();
-                    da.total_cmp(&db)
-                })
-        });
+        let vizinho = do_valor.or_else(|| bloco_fonte_campo(campo, blocos, pagina));
         match vizinho {
             Some(bloco) => {
                 if campo.formato.nome_fonte.is_none() {
@@ -329,8 +376,7 @@ pub fn detectar_completo_com_padroes(
                 // nascia no padrão (10) num documento de 12 e
                 // o valor ficava miúdo ao lado do rótulo.
                 if campo.texto.is_empty() && bloco.formato.tamanho > 0.0 {
-                    campo.formato.tamanho = bloco.formato.tamanho;
-                    campo.ajustar_tamanho_ao_campo();
+                    campo.herdar_tamanho_documento(bloco.formato.tamanho);
                 }
             }
             None => {
@@ -805,3 +851,40 @@ fn rotulo_vizinho(
 }
 
 pub use marcador::{aplicar_marcadores, aplicar_marcadores_pagina, marcadores_pagina};
+
+#[cfg(test)]
+mod testes_estilo_preencher {
+    use super::*;
+
+    #[test]
+    fn usa_o_peso_do_rotulo_em_vez_de_bloco_negrito_na_mesma_altura() {
+        let mut titulo = Bloco::caixa_texto(0, (0.0, 0.0), Formatacao::default());
+        titulo.area = Retangulo::new(460.0, 100.0, 60.0, 14.0);
+        titulo.texto = "TÍTULO".into();
+        titulo.formato.negrito = true;
+        titulo.fonte_original = Some("Fonte-Bold".into());
+
+        let mut rotulo = Bloco::caixa_texto(0, (0.0, 0.0), Formatacao::default());
+        rotulo.area = Retangulo::new(70.0, 100.0, 42.0, 14.0);
+        rotulo.texto = "Nome:".into();
+        rotulo.fonte_original = Some("Fonte".into());
+
+        let campo = Campo {
+            pagina: 0,
+            pagina_original: 0,
+            rotulo: "Nome".into(),
+            area: Retangulo::new(120.0, 100.0, 250.0, 14.0),
+            texto: String::new(),
+            texto_original: String::new(),
+            formato: Formatacao::default(),
+            deslocamento: (0.0, 0.0),
+            apagado: false,
+            valor_no_fluxo: false,
+        };
+
+        let blocos = [titulo, rotulo];
+        let fonte = bloco_fonte_campo(&campo, &blocos, 0).unwrap();
+        assert_eq!(fonte.texto, "Nome:");
+        assert!(!fonte.formato.negrito);
+    }
+}

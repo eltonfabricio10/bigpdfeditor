@@ -372,6 +372,22 @@ impl Campo {
         self.formato.tamanho = tamanho_que_cabe_campo(self.area.altura, self.formato.tamanho);
     }
 
+    /// Herda o tamanho tipográfico do rótulo sem reduzir o valor
+    /// abaixo do texto vizinho. Se a caixa reconhecida for baixa,
+    /// cresce pra cima mantendo a borda inferior e a linha de base.
+    pub fn herdar_tamanho_documento(&mut self, tamanho: f64) {
+        if !tamanho.is_finite() || tamanho <= 0.0 {
+            return;
+        }
+        let altura_minima = tamanho * 1.02 + 1.01;
+        if self.area.altura < altura_minima {
+            let acrescimo = altura_minima - self.area.altura;
+            self.area.y -= acrescimo;
+            self.area.altura = altura_minima;
+        }
+        self.formato.tamanho = tamanho;
+    }
+
     /// Excluir preenchimento: apaga só o valor/X e devolve
     /// o campo à linha original; campo e formato ficam.
     pub fn excluir_preenchimento(&mut self) {

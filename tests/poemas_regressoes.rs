@@ -232,6 +232,11 @@ fn editor_de_bloco_nao_sobrepoe_foco_azul_a_borda_laranja() {
     let css = std::fs::read_to_string("src/ui/janela/construcao/idioma_css.rs").unwrap();
     assert!(css.contains(".campo-folha:focus-visible"));
     assert!(!css.contains(".bloco-folha:focus-visible"));
+    let selecao = std::fs::read_to_string("src/ui/tela/desenho_pagina/selecao.rs").unwrap();
+    assert!(selecao.contains("a.editando_bloco && a.selecao == Selecao::Bloco(i)"));
+    let moldura = std::fs::read_to_string("src/ui/tela/desenho_pagina/coberturas.rs").unwrap();
+    assert!(moldura.contains("contexto.set_source_rgba(0.1, 0.45, 0.95"));
+    assert!(!moldura.contains("0.85, 0.45, 0.1"));
 }
 
 #[test]

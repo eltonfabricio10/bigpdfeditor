@@ -313,9 +313,8 @@ pub(super) fn desenhar_coberturas(
         }
     }
     {
-        // Moldura dos blocos: contorno laranja sólido, sem
-        // fundo — bem diferente do fundo azul do preencher,
-        // pra olhar e saber o que é o quê.
+        // Moldura dos blocos: contorno azul sólido e sem fundo,
+        // igual ao campo de preenchimento.
         for (i, bloco) in a.estado.blocos.iter().enumerate() {
             // Apagado: nem moldura de hover/seleção — a área
             // sumiu junto com o texto.
@@ -324,7 +323,8 @@ pub(super) fn desenhar_coberturas(
             if bloco.pagina != pagina || (bloco.apagado() && !editando) {
                 continue;
             }
-            if !selecionado && a.hover != Some((2, i)) {
+            let hover_bloco = a.hover == Some((2, i)) && !a.editando_bloco && !a.editando_campo;
+            if !selecionado && !hover_bloco {
                 // Folha limpa fora do hover.
                 continue;
             }
@@ -336,45 +336,25 @@ pub(super) fn desenhar_coberturas(
             let desloc = deslocamentos.get(&i).copied().unwrap_or(0.0);
             let area = reflow::area_bloco_com_margens(bloco, a.estado.margens);
             let mut altura_bloco = area.altura;
+            if editando {
+                // A moldura usa o mesmo piso do editor enquanto
+                // ele está aberto: atualização de texto/hover não
+                // pode recolhê-la entre dois frames. Linhas novas
+                // continuam ampliando pela altura calculada.
+                altura_bloco = altura_bloco.max(altura_editor_bloco(a, i, bloco));
+            }
             // Bloco editado que estourou a margem de baixo
             // continua na página nova da cópia: a moldura para
             // na margem em vez de atravessar o rodapé.
             if bloco.foi_editado() && !editando {
                 altura_bloco = altura_bloco.min((limite - (area.y + desloc)).max(0.0));
             }
-            if editando {
-                // Fundo da edição só dentro da caixa: texto
-                // claro ganha fundo escuro pra leitura, o
-                // resto o laranja translúcido de sempre.
-                let cor = bloco.formato.cor;
-                if cor.r * 0.3 + cor.g * 0.59 + cor.b * 0.11 > 0.7 {
-                    contexto.set_source_rgb(0.35, 0.35, 0.35);
-                } else {
-                    contexto.set_source_rgba(1.0, 0.67, 0.31, 0.10);
-                }
-                retangulo_arredondado(
-                    contexto,
-                    area.x - 2.0,
-                    area.y + desloc - 2.0,
-                    area.largura + 4.0,
-                    altura_bloco + 4.0,
-                    zoom,
-                );
-                let _ = contexto.fill();
-            }
-            // Sobreposição sem empurrão seguro: moldura
-            // vermelha sólida no lugar do laranja, junto do
-            // aviso no rodapé — nunca silenciosa.
-            let sobrepoe = selecionado && decisao_bloco(a, i).sobrepoe_vizinho;
-            if sobrepoe {
-                contexto.set_source_rgba(0.85, 0.15, 0.1, 0.95);
-            } else {
-                contexto.set_source_rgba(0.85, 0.45, 0.1, 0.95);
-            }
-            // Borda sólida sempre (pedido registrado): hover,
-            // seleção, edição e sobreposição mudam a cor,
-            // nunca o traço.
-            contexto.set_line_width(1.4);
+            // Crescimento pode sobrepor um vizinho sem espaço
+            // seguro para empurrá-lo. A moldura continua azul:
+            // trocar sua cor durante a digitação parecia uma
+            // segunda seleção e não acompanhava o editor.
+            contexto.set_source_rgba(0.1, 0.45, 0.95, if selecionado { 0.95 } else { 0.55 });
+            contexto.set_line_width(if selecionado { 1.5 } else { 1.1 });
             // Moldura justa na área reconhecida (tinta),
             // 2pt de respiro: levantar 0,18*tamanho punha a
             // caixa do título de 60pt 11pt acima da tinta,
@@ -400,14 +380,7 @@ pub(super) fn desenhar_coberturas(
                     contexto.set_source_rgb(1.0, 1.0, 1.0);
                     contexto.arc(cx, meio_y, raio, 0.0, std::f64::consts::TAU);
                     let _ = contexto.fill();
-                    // Sobrepondo vizinho, a alça acompanha a
-                    // moldura vermelha — laranja nela passava
-                    // a impressão de seleção normal.
-                    if sobrepoe {
-                        contexto.set_source_rgba(0.85, 0.15, 0.1, 0.95);
-                    } else {
-                        contexto.set_source_rgba(0.85, 0.45, 0.1, 0.95);
-                    }
+                    contexto.set_source_rgba(0.1, 0.45, 0.95, 0.95);
                     contexto.set_line_width(1.6 / zoom.max(0.1));
                     contexto.arc(cx, meio_y, raio, 0.0, std::f64::consts::TAU);
                     let _ = contexto.stroke();
