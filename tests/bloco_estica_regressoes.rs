@@ -241,6 +241,107 @@ fn titulo_maiusculo_moldura_abraca_a_linha_inteira() {
     assert!(area.altura >= 25.0, "editado encolheu a caixa: {area:?}");
 }
 
+#[test]
+fn moldura_cresce_pela_largura_digitada_com_tracking_sem_adiantar() {
+    let formato = Formatacao {
+        tamanho: 16.0,
+        espacamento_letras: 1.75,
+        escala_horizontal: 0.82,
+        alinhamento: Alinhamento::Centro,
+        ..Formatacao::default()
+    };
+    let largura_original = reflow::largura_texto("AB", &formato);
+    let mut bloco = Bloco {
+        pagina: 0,
+        pagina_original: 0,
+        area: Retangulo::new(100.0, 120.0, largura_original, 20.0),
+        texto_original: "AB".into(),
+        texto: "ABC".into(),
+        formato: formato.clone(),
+        formato_original: formato.clone(),
+        fonte_original: None,
+        fonte_recurso: None,
+        trechos: Vec::new(),
+        trechos_originais: Vec::new(),
+        deslocamento: (0.0, 0.0),
+        largura_extra: 0.0,
+        ordem_desenho: usize::MAX,
+        largura_pagina: 595.0,
+        quebras_originais: Vec::new(),
+        ancoras_linhas: Vec::new(),
+        marcado: false,
+    };
+
+    let primeira = reflow::area_bloco(&bloco);
+    let centro_original = 100.0 + bloco.largura_atual() / 2.0;
+    assert!((primeira.largura - (reflow::largura_texto("ABC", &formato) + 2.0)).abs() < 0.01);
+    assert!(
+        (primeira.x + primeira.largura / 2.0 - centro_original).abs() < 0.01,
+        "o centro da moldura saiu do centro original: {primeira:?}"
+    );
+
+    bloco.texto = "ABCD".into();
+    let segunda = reflow::area_bloco(&bloco);
+    let incremento_tinta =
+        reflow::largura_texto("ABCD", &formato) - reflow::largura_texto("ABC", &formato);
+    assert!((segunda.largura - primeira.largura - incremento_tinta).abs() < 0.01);
+    assert!(
+        (segunda.x + segunda.largura / 2.0 - centro_original).abs() < 0.01,
+        "o centro mudou ao digitar: {segunda:?}"
+    );
+}
+
+#[test]
+fn texto_editado_quebra_antes_da_margem_configurada() {
+    let formato = Formatacao {
+        tamanho: 12.0,
+        ..Formatacao::default()
+    };
+    let mut bloco = Bloco {
+        pagina: 0,
+        pagina_original: 0,
+        area: Retangulo::new(300.0, 120.0, 100.0, 16.0),
+        texto_original: "W".into(),
+        texto: "W".repeat(48),
+        formato: formato.clone(),
+        formato_original: formato,
+        fonte_original: None,
+        fonte_recurso: None,
+        trechos: Vec::new(),
+        trechos_originais: Vec::new(),
+        deslocamento: (0.0, 0.0),
+        largura_extra: 0.0,
+        ordem_desenho: usize::MAX,
+        largura_pagina: 612.0,
+        quebras_originais: Vec::new(),
+        ancoras_linhas: Vec::new(),
+        marcado: false,
+    };
+    let margens = Margens {
+        esquerda: 72.0,
+        direita: 100.0,
+        ..Margens::default()
+    };
+    let largura_maxima = bloco.largura_pagina - margens.direita - bloco.area.x;
+    let largura_quebra =
+        reflow::limitar_largura_margens(&bloco, reflow::largura_bloco(&bloco), margens);
+    assert!(largura_quebra <= largura_maxima + 1e-9);
+    assert!(reflow::linhas_bloco_com_margens(&bloco, margens) > 1);
+    let area = reflow::area_bloco_com_margens(&bloco, margens);
+    assert!(area.direita() <= bloco.largura_pagina - margens.direita + 1e-9);
+
+    // Uma margem maior reduz a largura de linha no mesmo bloco.
+    bloco.texto.push('W');
+    let margens_maiores = Margens {
+        direita: 150.0,
+        ..margens
+    };
+    assert!(
+        reflow::limitar_largura_margens(&bloco, reflow::largura_bloco(&bloco), margens_maiores,)
+            < largura_quebra
+    );
+}
+
 /// Fotos registradas (editar × sair): segmento curto "29"
 /// crescendo muito separava do digitado ao sair — a
 /// primeira linha ficava só o original e o resto descia.
@@ -308,4 +409,93 @@ fn segmento_curto_crescendo_nao_separa_do_digitado() {
     let quebradas = reflow::linhas_do_bloco(&bloco, largura, &formato, &medir);
     assert_eq!(quebradas[0].texto, bloco.texto_original);
     assert_eq!(quebradas[1].texto, "ooooooo");
+}
+
+#[test]
+fn quebra_de_linha_preserva_largura_que_cresceu_ao_digitar() {
+    let formato = Formatacao {
+        tamanho: 14.0,
+        alinhamento: Alinhamento::Esquerda,
+        ..Formatacao::default()
+    };
+    let original = "Frase curta";
+    let primeira_linha = "Frase curta que cresceu antes do Enter";
+    let mut bloco = Bloco {
+        pagina: 0,
+        pagina_original: 0,
+        area: Retangulo::new(80.0, 150.0, reflow::largura_texto(original, &formato), 16.0),
+        texto_original: original.into(),
+        texto: format!("{primeira_linha}\nsegunda linha"),
+        formato: formato.clone(),
+        formato_original: formato.clone(),
+        fonte_original: None,
+        fonte_recurso: None,
+        trechos: Vec::new(),
+        trechos_originais: Vec::new(),
+        deslocamento: (0.0, 0.0),
+        largura_extra: 0.0,
+        ordem_desenho: usize::MAX,
+        largura_pagina: 595.0,
+        quebras_originais: Vec::new(),
+        ancoras_linhas: Vec::new(),
+        marcado: false,
+    };
+
+    let largura_digitada = reflow::largura_texto(primeira_linha, &formato) + 2.0;
+    let area = reflow::area_bloco(&bloco);
+    assert!(
+        area.largura >= largura_digitada - 0.01,
+        "Enter encolheu o bloco para a largura original: {area:?}"
+    );
+    assert!(area.altura >= formato.altura_linha() * 2.0 - 0.01);
+
+    // Digitar mais na segunda linha mantém a largura da linha maior,
+    // sem prender o bloco à largura curtinha da frase original.
+    bloco.texto.push_str(" também cresceu");
+    let area_depois = reflow::area_bloco(&bloco);
+    assert!(area_depois.largura >= largura_digitada - 0.01);
+}
+
+#[test]
+fn moldura_cresce_quando_texto_quebra_na_margem_da_folha() {
+    let formato = Formatacao {
+        tamanho: 14.0,
+        ..Formatacao::default()
+    };
+    let original = "Termo";
+    let mut bloco = Bloco {
+        pagina: 0,
+        pagina_original: 0,
+        area: Retangulo::new(80.0, 150.0, reflow::largura_texto(original, &formato), 16.0),
+        texto_original: original.into(),
+        texto: "Termo de admissão e consentimento de acolhimento ".repeat(4),
+        formato: formato.clone(),
+        formato_original: formato,
+        fonte_original: None,
+        fonte_recurso: None,
+        trechos: Vec::new(),
+        trechos_originais: Vec::new(),
+        deslocamento: (0.0, 0.0),
+        largura_extra: 0.0,
+        ordem_desenho: usize::MAX,
+        largura_pagina: 400.0,
+        quebras_originais: Vec::new(),
+        ancoras_linhas: Vec::new(),
+        marcado: false,
+    };
+    // Várias linhas refluídas sem Enter também precisam expandir a moldura.
+    let margens = Margens {
+        esquerda: 72.0,
+        direita: 72.0,
+        ..Margens::default()
+    };
+    let linhas = reflow::linhas_bloco_com_margens(&bloco, margens);
+    assert!(linhas > 1);
+    let area = reflow::area_bloco_com_margens(&bloco, margens);
+    assert!(area.altura >= linhas as f64 * bloco.formato.altura_linha() - 0.01);
+
+    bloco.texto.push_str("\nmais uma linha");
+    let linhas = reflow::linhas_bloco_com_margens(&bloco, margens);
+    let area = reflow::area_bloco_com_margens(&bloco, margens);
+    assert!(area.altura >= linhas as f64 * bloco.formato.altura_linha() - 0.01);
 }

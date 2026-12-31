@@ -304,6 +304,7 @@ pub(super) fn desenhar_coberturas(
             desenhar_texto_bloco(
                 contexto,
                 bloco,
+                a.estado.margens,
                 desloc,
                 limite,
                 fonte_tela.as_deref(),
@@ -333,7 +334,7 @@ pub(super) fn desenhar_coberturas(
             // da caixa por dentro (respiro pra letra não
             // cortar, título condensado) sem a área crescer.
             let desloc = deslocamentos.get(&i).copied().unwrap_or(0.0);
-            let area = reflow::area_bloco(bloco);
+            let area = reflow::area_bloco_com_margens(bloco, a.estado.margens);
             let mut altura_bloco = area.altura;
             // Bloco editado que estourou a margem de baixo
             // continua na página nova da cópia: a moldura para

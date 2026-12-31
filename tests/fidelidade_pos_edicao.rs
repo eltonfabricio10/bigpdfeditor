@@ -275,7 +275,9 @@ fn titulo_centrado_curto_que_cresce_expande_sem_quebrar() {
     // Centro preservado: expande pros dois lados.
     assert!(((x + largura / 2.0) - (263.3 + 84.4 / 2.0)).abs() < 0.01);
     let area = reflow::area_bloco(&b);
-    assert!((area.x - x).abs() < 0.01 && (area.largura - largura).abs() < 0.01);
+    let tinta = reflow::largura_texto(&b.texto, &b.formato);
+    assert!(area.largura >= tinta + 1.99 && area.largura <= tinta + 2.01);
+    assert!((area.x + area.largura / 2.0 - (x + largura / 2.0)).abs() < 0.01);
 }
 
 #[test]

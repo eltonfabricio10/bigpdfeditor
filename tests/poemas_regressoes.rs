@@ -221,10 +221,17 @@ fn css_editor_sem_word_spacing() {
 fn cobertura_faixa_densa_nao_pinta_cor_da_letra() {
     // Título grosso (Aula 29): faixa do meio dominada pela
     // letra pintava faixa azul sobre editor/prévia.
-    let fonte = std::fs::read_to_string("src/ui/tela/previa_cache.rs").unwrap();
+    let fonte = std::fs::read_to_string("src/cor_fundo.rs").unwrap();
     assert!(fonte.contains("fuga > 0.3"));
     let salvamento = std::fs::read_to_string("src/salvamento.rs").unwrap();
     assert!(salvamento.contains("letras_novas"));
+}
+
+#[test]
+fn editor_de_bloco_nao_sobrepoe_foco_azul_a_borda_laranja() {
+    let css = std::fs::read_to_string("src/ui/janela/construcao/idioma_css.rs").unwrap();
+    assert!(css.contains(".campo-folha:focus-visible"));
+    assert!(!css.contains(".bloco-folha:focus-visible"));
 }
 
 #[test]

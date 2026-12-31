@@ -58,6 +58,10 @@ pub(super) fn quebrar_interno(
             }
             // Palavra gigante: corta em pedaços que cabem.
             let mut resto = palavra;
+            // Início do pedaço que ainda não foi pra linha: os
+            // cortes (gigante ou hífen) consomem a palavra por
+            // partes e cada parte nasce no índice dela.
+            let mut inicio_resto = inicio_palavra;
             loop {
                 // Palavra gigante: medir o resto inteiro a cada
                 // pedaço viraria O(n²). Corta direto.
@@ -77,9 +81,10 @@ pub(super) fn quebrar_interno(
                     linhas.push(LinhaQuebrada {
                         texto: pedaco.to_string(),
                         primeira,
-                        inicio: inicio_palavra,
+                        inicio: inicio_resto,
                     });
                     primeira = false;
+                    inicio_resto += pedaco.chars().count();
                     resto = sobra;
                     if resto.is_empty() {
                         break;
@@ -94,13 +99,47 @@ pub(super) fn quebrar_interno(
                 };
                 if largura_atual + extra <= limite_de(primeira) {
                     if atual.is_empty() {
-                        atual_inicio = inicio_palavra;
+                        atual_inicio = inicio_resto;
                     } else {
                         atual.push(' ');
                     }
                     atual.push_str(resto);
                     largura_atual += extra;
                     break;
+                }
+                // Quebra depois de hífen, igual ao editor: o
+                // Pango quebra palavra composta no hífen que
+                // couber na linha; o guloso de só-espaço jogava
+                // a palavra inteira pra linha seguinte e a cópia
+                // quebrava em ponto diferente do que o editor
+                // mostrava.
+                if let Some((pedaco, sobra)) = corte_no_hifen(
+                    resto,
+                    largura_atual,
+                    if atual.is_empty() {
+                        0.0
+                    } else {
+                        largura_espaco
+                    },
+                    limite_de(primeira),
+                    medir,
+                ) {
+                    if atual.is_empty() {
+                        atual_inicio = inicio_resto;
+                    } else {
+                        atual.push(' ');
+                    }
+                    atual.push_str(pedaco);
+                    linhas.push(LinhaQuebrada {
+                        texto: std::mem::take(&mut atual),
+                        primeira,
+                        inicio: atual_inicio,
+                    });
+                    primeira = false;
+                    largura_atual = 0.0;
+                    inicio_resto += pedaco.chars().count();
+                    resto = sobra;
+                    continue;
                 }
                 if !atual.is_empty() {
                     linhas.push(LinhaQuebrada {
@@ -118,9 +157,10 @@ pub(super) fn quebrar_interno(
                 linhas.push(LinhaQuebrada {
                     texto: pedaco.to_string(),
                     primeira,
-                    inicio: inicio_palavra,
+                    inicio: inicio_resto,
                 });
                 primeira = false;
+                inicio_resto += pedaco.chars().count();
                 resto = sobra;
                 if resto.is_empty() {
                     break;
@@ -169,6 +209,49 @@ pub(super) fn quebrar_interno(
         });
     }
     linhas
+}
+
+/// Maior pedaço de `resto` que termina num hífen (ou travessão)
+/// e cabe na linha junto do que já tem: `gasto_atual` é a tinta
+/// da linha atual e `espaco_ate` o espaço antes da palavra (0
+/// quando a linha começa nela). `None` quando não há hífen que
+/// preste — pedaço vazio, sobra vazia ou nada que caiba — e aí
+/// vale a quebra por espaço/palavra inteira de sempre.
+fn corte_no_hifen<'a>(
+    resto: &'a str,
+    gasto_atual: f64,
+    espaco_ate: f64,
+    limite: f64,
+    medir: &dyn Fn(&str) -> f64,
+) -> Option<(&'a str, &'a str)> {
+    // Índices logo depois de cada hífen, do maior pro menor: o
+    // primeiro que cabe é o pedaço (poucos candidatos por
+    // palavra, não é a linha inteira de novo).
+    let mut cortes: Vec<usize> = resto
+        .char_indices()
+        .filter_map(|(i, c)| {
+            if matches!(c, '-' | '–' | '—') {
+                Some(i + c.len_utf8())
+            } else {
+                None
+            }
+        })
+        .collect();
+    cortes.reverse();
+    for corte in cortes {
+        if corte == 0 || corte >= resto.len() {
+            continue;
+        }
+        let pedaco = &resto[..corte];
+        let sobra = &resto[corte..];
+        if sobra.trim().is_empty() {
+            continue;
+        }
+        if gasto_atual + espaco_ate + medir(pedaco) <= limite {
+            return Some((pedaco, sobra));
+        }
+    }
+    None
 }
 
 fn maior_pedaco_medido(

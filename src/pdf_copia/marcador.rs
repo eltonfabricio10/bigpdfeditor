@@ -25,6 +25,10 @@ pub(super) fn envolver_marcador(
     }
     let mut propriedades = Dictionary::new();
     propriedades.set(
+        "ActualText",
+        Object::String(texto_marcador.clone(), lopdf::StringFormat::Hexadecimal),
+    );
+    propriedades.set(
         "BPETexto",
         Object::String(texto_marcador, lopdf::StringFormat::Hexadecimal),
     );

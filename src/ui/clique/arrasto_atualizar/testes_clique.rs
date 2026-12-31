@@ -23,6 +23,26 @@ pub(in super::super) fn margem_so_pega_no_traco_e_arrasta_em_cm() {
 }
 
 #[test]
+pub(in super::super) fn alca_do_bloco_coincidindo_com_margem_continua_arrastavel() {
+    let margens = bigpdfeditor::modelo::Margens::default();
+    let pagina = (595.0, 842.0);
+    let area = bigpdfeditor::modelo::Retangulo::new(margens.esquerda, 180.0, 160.0, 24.0);
+    let x = area.x;
+    let y = area.y + area.altura / 2.0;
+    assert_eq!(
+        super::margem_sob_cursor(margens, pagina, x, y, 5.0),
+        Some(2),
+        "o ponto também pertence à guia de margem"
+    );
+    assert_eq!(
+        super::super::alca_largura_bloco(area, x, y, 12.0),
+        -1,
+        "a alça esquerda do bloco deve continuar detectável"
+    );
+    // comecar_arrasto testa esta alça antes de consultar a guia.
+}
+
+#[test]
 pub(in super::super) fn rolagem_na_borda_acelera_e_fora_para() {
     assert_eq!(super::velocidade_rolagem(100.0), 0.0);
     assert!(super::velocidade_rolagem(50.0) > 0.0);

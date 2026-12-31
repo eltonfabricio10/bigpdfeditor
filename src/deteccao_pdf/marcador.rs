@@ -44,6 +44,9 @@ pub(super) fn aplicar_marcadores_lista(
         }) {
             bloco.texto = marcador.texto.clone();
             bloco.texto_original = marcador.texto.clone();
+            if let Some(area) = area_marcador {
+                bloco.area = area;
+            }
             if !marcador.ancoras.is_empty() {
                 bloco.ancoras_linhas = marcador.ancoras.clone();
             }

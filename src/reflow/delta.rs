@@ -167,14 +167,10 @@ pub fn linhas_bloco(bloco: &Bloco) -> usize {
 /// palavra pra baixo: usá-la na moldura fazia a seleção
 /// pós-edição maior e deslocada da prévia (Aula 29, foto
 /// registrada; a linha de baixo, sem editar, estava certa).
-/// Geometria efetiva (x, largura) da linha única que
-/// cresceu editando: a caixa expandida ancorada pelo
-/// alinhamento (centro expande pros dois lados, direita
-/// ancora à direita). Editor, prévia, cópia e seleção usam
-/// a mesma — expandir só a largura de quebra mantendo o x
-/// fazia o título centrado vazar pra direita editando e
-/// quebrar ao sair. Parágrafo e linha sem crescimento
-/// ficam na área atual.
+/// Geometria para quebra/desenho (x, largura) da linha única
+/// que cresceu editando. Inclui a folga mínima de quebra;
+/// `area_bloco` mede a moldura pela tinta com 2 pt de respiro,
+/// para ela não avançar além do texto digitado.
 pub fn geometria_bloco_com(bloco: &Bloco, medir: &dyn Fn(&str, &Formatacao) -> f64) -> (f64, f64) {
     let x = bloco.area.x + bloco.deslocamento.0;
     let atual = bloco.largura_atual();
@@ -251,6 +247,7 @@ pub fn area_bloco(bloco: &Bloco) -> Retangulo {
     // indevido, e conta do texto original — digitar a mais
     // não estica a caixa (Aula 29: o x encosta na borda).
     let largura = if !bloco.texto_original.contains('\n')
+        && !bloco.texto.contains('\n')
         && linhas_originais_bloco(bloco) <= 1.0
         && bloco.largura_extra == 0.0
         && !bloco.eh_inserido()
@@ -262,17 +259,34 @@ pub fn area_bloco(bloco: &Bloco) -> Retangulo {
         let medido =
             largura_texto(&bloco.texto_original, &formato) * escala_trechos(bloco, &formato);
         bloco.largura_atual().max(medido)
+    } else if bloco.foi_editado()
+        && bloco.texto.contains('\n')
+        && linhas_originais_bloco(bloco) <= 1.0
+        && bloco.largura_extra == 0.0
+        && !bloco.eh_inserido()
+    {
+        // A primeira linha pode ter crescido horizontalmente
+        // antes de o usuário inserir Enter. Preservar sua largura
+        // medida; voltar à área original fazia o texto novo virar
+        // uma coluna estreita no meio do bloco.
+        let mut formato = bloco.formato.clone();
+        if formato.nome_fonte.is_none() {
+            formato.nome_fonte = bloco.fonte_original.clone();
+        }
+        let escala = escala_trechos(bloco, &formato);
+        bloco
+            .texto
+            .lines()
+            .map(|linha| largura_texto(linha, &formato) * escala + 2.0)
+            .fold(bloco.largura_atual(), f64::max)
     } else {
         bloco.largura_atual()
     };
-    // Linha única editada que expandiu pra caber: a caixa
-    // é a geometria efetiva (mesma da prévia/editor), não a
-    // área estreita original com o texto vazando dela.
-    let (mut geo_x, mut geo_largura) = geometria_bloco(bloco);
-    let mut moldura_expandida = false;
-    // Durante a edição, a folga de quebra pode manter a geometria antiga
-    // mesmo com uma palavra nova visível além da borda. A moldura deve
-    // abraçar a linha digitada enquanto ela couber na página.
+    // A moldura acompanha a tinta medida do texto editado, com
+    // apenas 2 pt de respiro. `largura_bloco_com` inclui a folga
+    // de quebra de 2% + 2 pt; usá-la aqui fazia a borda laranja
+    // avançar demais à frente do texto. Tc/Tz e trechos de tamanho
+    // entram na medição da mesma forma que no desenho.
     if bloco.foi_editado()
         && !bloco.texto.contains('\n')
         && linhas_originais_bloco(bloco) <= 1.0
@@ -287,52 +301,134 @@ pub fn area_bloco(bloco: &Bloco) -> Retangulo {
             largura_texto(&bloco.texto_original, &formato) * escala_trechos(bloco, &formato);
         if !ancora_linha_unica(bloco, original / 0.98 + 2.0) {
             let digitado = largura_texto(&bloco.texto, &formato) * escala_trechos(bloco, &formato);
-            let ampliada = (digitado + 2.0).min(disponivel_linha_unica(bloco));
-            if ampliada > geo_largura {
-                let x = bloco.area.x + bloco.deslocamento.0;
-                let atual = bloco.largura_atual();
-                geo_x = match bloco.formato.alinhamento {
-                    crate::modelo::Alinhamento::Centro => x + (atual - ampliada) / 2.0,
-                    crate::modelo::Alinhamento::Direita => x + atual - ampliada,
-                    _ => x,
+            let ampliada = (digitado + 2.0)
+                .min(disponivel_linha_unica(bloco))
+                .max(largura);
+            if ampliada > largura {
+                let origem = bloco.area.x + bloco.deslocamento.0;
+                let x = match bloco.formato.alinhamento {
+                    crate::modelo::Alinhamento::Centro => {
+                        origem + (bloco.largura_atual() - ampliada) / 2.0
+                    }
+                    crate::modelo::Alinhamento::Direita => {
+                        origem + bloco.largura_atual() - ampliada
+                    }
+                    _ => origem,
                 };
-                geo_largura = ampliada;
-                moldura_expandida = true;
+                return Retangulo::new(x, y_area_bloco(bloco, altura_base), ampliada, altura);
             }
         }
     }
-    // Só quando cresceu de verdade: um fio a mais (x no
-    // rótulo) não estica a caixa, como antes. Mas palavra
-    // nova depois de espaço estica já na primeira letra:
-    // esperar passar de 1,2 tamanho fazia a borda só
-    // esticar na segunda letra digitada (foto registrada:
-    // espaço + "t" fora da moldura).
-    let palavra_nova = bloco
-        .texto
-        .strip_prefix(&bloco.texto_original)
-        .is_some_and(|resto| resto.starts_with(char::is_whitespace) && !resto.trim().is_empty());
-    let (x, largura) = if bloco.foi_editado()
-        && (moldura_expandida
-            || geo_largura > largura + bloco.formato.tamanho * 1.2
-            || (palavra_nova && geo_largura > largura))
-    {
-        (geo_x, geo_largura)
-    } else {
-        (bloco.area.x + bloco.deslocamento.0, largura)
-    };
     // Caixa de uma linha centrada na tinta reconhecida:
     // área alta demais não pendura pra baixo cobrindo a
     // vizinha (foto "Cana") e área baixa demais sobe o
     // topo pra abraçar acento e maiúscula (título
     // registrado). Crescer pra baixo parte dessa base.
-    let y = bloco.area.y
+    let origem_x = bloco.area.x + bloco.deslocamento.0;
+    let x = if bloco.foi_editado()
+        && bloco.texto.contains('\n')
+        && linhas_originais_bloco(bloco) <= 1.0
+        && largura > bloco.largura_atual()
+    {
+        match bloco.formato.alinhamento {
+            Alinhamento::Centro => origem_x + (bloco.largura_atual() - largura) / 2.0,
+            Alinhamento::Direita => origem_x + bloco.largura_atual() - largura,
+            _ => origem_x,
+        }
+    } else {
+        origem_x
+    };
+    Retangulo::new(x, y_area_bloco(bloco, altura_base), largura, altura)
+}
+
+fn y_area_bloco(bloco: &Bloco, altura_base: f64) -> f64 {
+    bloco.area.y
         + bloco.deslocamento.1
         + if linhas_originais_bloco(bloco) <= 1.0 && !bloco.eh_inserido() {
             (bloco.area.altura - altura_base) / 2.0
         } else {
             0.0
+        }
+}
+
+/// Largura que pode receber texto sem passar pelas margens de
+/// layout da página. O limite só se aplica a texto editado ou
+/// inserido; conteúdo original permanece nas coordenadas do PDF.
+pub fn limitar_largura_margens(
+    bloco: &Bloco,
+    largura: f64,
+    margens: crate::modelo::Margens,
+) -> f64 {
+    if !bloco.foi_editado() || bloco.largura_pagina <= 0.0 || !largura.is_finite() {
+        return largura;
+    }
+    let x = bloco.area.x + bloco.deslocamento.0;
+    let direita = bloco.largura_pagina - margens.direita;
+    let disponivel = match bloco.formato.alinhamento {
+        Alinhamento::Centro => {
+            let centro = x + bloco.largura_atual() / 2.0;
+            2.0 * (centro - margens.esquerda).min(direita - centro)
+        }
+        Alinhamento::Direita => x + bloco.largura_atual() - margens.esquerda,
+        _ => direita - x,
+    };
+    largura.min(disponivel.max(1.0))
+}
+
+/// Linhas finais respeitando as margens configuradas. Usado
+/// pela tela e pelo salvamento para quebrar no mesmo limite.
+pub fn linhas_bloco_com_margens(bloco: &Bloco, margens: crate::modelo::Margens) -> usize {
+    let mut formato = bloco.formato.clone();
+    if formato.nome_fonte.is_none() {
+        formato.nome_fonte = bloco.fonte_original.clone();
+    }
+    let escala = escala_trechos(bloco, &formato);
+    let largura = limitar_largura_margens(bloco, largura_bloco(bloco), margens);
+    linhas_do_bloco(bloco, largura, &formato, &|t| {
+        largura_texto(t, &formato) * escala
+    })
+    .len()
+}
+
+/// Área de moldura limitada à margem, mantendo a âncora do
+/// texto à esquerda, no centro ou à direita.
+pub fn area_bloco_com_margens(bloco: &Bloco, margens: crate::modelo::Margens) -> Retangulo {
+    let mut area = area_bloco(bloco);
+    if bloco.foi_editado() {
+        // A área base pode medir as linhas sem o limite de margem,
+        // enquanto o desenho e o editor já quebram nesse limite.
+        // A moldura acompanha a mesma contagem para não cortar a
+        // segunda/terceira linha após editar texto longo.
+        let originais = linhas_originais_bloco(bloco);
+        let linha = bloco.formato.altura_linha();
+        let linhas = linhas_bloco_com_margens(bloco, margens) as f64;
+        let base = if originais <= 1.0 && !bloco.eh_inserido() {
+            bloco.area.altura.clamp(linha, linha * 1.15)
+        } else {
+            bloco.area.altura
         };
-    Retangulo::new(x, y, largura, altura)
+        let altura = if bloco.eh_inserido() {
+            (linhas * linha).max(linha)
+        } else if bloco.texto.trim().is_empty() {
+            let quebras = bloco.texto.matches('\n').count() as f64;
+            let excesso = (quebras - (originais - 1.0)).max(0.0);
+            base + excesso * linha
+        } else {
+            base + (linhas - originais).max(0.0) * linha
+        };
+        area.altura = area.altura.max(altura);
+    }
+    let largura = limitar_largura_margens(bloco, area.largura, margens);
+    let diferenca = area.largura - largura;
+    if diferenca > 0.0 {
+        match bloco.formato.alinhamento {
+            Alinhamento::Centro => area.x += diferenca / 2.0,
+            Alinhamento::Direita => area.x += diferenca,
+            _ => {}
+        }
+        area.largura = largura;
+    }
+    area
 }
 
 /// Altura do editor do parágrafo: clicar pra editar NÃO

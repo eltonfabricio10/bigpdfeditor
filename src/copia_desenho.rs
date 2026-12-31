@@ -34,6 +34,11 @@ pub(crate) struct LinhaDesenho<'a> {
 pub(crate) struct Tela {
     pub(crate) ops: Vec<Operation>,
     altura_pagina: f64,
+    /// Página ORIGINAL renderizada, pra pintar as coberturas com
+    /// a cor do fundo que estava ali (mesma amostragem da tela).
+    /// `None` (sem motor, página extra em branco): cobertura
+    /// branca, como sempre foi.
+    pub(crate) fundo: Option<std::sync::Arc<crate::cor_fundo::PaginaRenderizada>>,
 }
 
 // Só impls nos submódulos: nada pra reexportar.

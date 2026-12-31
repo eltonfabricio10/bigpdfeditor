@@ -64,6 +64,7 @@ pub(super) fn reconstruir_pagina(
     reconstruir: bool,
     grupos: &[Grupo],
     areas_limpas_form: &[Retangulo],
+    fundos: &crate::cor_fundo::Fundos,
 ) -> Reconstruido {
     let mut editado_info: Vec<Editado> = Vec::new();
     for &i in editados {
@@ -117,13 +118,27 @@ pub(super) fn reconstruir_pagina(
                 pronta
             };
         }
-        let escala = reflow::escala_trechos(bloco, &bloco.formato);
-        let linhas = reflow::linhas_do_bloco(
-            bloco,
-            reflow::largura_bloco_com(bloco, &|t, f| fonte.largura(t, f)),
-            &bloco.formato,
-            &|t| fonte.largura(t, &bloco.formato) * escala,
-        );
+        // Quebra medida na mesma conta da prévia: letra nova fora
+        // da tabela do original mede na reserva da família
+        // candidata do nome original (o editor mede nela). A
+        // cópia media 0,5 em fixo nesses caracteres e quebrava
+        // a linha em ponto diferente do que o editor mostrava.
+        let mut formato_medida = bloco.formato.clone();
+        if formato_medida.nome_fonte.is_none() {
+            formato_medida.nome_fonte = bloco.fonte_original.clone();
+        }
+        let escala = reflow::escala_trechos(bloco, &formato_medida);
+        let largura_quebra = reflow::largura_bloco_com(bloco, &|t, f| {
+            let mut f = f.clone();
+            if f.nome_fonte.is_none() {
+                f.nome_fonte = formato_medida.nome_fonte.clone();
+            }
+            fonte.largura(t, &f)
+        });
+        let largura_quebra = reflow::limitar_largura_margens(bloco, largura_quebra, estado.margens);
+        let linhas = reflow::linhas_do_bloco(bloco, largura_quebra, &bloco.formato, &|t| {
+            fonte.largura(t, &formato_medida) * escala
+        });
         // Delta: mesma conta da prévia
         // (reflow::delta_empurra) — empurra só quando o
         // terreno é seguro; obstáculo original aqui são os
@@ -197,6 +212,9 @@ pub(super) fn reconstruir_pagina(
     // Itens de página extra: (página, y ordenação, ops)
     let mut itens_extra: BTreeMap<usize, Vec<(f64, Vec<Operation>)>> = BTreeMap::new();
     let mut tela = Tela::new(altura_pag);
+    // Página original renderizada: as coberturas desta página
+    // saem com a cor do fundo que estava ali, igual à tela.
+    tela.fundo = fundos.da_pagina(indice);
     let mut ops_base: Vec<Operation> = Vec::new();
     let mut inseriu_redesenho: Vec<usize> = Vec::new();
 
@@ -737,7 +755,11 @@ pub(super) fn reconstruir_pagina(
                     && !areas_limpas_form.contains(&bloco.area)
                 {
                     let mut cobertura = Tela::new(altura_pag);
-                    cobertura.cobrir(bloco.area);
+                    cobertura.fundo = fundos.da_pagina(indice);
+                    // Faixa a faixa com a cor de cada fundo: a
+                    // tela pinta assim (`cores_bloco`); branco
+                    // aqui deixava buraco em célula colorida.
+                    cobertura.cobrir_faixas(bloco.area);
                     let ctm = conteudo::ctm_final_ops(&ops_base);
                     ops_base.extend(neutralizar_ctm(cobertura.ops, ctm));
                 }
@@ -762,7 +784,7 @@ pub(super) fn reconstruir_pagina(
                 continue;
             }
             if let Some(orig) = &imagem.original {
-                tela.cobrir(orig.area);
+                tela.cobrir_perto(orig.area);
             }
             if !imagem.apagada && !imagem.rgba.is_empty() {
                 let nome = nome_livre(

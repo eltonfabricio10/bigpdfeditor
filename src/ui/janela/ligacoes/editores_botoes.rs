@@ -98,6 +98,7 @@ pub(super) fn ligar_editores_botoes(app: &Compartilhado, widgets: &Tela, botoes:
         let app = app.clone();
         let widgets2 = widgets.clone();
         let pendente: Rc<RefCell<Option<gtk4::glib::SourceId>>> = Rc::new(RefCell::new(None));
+        let posicionamento_pendente = Rc::new(std::cell::Cell::new(false));
         widgets.texto.buffer().connect_changed(move |buffer| {
             if widgets2.sincronizando.get() {
                 return;
@@ -128,8 +129,21 @@ pub(super) fn ligar_editores_botoes(app: &Compartilhado, widgets: &Tela, botoes:
                     }
                 }
             }
-            posicionar_editores(&app, &widgets2);
-            widgets2.area.queue_draw();
+            // `changed` pode disparar durante a inserção do GTK.
+            // Reposicionar aqui pode trocar o texto do buffer enquanto
+            // GTK ainda mantém iteradores da operação de digitação,
+            // emitindo "Invalid text buffer iterator". Um idle executa
+            // assim que a operação atual terminar e usa o estado mais novo.
+            if !posicionamento_pendente.replace(true) {
+                let app = app.clone();
+                let widgets2 = widgets2.clone();
+                let posicionamento_pendente = posicionamento_pendente.clone();
+                gtk4::glib::idle_add_local_once(move || {
+                    posicionamento_pendente.set(false);
+                    posicionar_editores(&app, &widgets2);
+                    widgets2.area.queue_draw();
+                });
+            }
             // Throttle, não debounce que reinicia: segurando
             // a tecla (muitos 9), reiniciar a cada tecla
             // adiava pra sempre. Com um disparo pendente,

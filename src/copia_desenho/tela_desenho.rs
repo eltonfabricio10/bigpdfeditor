@@ -8,6 +8,7 @@ impl Tela {
         Self {
             ops: Vec::new(),
             altura_pagina,
+            fundo: None,
         }
     }
     pub(crate) fn op(&mut self, operador: &str, operandos: Vec<Object>) {
@@ -16,9 +17,16 @@ impl Tela {
     pub(crate) fn y_pdf(&self, y_topo: f64) -> f64 {
         self.altura_pagina - y_topo
     }
+    /// Cobertura branca: campo trocado, X desmarcado — a tela
+    /// pinta esses com a mediana da página, que só deixa de ser
+    /// branca durante um reflow; no arquivo, branco.
     pub(crate) fn cobrir(&mut self, area: Retangulo) {
+        self.cobrir_cor(area, crate::cor_fundo::BRANCO);
+    }
+    /// Cobertura na cor dada.
+    pub(crate) fn cobrir_cor(&mut self, area: Retangulo, cor: crate::cor_fundo::Cor) {
         self.op("q", vec![]);
-        self.op("rg", vec![real(1.0), real(1.0), real(1.0)]);
+        self.op("rg", vec![real(cor.0), real(cor.1), real(cor.2)]);
         self.op(
             "re",
             vec![
@@ -30,6 +38,37 @@ impl Tela {
         );
         self.op("f", vec![]);
         self.op("Q", vec![]);
+    }
+    /// Cobertura de imagem original mexida: a cor do fundo perto
+    /// dela, amostrada da página original — igual à tela
+    /// (`cores_imagem`). Foto sobre painel cinza não deixa um
+    /// retângulo branco no lugar na cópia.
+    pub(crate) fn cobrir_perto(&mut self, area: Retangulo) {
+        let cor = self
+            .fundo
+            .as_ref()
+            .and_then(|pagina| pagina.cor_fundo_perto(area.y, area.baixo()))
+            .unwrap_or(crate::cor_fundo::BRANCO);
+        self.cobrir_cor(area, cor);
+    }
+    /// Cobertura de bloco editado sem grupo no fluxo: faixa a
+    /// faixa com a cor dominante de cada uma, igual à tela
+    /// (`cores_bloco`) — pauta cinza atrás do verso não vira
+    /// buraco branco. Sem página amostrada, branca.
+    pub(crate) fn cobrir_faixas(&mut self, area: Retangulo) {
+        let Some(pagina) = self.fundo.clone() else {
+            self.cobrir(area);
+            return;
+        };
+        let fundo = pagina
+            .cor_fundo_perto(area.y, area.baixo())
+            .unwrap_or(crate::cor_fundo::BRANCO);
+        for (dy, altura_faixa, cor) in
+            pagina.cores_fundo_faixas(area.x, area.direita(), area.y, area.baixo(), fundo)
+        {
+            let faixa = Retangulo::new(area.x, area.y + dy, area.largura, altura_faixa);
+            self.cobrir_cor(faixa, cor);
+        }
     }
     /// Sombra da imagem: retângulo cinza deslocado atrás dela.
     /// Suavidade espalha em camadas cada vez mais claras.
@@ -90,6 +129,11 @@ impl Tela {
         if let Some(cor) = forma.preenchimento {
             self.op("rg", vec![real(cor.r), real(cor.g), real(cor.b)]);
         }
+        // Junção e ponta redondas, igual à tela (LineJoin/LineCap
+        // Round): sem isso o canto do triângulo e a base da seta
+        // saíam afiados no arquivo e arredondados na tela.
+        self.op("j", vec![real(1.0)]);
+        self.op("J", vec![real(1.0)]);
         self.op("w", vec![real(forma.espessura.max(0.1))]);
         let fechar = forma.preenchimento.is_some()
             && !matches!(forma.tipo, TipoForma::Linha | TipoForma::Seta);
@@ -285,7 +329,29 @@ impl Tela {
         if (escala - 1.0).abs() > 0.005 {
             self.op("Tz", vec![real(escala * 100.0)]);
         }
-        let tw = espacamento + formato.espacamento_palavras / escala;
+        // Em subsetas, U+0020 às vezes aponta para GID 0 ou para um
+        // glifo de avanço zero. O código do glifo desenha um quadrado;
+        // omitimos esse byte e reservamos a largura no TJ abaixo.
+        let omitir_glifo_espaco = espaco_sem_glifo(fonte);
+        let espaco_sem_avanco = if linha.contains(' ') && omitir_glifo_espaco {
+            let largura = match &fonte.codificador {
+                Codificador::Glifos(sistema) => Some(sistema.largura(' ')),
+                _ => fonte
+                    .larguras
+                    .as_ref()
+                    .and_then(|larguras| larguras.get(&' '))
+                    .copied(),
+            }
+            .filter(|largura| *largura > 0.0);
+            largura
+                .map(|largura| largura * formato.tamanho * escala)
+                .unwrap_or_else(|| {
+                    crate::reflow::largura_reserva(' ', formato) * formato.tamanho * escala
+                })
+        } else {
+            0.0
+        };
+        let tw = espacamento + formato.espacamento_palavras / escala + espaco_sem_avanco / escala;
         // Sem op Tw/Tc: ajuste TJ depois de cada espaço e
         // kern TJ entre letras da palavra (abaixo) entregam
         // o espaçamento em qualquer fonte. Tw somava de novo
@@ -317,6 +383,14 @@ impl Tela {
             for (i, parte) in linha.split_inclusive(' ').enumerate() {
                 if i > 0 {
                     pedacos.push(real(ajuste));
+                }
+                let parte = if omitir_glifo_espaco {
+                    parte.strip_suffix(' ').unwrap_or(parte)
+                } else {
+                    parte
+                };
+                if parte.is_empty() {
+                    continue;
                 }
                 if kern.abs() > 0.01 {
                     // Kern só entre letras da palavra: nunca
@@ -504,5 +578,103 @@ impl Tela {
         self.op("cm", cm.iter().map(|v| real(*v)).collect());
         self.op("Do", vec![Object::Name(nome.as_bytes().to_vec())]);
         self.op("Q", vec![]);
+    }
+}
+
+fn espaco_sem_glifo(fonte: &FontePronta) -> bool {
+    match &fonte.codificador {
+        Codificador::Glifos(sistema) => sistema
+            .glifo(' ')
+            .is_none_or(|gid| gid == 0 || sistema.largura(' ') <= 0.0),
+        Codificador::Mapa(mapa) => {
+            mapa.get(&' ')
+                .is_none_or(|codigo| codigo.iter().all(|b| *b == 0) || codigo.as_slice() == b"?")
+                || fonte
+                    .larguras
+                    .as_ref()
+                    .and_then(|larguras| larguras.get(&' '))
+                    .is_some_and(|largura| *largura <= 0.0)
+        }
+        Codificador::WinAnsi | Codificador::Mundial(_) => false,
+    }
+}
+
+#[cfg(test)]
+mod testes_espaco_glifo_zero {
+    use super::*;
+    use crate::fonte::Codificador;
+    use std::collections::HashMap;
+    use std::sync::Arc;
+
+    fn fonte_teste_espaco_zero() -> FontePronta {
+        FontePronta {
+            apelido: "Fteste".into(),
+            codificador: Codificador::Mapa(Arc::new(HashMap::from([
+                ('a', vec![97]),
+                ('b', vec![98]),
+                (' ', vec![0]),
+            ]))),
+            larguras: Some(Arc::new(HashMap::from([
+                ('a', 0.5),
+                ('b', 0.5),
+                (' ', 0.0),
+            ]))),
+            descricao: "teste".into(),
+            engrossar: 0.0,
+        }
+    }
+
+    #[test]
+    fn espaco_sem_glifo_avanca_sem_emitir_codigo_zero() {
+        let fonte = fonte_teste_espaco_zero();
+        let formato = Formatacao {
+            tamanho: 20.0,
+            ..Formatacao::default()
+        };
+        let mut tela = Tela::new(200.0);
+        tela.texto(&LinhaDesenho {
+            x: 10.0,
+            y_topo: 20.0,
+            largura: 100.0,
+            linha: "a b",
+            formato: &formato,
+            fonte: &fonte,
+            ultima: true,
+            elevacao: 0.0,
+            tamanho_base: 0.0,
+        });
+
+        let itens = tela
+            .ops
+            .iter()
+            .filter(|op| op.operator == "TJ")
+            .find_map(|op| match op.operands.first() {
+                Some(Object::Array(itens)) => Some(itens),
+                _ => None,
+            })
+            .expect("espaço sem glifo precisa de TJ");
+        assert!(
+            itens
+                .iter()
+                .any(|item| matches!(item, Object::Real(v) if *v < -1.0))
+        );
+        assert!(
+            itens
+                .iter()
+                .all(|item| !matches!(item, Object::String(bytes, _) if bytes == &[0])),
+            "o código .notdef do espaço foi emitido"
+        );
+    }
+
+    #[test]
+    fn espaco_com_codigo_fallback_interceptado() {
+        let fonte = FontePronta {
+            apelido: "Fteste".into(),
+            codificador: Codificador::Mapa(Arc::new(HashMap::from([(' ', vec![b'?'])]))),
+            larguras: None,
+            descricao: "teste subset incompleto".into(),
+            engrossar: 0.0,
+        };
+        assert!(espaco_sem_glifo(&fonte));
     }
 }

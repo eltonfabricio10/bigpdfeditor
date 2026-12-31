@@ -209,21 +209,96 @@ fn largura_moldada_cache(texto: &str, formato: &Formatacao) -> Option<f64> {
 
 /// Largura (fração do tamanho) do caractere na fonte
 /// reserva genérica da família, em cache.
-fn largura_reserva(c: char, formato: &Formatacao) -> f64 {
+/// Fonte de reserva de um estilo: a família candidata do nome
+/// original quando o formato a traz (`nome_fonte` do bloco
+/// original), senão a genérica da classe. É a mesma família que
+/// a cópia embute pra letra nova fora do subset — prévia e cópia
+/// têm de medir a letra nova na MESMA fonte pra quebrar igual.
+fn reserva_do_estilo(
+    formato: &Formatacao,
+) -> Option<std::sync::Arc<crate::fonte_sistema::FonteSistema>> {
     use std::collections::HashMap;
     use std::sync::{Mutex, OnceLock};
-    type Cache = Mutex<HashMap<(u8, bool, bool, char), f64>>;
+    type Cache = HashMap<
+        (u8, Option<String>, bool, bool),
+        Option<std::sync::Arc<crate::fonte_sistema::FonteSistema>>,
+    >;
+    static CACHE: OnceLock<Mutex<Cache>> = OnceLock::new();
+    let candidata = formato
+        .nome_fonte
+        .as_deref()
+        .map(crate::fonte_tela::familia_candidata);
+    let chave = (
+        formato.familia as u8,
+        candidata.clone(),
+        formato.negrito,
+        formato.italico,
+    );
+    let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    if let Ok(guardado) = cache.lock()
+        && let Some(fonte) = guardado.get(&chave)
+    {
+        return fonte.clone();
+    }
+    // Candidata resolvida direto, sem passar pelo registro das
+    // embutidas: o nome da candidata pode coincidir com nome de
+    // registro, e a reserva aqui é fonte do sistema, não a
+    // extraída do PDF (que não tem o glifo — é por isso que
+    // estamos na reserva).
+    let fonte = candidata
+        .as_deref()
+        .and_then(|nome| {
+            crate::fonte_sistema::localizar_formatacao(
+                formato.familia,
+                Some(nome),
+                formato.negrito,
+                formato.italico,
+            )
+        })
+        .or_else(|| {
+            crate::fonte_sistema::localizar_formatacao(
+                formato.familia,
+                None,
+                formato.negrito,
+                formato.italico,
+            )
+        })
+        .map(std::sync::Arc::new);
+    if let Ok(mut guardado) = cache.lock() {
+        if guardado.len() > 256 {
+            guardado.clear();
+        }
+        guardado.insert(chave, fonte.clone());
+    }
+    fonte
+}
+
+/// Largura de reserva de um caractere fora do estilo medido:
+/// família candidata do original quando conhecida, senão a
+/// genérica da classe — igual à que a cópia embute.
+pub fn largura_reserva(c: char, formato: &Formatacao) -> f64 {
+    use std::collections::HashMap;
+    use std::sync::{Mutex, OnceLock};
+    type Cache = Mutex<HashMap<(u8, Option<String>, bool, bool, char), f64>>;
     static CACHE: OnceLock<Cache> = OnceLock::new();
-    let chave = (formato.familia as u8, formato.negrito, formato.italico, c);
+    let candidata = formato
+        .nome_fonte
+        .as_deref()
+        .map(crate::fonte_tela::familia_candidata);
+    let chave = (
+        formato.familia as u8,
+        candidata,
+        formato.negrito,
+        formato.italico,
+        c,
+    );
     let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
     if let Ok(guardado) = cache.lock()
         && let Some(largura) = guardado.get(&chave)
     {
         return *largura;
     }
-    let mut generico = formato.clone();
-    generico.nome_fonte = None;
-    let largura = fonte_do_estilo(&generico)
+    let largura = reserva_do_estilo(formato)
         .and_then(|fonte| fonte.glifo(c).map(|gid| fonte.largura_glifo(gid)))
         .unwrap_or_else(|| fracao_char(c, formato.familia));
     if let Ok(mut guardado) = cache.lock() {

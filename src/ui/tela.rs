@@ -76,7 +76,7 @@ pub(super) fn decisao_bloco(a: &App, indice: usize) -> reflow::DecisaoEmpurra {
     if bloco.eh_inserido() || !bloco.foi_editado() || bloco.texto.trim().is_empty() {
         return sem_decisao;
     }
-    let linhas = reflow::linhas_bloco(bloco);
+    let linhas = reflow::linhas_bloco_com_margens(bloco, a.estado.margens);
     let pagina = bloco.pagina_original;
     let obstaculos: Vec<Retangulo> = a
         .imagens_originais

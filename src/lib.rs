@@ -10,6 +10,7 @@ pub mod cifrado;
 pub mod config;
 pub mod conteudo;
 pub mod copia_desenho;
+pub mod cor_fundo;
 pub mod data;
 pub mod deteccao;
 pub mod deteccao_pdf;

@@ -236,7 +236,7 @@ pub(in super::super::super) fn instalar_css() {
          .bloco-folha { background: transparent; border: none; \
          border-radius: 2px; padding: 0; outline: none; box-shadow: none; } \
          .bloco-folha text { background: transparent; } \
-         .campo-folha:focus-visible, .bloco-folha:focus-visible { \
+         .campo-folha:focus-visible { \
            outline: 2px solid @accent_bg_color; outline-offset: 1px; } \
          .fundo-folha, .fundo-folha viewport { background: #8c8f93; } \
          .tela-vazia { background-color: @window_bg_color; color: @window_fg_color; } \

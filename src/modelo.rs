@@ -414,6 +414,31 @@ pub fn base_campo(area: Retangulo, _tamanho: f64) -> f64 {
     area.baixo() - 2.0
 }
 
+/// Respiro lateral do texto preenchido: a tinta começa 2 pt
+/// depois da borda esquerda reconhecida do campo, e o texto
+/// longo encolhe até caber na largura menos ele. Tela e cópia
+/// usam o mesmo valor — a cópia desenhava colada na borda, 2 pt
+/// à esquerda do que a tela mostrava, e encolhia para uma
+/// largura que a tela não encolhia.
+pub const RESPIRO_CAMPO: f64 = 2.0;
+
+/// Tamanho do texto de campo depois de encolher pra caber na
+/// largura (o formato original se já cabe). Mesma conta na
+/// tela e na cópia: texto longo encolhe nos dois lados — nunca
+/// maior na tela e menor no arquivo.
+pub fn tamanho_campo_cabendo(
+    formato: &Formatacao,
+    largura_campo: f64,
+    largura_texto: f64,
+) -> Formatacao {
+    let mut formato = formato.clone();
+    let largura_util = (largura_campo - RESPIRO_CAMPO).max(1.0);
+    if largura_texto > largura_util && largura_texto > 0.0 {
+        formato.tamanho = (formato.tamanho * largura_util / largura_texto).max(6.0);
+    }
+    formato
+}
+
 /// Caixinha de marcar X.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Caixinha {

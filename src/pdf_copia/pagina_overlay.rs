@@ -93,15 +93,16 @@ pub(super) fn desenhar_overlay(
         };
         let y = campo.area.y + campo.deslocamento.1 + desloc_campo;
         // Texto longo encolhe até caber na linha (sem vazar da
-        // margem); quebras de linha viram espaço no campo.
+        // margem); quebras de linha viram espaço no campo. Mesma
+        // conta da tela (`tamanho_campo_cabendo`).
         let texto_limpo = campo.texto.replace(['\n', '\r', '\t'], " ");
-        let mut formato = campo.formato.clone();
-        let largura_texto = fonte.largura(&texto_limpo, &formato);
-        if largura_texto > campo.area.largura && largura_texto > 0.0 {
-            formato.tamanho = (formato.tamanho * campo.area.largura / largura_texto).max(6.0);
-        }
+        let largura_texto = fonte.largura(&texto_limpo, &campo.formato);
+        let formato =
+            crate::modelo::tamanho_campo_cabendo(&campo.formato, campo.area.largura, largura_texto);
+        // Mesmo respiro de 2 pt da tela: a cópia desenhava
+        // colada na borda esquerda.
         let (x, largura, texto, formato) = (
-            campo.area.x + campo.deslocamento.0,
+            campo.area_texto().x + crate::modelo::RESPIRO_CAMPO,
             campo.area.largura,
             texto_limpo,
             formato,
@@ -151,9 +152,12 @@ pub(super) fn desenhar_overlay(
             y,
             area.altura,
             &|t: &mut Tela, y_destino: f64| {
+                // Base do número em 0,88 da altura da caixinha,
+                // igual à tela (antes saía em 0,825 — um pouco
+                // mais alto no arquivo do que na tela).
                 t.texto(&LinhaDesenho {
                     x: area.x - 6.0,
-                    y_topo: y_destino,
+                    y_topo: y_destino + area.altura * 0.88 - formato.tamanho * 0.75,
                     largura: area.largura + 12.0,
                     linha: &texto,
                     formato: &formato,
@@ -236,7 +240,7 @@ pub(super) fn desenhar_overlay(
         if let Some(original_area) = imagem.cobrir_original
             && (!imagem.rgba.is_empty() || imagem.apagada)
         {
-            tela.cobrir(original_area.deslocado(0.0, desloc_overlay(original_area.y)));
+            tela.cobrir_perto(original_area.deslocado(0.0, desloc_overlay(original_area.y)));
         }
     }
     // --- Imagens novas (assinatura, inseridas) e original
@@ -257,7 +261,7 @@ pub(super) fn desenhar_overlay(
         if let Some(original_area) = imagem.cobrir_original
             && imagem.cobrir_pagina.map(|p| p == indice).unwrap_or(true)
         {
-            tela.cobrir(original_area.deslocado(0.0, desloc_overlay(original_area.y)));
+            tela.cobrir_perto(original_area.deslocado(0.0, desloc_overlay(original_area.y)));
         }
         if imagem.apagada {
             continue;

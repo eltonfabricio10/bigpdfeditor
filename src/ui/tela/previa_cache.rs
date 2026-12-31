@@ -156,59 +156,19 @@ pub(in super::super) fn guardar_superficie_imagem(
     }
 }
 
-/// Cor dominante de uma linha de pixels (BGRA pré-multiplicado,
-/// alfa cheio porque a página é pintada sobre branco) e que
-/// fração da linha foge dela — linha de texto tem muita fuga,
-/// linha de fundo quase nenhuma, borda vertical pouquíssima.
+/// Cor dominante de uma linha de pixels — algoritmo no núcleo
+/// (`cor_fundo::cor_dominante_linha`), o mesmo que a cópia usa
+/// pra pintar as coberturas.
 pub(super) fn cor_dominante_linha(linha: &[u8], passo_x: usize) -> ((f64, f64, f64), f64) {
-    // Baldes de 4 bits por canal: fundo de verdade concentra,
-    // antialias de letra espalha. Só os baldes tocados entram
-    // na lista — zerar 4096 baldes por linha custava mais que
-    // amostrar a linha.
-    let mut amostras: Vec<(u8, u8, u8)> = Vec::new();
-    let mut baldes: Vec<(usize, u32, u64, u64, u64)> = Vec::new();
-    for px in linha.as_chunks::<4>().0.iter().step_by(passo_x.max(1)) {
-        let (b, g, r) = (px[0], px[1], px[2]);
-        amostras.push((r, g, b));
-        let chave = (((r >> 4) as usize) << 8) | (((g >> 4) as usize) << 4) | (b >> 4) as usize;
-        match baldes.iter_mut().find(|balde| balde.0 == chave) {
-            Some(balde) => {
-                balde.1 += 1;
-                balde.2 += r as u64;
-                balde.3 += g as u64;
-                balde.4 += b as u64;
-            }
-            None => baldes.push((chave, 1, r as u64, g as u64, b as u64)),
-        }
-    }
-    if amostras.is_empty() {
-        return ((1.0, 1.0, 1.0), 0.0);
-    }
-    let &(_, n, sr, sg, sb) = baldes.iter().max_by_key(|b| b.1).unwrap();
-    let cor = (
-        sr as f64 / n as f64,
-        sg as f64 / n as f64,
-        sb as f64 / n as f64,
-    );
-    let fuga = amostras
-        .iter()
-        .filter(|&&(r, g, b)| {
-            (r as f64 - cor.0).abs() > 36.0
-                || (g as f64 - cor.1).abs() > 36.0
-                || (b as f64 - cor.2).abs() > 36.0
-        })
-        .count();
-    (
-        (cor.0 / 255.0, cor.1 / 255.0, cor.2 / 255.0),
-        fuga as f64 / amostras.len() as f64,
-    )
+    bigpdfeditor::cor_fundo::cor_dominante_linha(linha, passo_x)
 }
 
 /// Cor de fundo perto de uma área (linha logo acima ou logo
 /// abaixo dela, a mais limpa das duas). É a cor da cobertura
 /// que apaga o texto/imagem original: parágrafo dentro de
 /// célula colorida não pode virar buraco branco — ou da cor
-/// mediana da página — ao editar.
+/// mediana da página — ao editar. Mesma conta da cópia
+/// (`cor_fundo::cor_fundo_perto_em`).
 pub(super) fn cor_fundo_perto(
     superficie: &mut cairo::ImageSurface,
     topo: f64,
@@ -217,30 +177,13 @@ pub(super) fn cor_fundo_perto(
 ) -> Option<(f64, f64, f64)> {
     superficie.flush();
     let fator = superficie.device_scale().0.max(0.1);
-    let (largura_px, altura_px, passo) =
-        (superficie.width(), superficie.height(), superficie.stride());
-    if largura_px <= 0 || altura_px <= 0 || passo <= 0 {
-        return None;
-    }
+    let largura_px = superficie.width();
+    let altura_px = superficie.height();
+    let passo = superficie.stride().max(0) as usize;
     let dados = superficie.data().ok()?;
-    let passo_x = ((largura_px / 256).max(1)) as usize;
-    let mut melhor: Option<(f64, (f64, f64, f64))> = None;
-    for y_pt in [topo - 4.0, pe + 4.0] {
-        let y = (y_pt * zoom * fator).round() as i32;
-        if y < 0 || y >= altura_px {
-            continue;
-        }
-        let inicio = (y * passo) as usize;
-        let Some(linha) = dados.get(inicio..inicio + (largura_px * 4) as usize) else {
-            continue;
-        };
-        let (cor, fuga) = cor_dominante_linha(linha, passo_x);
-        if melhor.map(|(f, _)| fuga < f).unwrap_or(true) {
-            melhor = Some((fuga, cor));
-        }
-    }
-    // Linha dominada por desenho não é fundo confiável.
-    melhor.filter(|(fuga, _)| *fuga <= 0.5).map(|(_, cor)| cor)
+    bigpdfeditor::cor_fundo::cor_fundo_perto_em(
+        &dados, largura_px, altura_px, passo, fator, zoom, topo, pe,
+    )
 }
 
 /// Fundo em faixas horizontais dentro da área: pauta com
@@ -260,65 +203,20 @@ pub(super) fn cores_fundo_faixas(
     zoom: f64,
     fundo: (f64, f64, f64),
 ) -> FaixasCor {
+    // Mesma conta da cópia (`cor_fundo::cores_fundo_faixas_em`):
+    // a cobertura do bloco editado sai nas mesmas cores na
+    // tela e no arquivo salvo.
     superficie.flush();
     let fator = superficie.device_scale().0.max(0.1);
-    let (largura_px, altura_px, passo) =
-        (superficie.width(), superficie.height(), superficie.stride());
-    if largura_px <= 0 || altura_px <= 0 || passo <= 0 || pe <= topo {
-        return Vec::new();
-    }
+    let largura_px = superficie.width();
+    let altura_px = superficie.height();
+    let passo = superficie.stride().max(0) as usize;
     let Ok(dados) = superficie.data() else {
         return Vec::new();
     };
-    let passo_x = ((largura_px / 256).max(1)) as usize;
-    let faixa: f64 = 6.0;
-    let mut resultado = Vec::new();
-    let mut y = topo;
-    while y < pe {
-        let altura_faixa = faixa.min(pe - y);
-        let y_px = ((y + altura_faixa / 2.0) * zoom * fator).round() as i32;
-        if y_px >= 0 && y_px < altura_px {
-            // Só o trecho x do bloco: amostrar a página
-            // inteira pegava a margem branca e a faixa
-            // cinza da pauta virava buraco branco.
-            let x0 = ((esquerda * zoom * fator).round() as i32).clamp(0, largura_px);
-            let x1 = ((direita * zoom * fator).round() as i32).clamp(x0, largura_px);
-            let inicio = (y_px * passo + x0 * 4) as usize;
-            let fim = (y_px * passo + x1 * 4) as usize;
-            if fim > inicio
-                && let Some(linha) = dados.get(inicio..fim)
-            {
-                // Faixa densa de texto (título grosso):
-                // pular a faixa deixava a faixa do meio do
-                // original aparecendo por baixo do editor
-                // (Aula 29 espremido). Cor dominante da
-                // faixa cobre igual; pauta cinza continua
-                // dominante atrás do verso.
-                let (cor, fuga) = cor_dominante_linha(linha, passo_x);
-                // Fuga alta = faixa é o próprio texto
-                // denso; dominante seria a cor da letra e
-                // pintava uma faixa azul. Fundo de perto
-                // cobre; pauta cinza tem fuga baixa e
-                // mantém a cor dela.
-                // Faixa do topo do título grosso: dominante
-                // é a cor da letra (azul) com fuga baixa —
-                // pintava a barra azul sobre o 999. Cor longe
-                // do fundo de perto não é fundo: é letra.
-                let distancia_fundo = ((cor.0 - fundo.0).powi(2)
-                    + (cor.1 - fundo.1).powi(2)
-                    + (cor.2 - fundo.2).powi(2))
-                .sqrt();
-                let cor = if fuga > 0.3 || distancia_fundo > 0.35 {
-                    fundo
-                } else {
-                    cor
-                };
-                resultado.push((y - topo, altura_faixa, cor));
-            }
-        }
-        y += faixa;
-    }
-    resultado
+    bigpdfeditor::cor_fundo::cores_fundo_faixas_em(
+        &dados, largura_px, altura_px, passo, fator, esquerda, direita, topo, pe, zoom, fundo,
+    )
 }
 
 /// Une retângulos que se sobrepõem num só. Furos de

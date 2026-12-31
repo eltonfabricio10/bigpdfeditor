@@ -156,6 +156,7 @@ pub(in super::super) fn imagem_original_mexida(a: &App, original: &ImagemOrigina
 pub(in super::super) fn desenhar_texto_bloco(
     contexto: &cairo::Context,
     bloco: &Bloco,
+    margens: Margens,
     desloc: f64,
     limite: f64,
     fonte_tela: Option<&str>,
@@ -180,7 +181,11 @@ pub(in super::super) fn desenhar_texto_bloco(
     };
     let linhas = reflow::linhas_do_bloco(
         bloco,
-        reflow::largura_bloco_com(bloco, &medir_tela),
+        reflow::limitar_largura_margens(
+            bloco,
+            reflow::largura_bloco_com(bloco, &medir_tela),
+            margens,
+        ),
         &formato_medida,
         &|t| reflow::largura_texto(t, &formato_medida) * escala,
     );

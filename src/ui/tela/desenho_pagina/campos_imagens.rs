@@ -86,15 +86,27 @@ pub(super) fn desenhar_campos_imagens(
                     && campo.texto == campo.texto_original
                     && campo.deslocamento == (0.0, 0.0))
             {
+                // Mesma conta da cópia: quebras de linha viram
+                // espaço e texto longo encolhe até caber na
+                // largura do campo (menos o respiro) — na tela
+                // ele vazava da borda e no arquivo saía menor
+                // do que o usuário tinha visto.
+                let texto_limpo = campo.texto.replace(['\n', '\r', '\t'], " ");
+                let formato = bigpdfeditor::modelo::tamanho_campo_cabendo(
+                    &campo.formato,
+                    texto_area.largura,
+                    bigpdfeditor::reflow::largura_texto(&texto_limpo, &campo.formato),
+                );
                 desenhar_linha_texto(
                     contexto,
-                    texto_area.x + 2.0,
+                    texto_area.x + bigpdfeditor::modelo::RESPIRO_CAMPO,
                     // Base assentada na linha impressa (pé da
-                    // área), igual digitando e na cópia.
-                    campo.base_texto() + desloc - campo.formato.tamanho * 0.75,
+                    // área), igual digitando e na cópia — no
+                    // tamanho final, inclusive encolhido.
+                    campo.base_texto() + desloc - formato.tamanho * 0.75,
                     texto_area.largura,
-                    &campo.texto,
-                    &campo.formato,
+                    &texto_limpo,
+                    &formato,
                     true,
                 );
             }

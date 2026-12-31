@@ -528,8 +528,42 @@ pub(in super::super) fn comecar_arrasto(
         a.arrasto = Some(arrasto);
         return true;
     }
+    // Alça de largura do bloco selecionado (1 clique
+    // seleciona, arrastar a lateral estica/diminui). Fica
+    // antes das guias: se a alça encostar na margem, o bloco
+    // continua sendo o alvo do arrasto.
+    if let Selecao::Bloco(i) = a.selecao
+        && a.mesa == super::super::janela::Mesa::Editar
+        && a.pode_modificar()
+        && !a.editando_bloco
+        && let Some(bloco) = a.estado.blocos.get(i)
+        && bloco.pagina == pagina
+        && !bloco.apagado()
+    {
+        let deslocamentos = deslocamentos_blocos(&a);
+        let desloc = deslocamentos.get(&i).copied().unwrap_or(0.0);
+        // Mesma área da moldura nos três estados.
+        let area = reflow::area_bloco_com_margens(bloco, a.estado.margens).deslocado(0.0, desloc);
+        let alcance = 12.0 / a.zoom.max(0.1);
+        let dir = super::alca_largura_bloco(area, x, y, alcance);
+        if dir != 0 {
+            let mut arrasto = arrasto_base(
+                super::super::janela::TipoArrasto::Bloco(i),
+                area,
+                pagina,
+                inicio,
+            );
+            arrasto.redimensionando = true;
+            arrasto.alca = (dir, 0);
+            // (largura_extra inicial, deslocamento.x inicial)
+            arrasto.desloc_inicial = (bloco.largura_extra, bloco.deslocamento.0);
+            a.arrasto = Some(arrasto);
+            return true;
+        }
+    }
     // Linha de margem (grupo Layout): só pega no traço dela,
-    // na mesa Editar e com permissão de modificar.
+    // na mesa Editar e com permissão de modificar. Só chega
+    // aqui se uma alça de bloco não tomou o ponto.
     if a.mostrar_margens && a.mesa == super::super::janela::Mesa::Editar && a.pode_modificar() {
         let tamanho = a.tamanhos.get(pagina).copied().unwrap_or((595.0, 842.0));
         if let Some(qual) =
@@ -549,37 +583,6 @@ pub(in super::super) fn comecar_arrasto(
             );
             arrasto.desloc_inicial = (inicial, 0.0);
             a.margem_hover = Some(qual);
-            a.arrasto = Some(arrasto);
-            return true;
-        }
-    }
-    // Alça de largura do bloco selecionado (1 clique
-    // seleciona, arrastar a lateral estica/diminui).
-    if let Selecao::Bloco(i) = a.selecao
-        && a.mesa == super::super::janela::Mesa::Editar
-        && a.pode_modificar()
-        && !a.editando_bloco
-        && let Some(bloco) = a.estado.blocos.get(i)
-        && bloco.pagina == pagina
-        && !bloco.apagado()
-    {
-        let deslocamentos = deslocamentos_blocos(&a);
-        let desloc = deslocamentos.get(&i).copied().unwrap_or(0.0);
-        // Mesma área da moldura nos três estados.
-        let area = reflow::area_bloco(bloco).deslocado(0.0, desloc);
-        let alcance = 12.0 / a.zoom.max(0.1);
-        let dir = super::alca_largura_bloco(area, x, y, alcance);
-        if dir != 0 {
-            let mut arrasto = arrasto_base(
-                super::super::janela::TipoArrasto::Bloco(i),
-                area,
-                pagina,
-                inicio,
-            );
-            arrasto.redimensionando = true;
-            arrasto.alca = (dir, 0);
-            // (largura_extra inicial, deslocamento.x inicial)
-            arrasto.desloc_inicial = (bloco.largura_extra, bloco.deslocamento.0);
             a.arrasto = Some(arrasto);
             return true;
         }

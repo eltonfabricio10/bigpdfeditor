@@ -74,6 +74,7 @@ pub(super) fn finalizar_pagina(
             ));
             let ctm = conteudo::ctm_final_ops(&ops_base);
             ops_base.extend(neutralizar_ctm(tela.ops, ctm));
+            equilibrar_marcadores_conteudo(&mut ops_base);
             substituir_conteudo(
                 doc,
                 pagina_id,
@@ -129,4 +130,51 @@ pub(super) fn finalizar_pagina(
         }
     }
     Ok(())
+}
+
+/// A reconstrução por grupos pode separar um BDC/BMC do EMC original
+/// que o fecha. Deixa o fluxo de marcação balanceado antes de serializar:
+/// descarta fechamentos órfãos e fecha escopos ainda abertos no fim.
+fn equilibrar_marcadores_conteudo(ops: &mut Vec<Operation>) {
+    let mut profundidade = 0usize;
+    let mut equilibradas = Vec::with_capacity(ops.len());
+    for op in ops.drain(..) {
+        match op.operator.as_str() {
+            "BDC" | "BMC" => {
+                profundidade += 1;
+                equilibradas.push(op);
+            }
+            "EMC" if profundidade > 0 => {
+                profundidade -= 1;
+                equilibradas.push(op);
+            }
+            "EMC" => {}
+            _ => equilibradas.push(op),
+        }
+    }
+    equilibradas.extend((0..profundidade).map(|_| Operation::new("EMC", vec![])));
+    *ops = equilibradas;
+}
+
+#[cfg(test)]
+mod testes_marcadores_conteudo {
+    use super::equilibrar_marcadores_conteudo;
+    use lopdf::content::Operation;
+
+    #[test]
+    fn descarta_emc_orfao_e_fecha_marcador_aberto() {
+        let mut ops = vec![
+            Operation::new("BDC", vec![]),
+            Operation::new("EMC", vec![]),
+            Operation::new("EMC", vec![]),
+            Operation::new("BMC", vec![]),
+        ];
+        equilibrar_marcadores_conteudo(&mut ops);
+        assert_eq!(
+            ops.iter()
+                .map(|op| op.operator.as_str())
+                .collect::<Vec<_>>(),
+            ["BDC", "EMC", "BMC", "EMC"]
+        );
+    }
 }

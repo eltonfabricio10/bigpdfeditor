@@ -421,6 +421,11 @@ pub fn salvar_copia_opcoes(
         }
     }
     let estado = &estado_convertido;
+    // Cor de fundo das coberturas (foto original mexida, bloco
+    // editado sem grupo no fluxo): mesma amostragem da tela,
+    // sobre a página original renderizada pelo PDFium. Sem o
+    // motor, as coberturas seguem brancas, como sempre foram.
+    let fundos = crate::cor_fundo::carregar(original, opcoes.senha, &finais, estado);
     // Assinatura digital no original: avisa no relatório.
     let assinatura_digital = tem_assinatura_digital(&doc, &paginas);
     let mut relatorio = Relatorio {
@@ -536,6 +541,7 @@ pub fn salvar_copia_opcoes(
             reconstruir,
             &grupos,
             &areas_limpas_form,
+            &fundos,
         );
         desenhar_overlay(
             &mut doc,

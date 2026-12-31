@@ -175,7 +175,7 @@ pub(super) fn preparar_pagina<'a>(
             })
             .map(|&i| {
                 let bloco = &estado.blocos[i];
-                let linhas = crate::reflow::linhas_bloco(bloco);
+                let linhas = crate::reflow::linhas_bloco_com_margens(bloco, estado.margens);
                 let delta = crate::reflow::delta_empurra(
                     estado,
                     i,

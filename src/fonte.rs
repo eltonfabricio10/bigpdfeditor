@@ -108,8 +108,19 @@ impl FontePronta {
             if natural <= 0.0 && texto.chars().any(|c| !c.is_whitespace()) {
                 return crate::reflow::largura_texto(texto, formato);
             }
+            // Mesma conta do reflow::largura_texto: o Tc mora
+            // entre letras da palavra (pares sem espaço), não
+            // depois do espaço nem no fim — o desenho aplica o
+            // kern TJ por par. Medir por caractere contava um
+            // Tc a mais por linha e a cópia alinhava deslocada
+            // da prévia.
+            let pares = texto
+                .chars()
+                .zip(texto.chars().skip(1))
+                .filter(|(a, b)| *a != ' ' && *b != ' ')
+                .count() as f64;
             return natural * formato.escala_horizontal.clamp(0.1, 4.0)
-                + formato.espacamento_letras * texto.chars().count() as f64
+                + formato.espacamento_letras * pares
                 + formato.espacamento_palavras * texto.matches(' ').count() as f64;
         }
         crate::reflow::largura_texto(texto, formato)
@@ -149,7 +160,13 @@ impl FontePronta {
                             .get(&c)
                             .copied()
                             .filter(|l| *l > 0.0)
-                            .unwrap_or(0.5)
+                            // Letra fora da tabela do original mede
+                            // na reserva real da prévia (a mesma que
+                            // a cópia embute pra ela): 0,5 em fixo
+                            // deslocava a quebra da cópia do ponto
+                            // que o editor mostrava — CJK media
+                            // metade e a linha transbordava a caixa.
+                            .unwrap_or_else(|| crate::reflow::largura_reserva(c, formato))
                     })
                     .sum::<f64>()
                     * formato.tamanho
@@ -341,10 +358,12 @@ impl FonteOriginal {
             // glifo do subset está vazio (Gabarito real:
             // "página" saía com caixa). Mapa promete,
             // subset não entrega: caractere fora do texto
-            // original nunca reutiliza a original inteira.
+            // original nunca reutiliza a original inteira. Espaço
+            // também precisa de prova: alguns ToUnicode incluem
+            // U+0020 embora CIDToGIDMap aponte para GID 0, e o
+            // PDFium desenha um quadrado no lugar do espaço.
             if !texto_novo.chars().all(|c| {
-                c.is_whitespace()
-                    || texto_original.contains(c)
+                texto_original.contains(c)
                     || self
                         .glifos_desenhaveis
                         .as_ref()
@@ -433,7 +452,7 @@ pub fn analisar_original(
         .filter(|v| *v > 100.0 && *v < 1000.0)
         .map(|v| v / 1000.0);
     let peso = peso_descritor.unwrap_or_else(|| inferir_peso(&base_font, negrito));
-    let glifos_desenhaveis = glifos_desenhaveis(doc, &descritor, &codificador);
+    let glifos_desenhaveis = glifos_desenhaveis(doc, &dict, &descritor, &codificador);
     Some(FonteOriginal {
         base_font,
         familia,
@@ -477,6 +496,20 @@ pub fn analisar_original_em_qualquer_recurso(doc: &Document, nome: &str) -> Opti
         }
     }
     None
+}
+
+/// Base-14 de texto (Courier/Helvetica/Times)? Só nelas o chute
+/// de WinAnsi sem `/Encoding` é seguro: embutida pode ter
+/// codificação própria no cmap, e Symbol/ZapfDingbats têm a
+/// codificação delas — nessas, sem `/Encoding` não se reutiliza.
+fn eh_base14_texto(base_font: &[u8]) -> bool {
+    // Pelo primeiro membro do nome ("Times-Roman" → "Times"):
+    // pesos e estilos da base-14 vêm depois do hífen.
+    let nome = base_font
+        .split(|&b| b == b'-' || b == b',' || b == b'+')
+        .next()
+        .unwrap_or_default();
+    nome == b"Courier" || nome == b"Helvetica" || nome == b"Times"
 }
 
 fn analisar_simples(
@@ -569,8 +602,23 @@ fn analisar_simples(
             }
         }
         Err(_) => {
-            // Sem Encoding: fonte padrão do PDF usa WinAnsi na prática.
-            (Some(Codificador::WinAnsi), None)
+            // Sem /Encoding só assume WinAnsi na base-14 de
+            // texto (é o que a prática delas é). Embutida sem
+            // dicionário de codificação pode ter codificação
+            // própria no cmap: chutar WinAnsi re-codificava pra
+            // código errado e o glifo da cópia saía trocado em
+            // silêncio — sem reutilizar, a letra nova cai na
+            // equivalente (fonte trocada é visível, glifo
+            // trocado é mentira).
+            let base = dict
+                .get(b"BaseFont")
+                .and_then(|o| o.as_name())
+                .unwrap_or_default();
+            if eh_base14_texto(base) {
+                (Some(Codificador::WinAnsi), None)
+            } else {
+                (None, None)
+            }
         }
     }
 }
@@ -663,6 +711,7 @@ pub use crate::fonte_sistema::{
 /// na guarda conservadora do texto original).
 fn glifos_desenhaveis(
     doc: &Document,
+    fonte_dict: &Dictionary,
     descritor: &Dictionary,
     codificador: &Option<Codificador>,
 ) -> Option<std::collections::HashSet<char>> {
@@ -680,10 +729,80 @@ fn glifos_desenhaveis(
         return None;
     }
     let fonte = crate::fonte_sistema::ler_fonte(bytes, "original".into(), 0)?;
+    let cid_to_gid = fonte_dict
+        .get(b"DescendantFonts")
+        .ok()
+        .and_then(|o| resolver(doc, o).as_array().ok().cloned())
+        .and_then(|desc| desc.first().cloned())
+        .map(|desc| dicionario(doc, &desc));
+    let cmap_cid_para_gid = cid_to_gid
+        .as_ref()
+        .and_then(|desc| desc.get(b"CIDToGIDMap").ok())
+        .and_then(|o| resolver(doc, o).as_stream().ok())
+        .and_then(|stream| stream.decompressed_content().ok());
+    let identidade = cid_to_gid
+        .as_ref()
+        .and_then(|desc| desc.get(b"CIDToGIDMap").ok())
+        .is_none_or(|o| o.as_name().is_ok_and(|nome| nome == b"Identity"));
     Some(
-        mapa.keys()
-            .copied()
-            .filter(|c| fonte.glifo_desenhavel(*c))
+        mapa.iter()
+            .filter_map(|(c, codigo)| {
+                if !fonte.glifo_desenhavel(*c) {
+                    return None;
+                }
+                let cid = codigo
+                    .iter()
+                    .fold(0usize, |acc, byte| (acc << 8) | *byte as usize);
+                let gid = if identidade {
+                    u16::try_from(cid).ok()
+                } else {
+                    cid.checked_mul(2)
+                        .and_then(|indice| {
+                            cmap_cid_para_gid
+                                .as_ref()?
+                                .get(indice..indice + 2)?
+                                .try_into()
+                                .ok()
+                        })
+                        .map(u16::from_be_bytes)
+                };
+                let cmap_gid = fonte.glifo(*c);
+                (gid.is_some_and(|gid| gid != 0 && Some(gid) == cmap_gid)).then_some(*c)
+            })
             .collect(),
     )
+}
+
+#[cfg(test)]
+mod testes_fonte_subset_espaco {
+    use super::*;
+
+    #[test]
+    fn nao_reutiliza_subset_que_nao_prova_glifo_de_espaco() {
+        let fonte = FonteOriginal {
+            base_font: "ABCDEF+FonteTeste".into(),
+            familia: Familia::SemSerifa,
+            negrito: false,
+            italico: false,
+            peso: 400,
+            altura_x: None,
+            codificador: Some(Codificador::Mapa(Arc::new(HashMap::from([
+                ('C', vec![0, 1]),
+                ('U', vec![0, 2]),
+                ('R', vec![0, 3]),
+                ('Í', vec![0, 4]),
+                (' ', vec![0, 0]),
+            ])))),
+            larguras: None,
+            subset: true,
+            glifos_desenhaveis: Some(['C', 'U', 'R', 'Í'].into_iter().collect()),
+            id: None,
+        };
+
+        assert!(
+            fonte
+                .reutilizavel_para("CURRÍCULO TESTE", "CURRÍCULO")
+                .is_none()
+        );
+    }
 }

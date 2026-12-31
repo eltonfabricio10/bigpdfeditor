@@ -7,10 +7,17 @@ use super::*;
 // Igualdade textual entre blocos não estabelece propriedade do buffer.
 fn texto_para_editor(bloco: &Bloco, atual: &str, mesmo_bloco: bool) -> String {
     if mesmo_bloco {
-        atual.to_owned()
+        bigpdfeditor::modelo::aplicar_case_original(&bloco.texto_original, atual)
     } else {
         reflow::texto_abertura_editor(bloco)
     }
+}
+
+fn offset_case_original(texto_original: &str, texto: &str, offset: i32) -> i32 {
+    let prefixo: String = texto.chars().take(offset.max(0) as usize).collect();
+    bigpdfeditor::modelo::aplicar_case_original(texto_original, &prefixo)
+        .chars()
+        .count() as i32
 }
 
 pub(in super::super::super) fn invalidar_buffer_editor(widgets: &Tela) {
@@ -39,6 +46,7 @@ pub(in super::super::super) fn posicionar_editores(app: &Compartilhado, widgets:
         },
         Bloco {
             indice: usize,
+            texto_original: String,
             quebras: Vec<usize>,
             pos: (i32, i32, i32, i32),
             texto: String,
@@ -218,6 +226,8 @@ pub(in super::super::super) fn posicionar_editores(app: &Compartilhado, widgets:
                                 .max((largura_natural + 2.0).min(disponivel))
                         }
                     };
+                    let largura_editor =
+                        reflow::limitar_largura_margens(bloco, largura_editor, a.estado.margens);
                     // Linhas do bloco original também contam:
                     // caixa cortava a última linha quando a
                     // medida estimava menos linhas que a folha.
@@ -240,7 +250,7 @@ pub(in super::super::super) fn posicionar_editores(app: &Compartilhado, widgets:
                     // caixa só na altura da linha.
                     let altura_minima =
                         linhas_editor as f64 * bloco.formato.altura_linha() + 6.0 / a.zoom;
-                    let extra = (altura_minima - altura_editor).max(0.0);
+                    let extra_linhas = (altura_minima - altura_editor).max(0.0);
                     // Respiro pra cima só no título de 1
                     // linha: bloco que cresceu pra várias
                     // linhas digitando subia a caixa e a
@@ -253,10 +263,14 @@ pub(in super::super::super) fn posicionar_editores(app: &Compartilhado, widgets:
                     // e a primeira linha pulava em vez de o
                     // bloco só crescer pra baixo.
                     let margem_topo_px = if reflow::linhas_originais_bloco(bloco) <= 1.0 {
-                        (extra * 0.75 * a.zoom).round() as i32
+                        (extra_linhas * 0.75 * a.zoom).round() as i32
                     } else {
                         0
                     };
+                    // A margem de topo fica dentro do TextView. Somá-la
+                    // à altura evita que ela consuma o espaço da última
+                    // linha (texto visível cortado no pé da moldura).
+                    let extra = extra_linhas + margem_topo_px as f64 / a.zoom.max(0.1);
                     // Sem folga extra: largura_bloco já traz a
                     // folga do conteúdo; somar outra alargava
                     // o editor além da área do hover (Aula 29).
@@ -311,6 +325,7 @@ pub(in super::super::super) fn posicionar_editores(app: &Compartilhado, widgets:
                     );
                     Foto::Bloco {
                         indice: i,
+                        texto_original: bloco.texto_original.clone(),
                         quebras: if bloco.texto == bloco.texto_original {
                             bloco.quebras_originais.clone()
                         } else {
@@ -608,6 +623,7 @@ pub(in super::super::super) fn posicionar_editores(app: &Compartilhado, widgets:
         }
         Foto::Bloco {
             indice,
+            texto_original,
             quebras,
             pos,
             texto,
@@ -650,8 +666,27 @@ pub(in super::super::super) fn posicionar_editores(app: &Compartilhado, widgets:
                 // guarda os offsets e devolve clampados, pra
                 // nenhum reset futuro jogar o cursor pro fim
                 // nem apagar a seleção no meio do gesto.
-                let cursor = buffer.iter_at_mark(&buffer.get_insert()).offset();
-                let ancora = buffer.iter_at_mark(&buffer.selection_bound()).offset();
+                let (cursor, ancora) = if mesmo_bloco {
+                    let (de, ate) = buffer.bounds();
+                    let atual = buffer.text(&de, &ate, false);
+                    (
+                        offset_case_original(
+                            &texto_original,
+                            &atual,
+                            buffer.iter_at_mark(&buffer.get_insert()).offset(),
+                        ),
+                        offset_case_original(
+                            &texto_original,
+                            &atual,
+                            buffer.iter_at_mark(&buffer.selection_bound()).offset(),
+                        ),
+                    )
+                } else {
+                    (
+                        buffer.iter_at_mark(&buffer.get_insert()).offset(),
+                        buffer.iter_at_mark(&buffer.selection_bound()).offset(),
+                    )
+                };
                 widgets.sincronizando.set(true);
                 buffer.set_text(&texto);
                 widgets.sincronizando.set(false);
@@ -695,6 +730,31 @@ pub(in super::super::super) fn posicionar_editores(app: &Compartilhado, widgets:
         }
     }
     mostrar_sugestao(app, widgets);
+}
+
+#[cfg(test)]
+mod testes_case_editor {
+    use super::*;
+
+    #[test]
+    fn texto_digitado_em_bloco_caixa_alta_aparece_maiusculo() {
+        let mut bloco = Bloco::caixa_texto(0, (0.0, 0.0), Formatacao::default());
+        bloco.texto_original = "EXPERIENCIA PROFISSIONAL".into();
+        assert_eq!(
+            texto_para_editor(&bloco, "experiencia nova", true),
+            "EXPERIENCIA NOVA"
+        );
+        bloco.texto_original = "Experiencia profissional".into();
+        assert_eq!(
+            texto_para_editor(&bloco, "experiencia nova", true),
+            "experiencia nova"
+        );
+    }
+
+    #[test]
+    fn cursor_mapeia_expansao_de_caixa_unicode() {
+        assert_eq!(offset_case_original("ABC", "aß", 2), 3);
+    }
 }
 
 /// Fator de abertura medido no Pango com a família que o
